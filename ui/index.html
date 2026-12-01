@@ -139,8 +139,26 @@
               <h2 class="card-title" id="lbl-refresh"></h2>
               <span class="chip-accent" id="badge-refresh"></span>
             </div>
-            <div class="seg-group seg-4" id="interval-segmented" role="radiogroup">
-              <button type="button" class="seg-item" data-interval="0" id="btn-int-manual"></button>
+            <div class="seg-group seg-3" id="refresh-mode-segmented" role="radiogroup">
+              <button type="button" class="seg-item" data-mode="random" id="btn-mode-random"></button>
+              <button type="button" class="seg-item" data-mode="fixed" id="btn-mode-fixed"></button>
+              <button type="button" class="seg-item" data-mode="manual" id="btn-mode-manual"></button>
+            </div>
+            <div class="seg-group seg-3 seg-sub" id="random-tier-segmented" role="radiogroup">
+              <button type="button" class="seg-item seg-item-stack" data-tier="active" id="btn-tier-active">
+                <span class="seg-main" id="lbl-tier-active"></span>
+                <span class="seg-meta">12–24m</span>
+              </button>
+              <button type="button" class="seg-item seg-item-stack" data-tier="balanced" id="btn-tier-balanced">
+                <span class="seg-main" id="lbl-tier-balanced"></span>
+                <span class="seg-meta">20–40m</span>
+              </button>
+              <button type="button" class="seg-item seg-item-stack" data-tier="relaxed" id="btn-tier-relaxed">
+                <span class="seg-main" id="lbl-tier-relaxed"></span>
+                <span class="seg-meta">40–70m</span>
+              </button>
+            </div>
+            <div class="seg-group seg-3 hidden" id="interval-segmented" role="radiogroup">
               <button type="button" class="seg-item" data-interval="15">15m</button>
               <button type="button" class="seg-item" data-interval="30">30m</button>
               <button type="button" class="seg-item" data-interval="60">60m</button>

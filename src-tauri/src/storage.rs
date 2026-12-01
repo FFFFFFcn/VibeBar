@@ -1,13 +1,14 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::pty_quota::QuotaSnapshot;
-
-/// Allowed low-frequency auto-refresh intervals (minutes).
-/// `0` means manual-only (safest default).
-pub const ALLOWED_INTERVALS: &[u32] = &[0, 15, 30, 60];
+use crate::refresh_policy::{
+    normalize_random_tier, normalize_refresh_mode, ALLOWED_FIXED_INTERVALS,
+    DEFAULT_FIXED_INTERVAL_MINUTES, RANDOM_TIER_BALANCED, REFRESH_MODE_FIXED, REFRESH_MODE_RANDOM,
+};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -16,7 +17,12 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 pub struct AppSettings {
     /// UI & tray language: "auto" (follow OS locale), "en", or "zh".
     pub language: String,
-    /// Auto-refresh interval in minutes: 0 (manual), 15, 30, or 60.
+    /// Refresh strategy: "random" (default), "fixed", or "manual".
+    pub refresh_mode: String,
+    /// Random refresh cadence tier when `refresh_mode == "random"`:
+    /// "active" (12–24m), "balanced" (20–40m, default), or "relaxed" (40–70m).
+    pub random_refresh_tier: String,
+    /// Fixed auto-refresh interval in minutes when `refresh_mode == "fixed"`: 15, 30, or 60.
     pub refresh_interval_minutes: u32,
     /// Optional explicit path to the official `agy` binary.
     pub custom_agy_path: Option<String>,
@@ -32,7 +38,9 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             language: "auto".to_string(),
-            refresh_interval_minutes: 0, // Safe default: manual refresh only
+            refresh_mode: REFRESH_MODE_RANDOM.to_string(),
+            random_refresh_tier: RANDOM_TIER_BALANCED.to_string(),
+            refresh_interval_minutes: DEFAULT_FIXED_INTERVAL_MINUTES,
             custom_agy_path: None,
             show_tray_title: true,
             pinned: false,
@@ -48,8 +56,10 @@ impl AppSettings {
             "zh" | "zh-cn" | "zh-hans" | "zh-tw" | "zh-hant" => "zh".to_string(),
             _ => "auto".to_string(),
         };
-        if !ALLOWED_INTERVALS.contains(&self.refresh_interval_minutes) {
-            self.refresh_interval_minutes = 0;
+        self.refresh_mode = normalize_refresh_mode(&self.refresh_mode).to_string();
+        self.random_refresh_tier = normalize_random_tier(&self.random_refresh_tier).to_string();
+        if !ALLOWED_FIXED_INTERVALS.contains(&self.refresh_interval_minutes) {
+            self.refresh_interval_minutes = DEFAULT_FIXED_INTERVAL_MINUTES;
         }
         if let Some(ref p) = self.custom_agy_path {
             let trimmed = p.trim();
@@ -61,6 +71,36 @@ impl AppSettings {
         }
         self
     }
+}
+
+/// Parse persisted settings JSON with backward-compatible migration from pre-random configs:
+/// - Legacy configs lacking `refresh_mode` with an explicit fixed interval (15/30/60) keep `"fixed"`.
+/// - Legacy configs lacking `refresh_mode` with `refresh_interval_minutes == 0` (old default)
+///   upgrade to the new default `"random"` (`"balanced"` tier).
+pub fn parse_settings_json(raw: &str) -> Option<AppSettings> {
+    let val: Value = serde_json::from_str(raw).ok()?;
+    let has_refresh_mode = val
+        .as_object()
+        .map(|obj| obj.contains_key("refresh_mode"))
+        .unwrap_or(false);
+    let legacy_interval = val
+        .get("refresh_interval_minutes")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
+
+    let mut settings: AppSettings = serde_json::from_value(val).ok()?;
+    if !has_refresh_mode {
+        if let Some(mins) = legacy_interval {
+            if ALLOWED_FIXED_INTERVALS.contains(&mins) {
+                settings.refresh_mode = REFRESH_MODE_FIXED.to_string();
+                settings.refresh_interval_minutes = mins;
+            } else {
+                settings.refresh_mode = REFRESH_MODE_RANDOM.to_string();
+                settings.refresh_interval_minutes = DEFAULT_FIXED_INTERVAL_MINUTES;
+            }
+        }
+    }
+    Some(settings.sanitize())
 }
 
 fn app_data_dir() -> PathBuf {
@@ -111,8 +151,7 @@ pub fn load_settings() -> AppSettings {
     let fallback = legacy_data_dir().join("settings.json");
     let raw = fs::read_to_string(&path).or_else(|_| fs::read_to_string(&fallback));
     raw.ok()
-        .and_then(|raw| serde_json::from_str::<AppSettings>(&raw).ok())
-        .map(AppSettings::sanitize)
+        .and_then(|raw| parse_settings_json(&raw))
         .unwrap_or_default()
 }
 
@@ -136,5 +175,62 @@ pub fn load_cached_snapshot() -> Option<QuotaSnapshot> {
 pub fn save_cached_snapshot(snapshot: &QuotaSnapshot) {
     if let Ok(json) = serde_json::to_string_pretty(snapshot) {
         let _ = write_atomic_json(&cache_path(), &json);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::refresh_policy::{RANDOM_TIER_ACTIVE, REFRESH_MODE_MANUAL};
+
+    #[test]
+    fn default_settings_use_balanced_random_mode() {
+        let s = AppSettings::default();
+        assert_eq!(s.refresh_mode, REFRESH_MODE_RANDOM);
+        assert_eq!(s.random_refresh_tier, RANDOM_TIER_BALANCED);
+        assert_eq!(s.refresh_interval_minutes, 30);
+    }
+
+    #[test]
+    fn migrates_legacy_settings_cleanly() {
+        // Legacy default (0 = manual) upgrades to new default random mode
+        let legacy_default = r#"{"language":"zh","refresh_interval_minutes":0}"#;
+        let parsed = parse_settings_json(legacy_default).unwrap();
+        assert_eq!(parsed.language, "zh");
+        assert_eq!(parsed.refresh_mode, REFRESH_MODE_RANDOM);
+        assert_eq!(parsed.random_refresh_tier, RANDOM_TIER_BALANCED);
+        assert_eq!(parsed.refresh_interval_minutes, 30);
+
+        // Legacy explicit fixed interval (15/30/60) stays fixed with that interval
+        let legacy_fixed = r#"{"language":"en","refresh_interval_minutes":15}"#;
+        let parsed = parse_settings_json(legacy_fixed).unwrap();
+        assert_eq!(parsed.refresh_mode, REFRESH_MODE_FIXED);
+        assert_eq!(parsed.refresh_interval_minutes, 15);
+
+        // Explicit manual mode is preserved
+        let explicit_manual =
+            r#"{"refresh_mode":"manual","random_refresh_tier":"active","refresh_interval_minutes":60}"#;
+        let parsed = parse_settings_json(explicit_manual).unwrap();
+        assert_eq!(parsed.refresh_mode, REFRESH_MODE_MANUAL);
+        assert_eq!(parsed.random_refresh_tier, RANDOM_TIER_ACTIVE);
+        assert_eq!(parsed.refresh_interval_minutes, 60);
+    }
+
+    #[test]
+    fn sanitizes_invalid_values() {
+        let bad = AppSettings {
+            language: "fr".to_string(),
+            refresh_mode: "turbo".to_string(),
+            random_refresh_tier: "instant".to_string(),
+            refresh_interval_minutes: 5,
+            custom_agy_path: Some("   ".to_string()),
+            ..AppSettings::default()
+        }
+        .sanitize();
+        assert_eq!(bad.language, "auto");
+        assert_eq!(bad.refresh_mode, REFRESH_MODE_RANDOM);
+        assert_eq!(bad.random_refresh_tier, RANDOM_TIER_BALANCED);
+        assert_eq!(bad.refresh_interval_minutes, 30);
+        assert_eq!(bad.custom_agy_path, None);
     }
 }

@@ -46,8 +46,8 @@ Third-party quota tools that extract personal OAuth tokens from your OS keychain
   <img src="./assets/readme/architecture.svg" width="100%" alt="AgyUsage three-stage technical architecture showing Tauri v2 desktop core, offline token scanner, local portable-pty with VT100 55x180 emulator, trust wall, and unmodified official agy CLI">
 </p>
 
-1. **Tauri v2 Desktop Core (`src-tauri/src/lib.rs`, `storage.rs`)**
-   Manages the native system tray, multi-monitor DPI popover positioning, `sys-locale` i18n, `Condvar`-driven low-frequency scheduler (**0 background wakeups** in default manual mode), single-flight refresh lock, 10s/60s cooldown debounce, and atomic local cache.
+1. **Tauri v2 Desktop Core (`src-tauri/src/lib.rs`, `refresh_policy.rs`, `storage.rs`)**
+   Manages the native system tray, multi-monitor DPI popover positioning, `sys-locale` i18n, `Condvar`-driven low-frequency scheduler (defaults to **human-like random jitter with idle/error gradient backoff**, plus optional fixed intervals or 0-wakeup manual mode), single-flight refresh lock, 10s/60s cooldown debounce, and atomic local cache.
 2. **Offline Local Token Scanner (`src-tauri/src/token_usage.rs`)**
    Reads Antigravity's read-only SQLite `gen_metadata` protobuf records and Gemini CLI's local session JSONs directly from disk — zero network traffic, zero credentials, millisecond scan speed.
 3. **Cross-Platform PTY + VT100 Engine (`src-tauri/src/pty_quota.rs`)**
@@ -98,8 +98,8 @@ cargo tauri build
 
 | Setting / Invariant | Default | Why |
 |---|---|---|
-| **Refresh mode** | Manual only (`0` wakeups) | Matches normal human `agy` → `/usage` frequency |
-| **Optional auto-refresh** | `15m` / `30m` / `60m` | Wall-clock `Condvar` scheduler — never high-frequency polling |
+| **Refresh mode** | Random · Balanced (`20–40m` base) | Irregular seconds + adaptive idle/error gradient backoff (`1.0×` → `1.35×` → `1.8×` → `2.4×`, capped at `150m`) + wake jitter (`15–75s`) |
+| **Alternative modes** | Random (`Active 12–24m` / `Relaxed 40–70m`), Fixed (`15m` / `30m` / `60m`), or Manual (`0` wakeups) | Wall-clock `Condvar` scheduler — never high-frequency polling |
 | **Cooldown debounce** | `10s` manual / `60s` auto | Prevents accidental double-click storms |
 | **Token analytics** | 100% local read-only | Scans `~/.gemini/` locally with zero network requests |
 | **Credential access** | None | Never touches Keychain, Secret Service, or OAuth files |

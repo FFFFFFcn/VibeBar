@@ -68,10 +68,21 @@
       settingsLanguageManual: "Manual",
       langAuto: "System",
       settingsRefresh: "Auto-Refresh Policy",
-      settingsRefreshBadge: "Safest: Manual",
-      intervalManual: "Manual",
-      helpRefreshHtml:
-        "Manual mode keeps 0 background wakeups. Optional intervals run official <code>agy /usage</code> at low frequency.",
+      badgeRefreshRandom: "Default · Smart Jitter",
+      badgeRefreshFixed: "Fixed Interval",
+      badgeRefreshManual: "0 Wakeups",
+      modeRandom: "Random",
+      modeFixed: "Fixed",
+      modeManual: "Manual",
+      tierActive: "Active",
+      tierBalanced: "Balanced",
+      tierRelaxed: "Relaxed",
+      helpRefreshRandomHtml: (tierLabel, base, idleMax) =>
+        `Random jitter (<strong>${tierLabel}</strong> ${base}) with irregular seconds. Auto-steps up to ${idleMax} when idle or on error, and resets when active.`,
+      helpRefreshFixedHtml: (m) =>
+        `Runs official <code>agy /usage</code> on a fixed low-frequency interval (every ${m}m).`,
+      helpRefreshManualHtml:
+        "Manual-only mode keeps 0 background wakeups. Runs official <code>agy /usage</code> only when you click refresh.",
       trustTitle: "Zero-OAuth Compliance Guarantee",
       trustDesc:
         "Quota uses your unmodified local agy binary. Token analytics reads ~/.gemini logs offline with zero network calls.",
@@ -91,7 +102,14 @@
       statusScanning: "Scanning local logs offline…",
       statusCooldown: (s) => `Cooldown active — wait ${s}s`,
       statusManual: "Manual mode · 0 background polls · Offline token scanner",
-      statusAuto: (m) => `Low-freq auto-refresh every ${m}m · Offline token scanner`,
+      statusRandom: (tierLabel, level, nextStr) =>
+        `Random (${tierLabel}${level > 0 ? ` · L${level}` : ""}) · ${nextStr || "Offline token scanner"}`,
+      statusFixed: (m, nextStr) =>
+        `Fixed every ${m}m · ${nextStr || "Offline token scanner"}`,
+      nextSoon: "Next soon",
+      nextUnderMin: "Next in <1m",
+      nextInMins: (m) => `Next in ${m}m`,
+      nextInHoursMins: (h, m) => (m > 0 ? `Next in ${h}h ${m}m` : `Next in ${h}h`),
       updatedPrefix: (rel) => `Updated ${rel}`,
       notChecked: "Not checked",
       justNow: "just now",
@@ -168,10 +186,21 @@
       settingsLanguageManual: "手动指定",
       langAuto: "跟随系统",
       settingsRefresh: "自动刷新策略",
-      settingsRefreshBadge: "最安全：手动",
-      intervalManual: "手动",
-      helpRefreshHtml:
-        "手动模式零后台唤醒；可选低频自动通过官方 <code>agy /usage</code> 更新。",
+      badgeRefreshRandom: "默认 · 智能梯度",
+      badgeRefreshFixed: "固定周期",
+      badgeRefreshManual: "零后台唤醒",
+      modeRandom: "随机",
+      modeFixed: "固定",
+      modeManual: "手动",
+      tierActive: "活跃",
+      tierBalanced: "均衡",
+      tierRelaxed: "舒缓",
+      helpRefreshRandomHtml: (tierLabel, base, idleMax) =>
+        `默认随机抖动（<strong>${tierLabel}</strong> ${base}，秒级分散）；额度无变化或异常时自动按梯度放缓至最高 ${idleMax}，活跃后即恢复。`,
+      helpRefreshFixedHtml: (m) =>
+        `按固定低频周期（每 ${m} 分钟）调用原版 <code>agy /usage</code>。`,
+      helpRefreshManualHtml:
+        "手动模式零后台唤醒；仅在你主动点击刷新时调用原版 <code>agy /usage</code>。",
       trustTitle: "零封号风险 · 合规架构保障",
       trustDesc:
         "查额度仅驱动本机原版 agy CLI；Token 统计纯离线扫描 ~/.gemini 本地日志，零 Keychain 读取、零第三方联网。",
@@ -190,8 +219,15 @@
       statusRefreshing: "正在调用官方 agy /usage…",
       statusScanning: "正在纯离线扫描本地日志…",
       statusCooldown: (s) => `冷却保护中，请 ${s}s 后重试`,
-      statusManual: "手动模式 · 零后台轮询 · 本地离线 Token 统计",
-      statusAuto: (m) => `低频自动刷新（每 ${m} 分钟）· 本地离线统计`,
+      statusManual: "手动模式 · 零后台轮询 · 本地离线统计",
+      statusRandom: (tierLabel, level, nextStr) =>
+        `随机刷新（${tierLabel}${level > 0 ? ` · 梯度L${level}` : ""}）· ${nextStr || "本地离线统计"}`,
+      statusFixed: (m, nextStr) =>
+        `固定刷新（每 ${m} 分钟）· ${nextStr || "本地离线统计"}`,
+      nextSoon: "即将刷新",
+      nextUnderMin: "<1 分钟后",
+      nextInMins: (m) => `约 ${m} 分钟后`,
+      nextInHoursMins: (h, m) => (m > 0 ? `约 ${h} 小时 ${m} 分后` : `约 ${h} 小时后`),
       updatedPrefix: (rel) => `更新于 ${rel}`,
       notChecked: "尚未查询",
       justNow: "刚刚",
@@ -312,6 +348,31 @@
     return `${shown}***@${parts[1]}`;
   }
 
+  const RANDOM_TIERS = {
+    active: { base: "12–24m", idleMax: "58m", labelKey: "tierActive" },
+    balanced: { base: "20–40m", idleMax: "96m", labelKey: "tierBalanced" },
+    relaxed: { base: "40–70m", idleMax: "150m", labelKey: "tierRelaxed" },
+  };
+
+  function getRandomTierMeta(tier) {
+    return RANDOM_TIERS[tier] || RANDOM_TIERS.balanced;
+  }
+
+  function formatNextRefresh(iso) {
+    if (!iso) return "";
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return "";
+    const dict = t();
+    const diffSec = Math.round((ms - Date.now()) / 1000);
+    if (diffSec <= 15) return dict.nextSoon;
+    if (diffSec < 60) return dict.nextUnderMin;
+    const mins = Math.ceil(diffSec / 60);
+    if (mins < 60) return dict.nextInMins(mins);
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return dict.nextInHoursMins(hrs, remMins);
+  }
+
   function formatRelativeTime(iso) {
     const dict = t();
     if (!iso) return dict.notChecked;
@@ -380,9 +441,21 @@
     $("lbl-language").textContent = dict.settingsLanguage;
     $("btn-lang-auto").textContent = dict.langAuto;
     $("lbl-refresh").textContent = dict.settingsRefresh;
-    $("badge-refresh").textContent = dict.settingsRefreshBadge;
-    $("btn-int-manual").textContent = dict.intervalManual;
-    $("help-refresh").innerHTML = dict.helpRefreshHtml;
+    $("btn-mode-random").textContent = dict.modeRandom;
+    $("btn-mode-fixed").textContent = dict.modeFixed;
+    $("btn-mode-manual").textContent = dict.modeManual;
+    $("lbl-tier-active").textContent = dict.tierActive;
+    $("lbl-tier-balanced").textContent = dict.tierBalanced;
+    $("lbl-tier-relaxed").textContent = dict.tierRelaxed;
+    if (!state.view) {
+      const defMeta = getRandomTierMeta("balanced");
+      $("badge-refresh").textContent = dict.badgeRefreshRandom;
+      $("help-refresh").innerHTML = dict.helpRefreshRandomHtml(
+        escapeHtml(dict[defMeta.labelKey]),
+        defMeta.base,
+        defMeta.idleMax
+      );
+    }
     $("trust-title").textContent = dict.trustTitle;
     $("trust-desc").textContent = dict.trustDesc;
     $("lbl-display-section").textContent = dict.settingsDisplay;
@@ -1246,12 +1319,47 @@
       btn.setAttribute("aria-checked", String(active));
     });
 
-    document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
-      const val = Number(btn.dataset.interval);
-      const active = val === Number(s.refresh_interval_minutes || 0);
+    const mode = s.refresh_mode || "random";
+    const tier = s.random_refresh_tier || "balanced";
+    const fixedMins = Number(s.refresh_interval_minutes || 30);
+    const tierMeta = getRandomTierMeta(tier);
+
+    document.querySelectorAll("#refresh-mode-segmented .seg-item").forEach((btn) => {
+      const active = btn.dataset.mode === mode;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-checked", String(active));
     });
+
+    $("random-tier-segmented").classList.toggle("hidden", mode !== "random");
+    $("interval-segmented").classList.toggle("hidden", mode !== "fixed");
+
+    document.querySelectorAll("#random-tier-segmented .seg-item").forEach((btn) => {
+      const active = btn.dataset.tier === tier;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+
+    document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
+      const val = Number(btn.dataset.interval);
+      const active = val === fixedMins;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+
+    if (mode === "manual") {
+      $("badge-refresh").textContent = dict.badgeRefreshManual;
+      $("help-refresh").innerHTML = dict.helpRefreshManualHtml;
+    } else if (mode === "fixed") {
+      $("badge-refresh").textContent = dict.badgeRefreshFixed;
+      $("help-refresh").innerHTML = dict.helpRefreshFixedHtml(fixedMins);
+    } else {
+      $("badge-refresh").textContent = dict.badgeRefreshRandom;
+      $("help-refresh").innerHTML = dict.helpRefreshRandomHtml(
+        escapeHtml(dict[tierMeta.labelKey]),
+        tierMeta.base,
+        tierMeta.idleMax
+      );
+    }
 
     $("opt-tray-title").checked = !!s.show_tray_title;
     $("opt-mask-account").checked = !!s.mask_account;
@@ -1272,8 +1380,23 @@
     } else if (view?.cooldown_remaining_secs) {
       $("status-text").textContent = dict.statusCooldown(view.cooldown_remaining_secs);
     } else {
-      const mins = view?.settings?.refresh_interval_minutes || 0;
-      $("status-text").textContent = mins > 0 ? dict.statusAuto(mins) : dict.statusManual;
+      const mode = view?.settings?.refresh_mode || "random";
+      const nextStr = formatNextRefresh(view?.next_refresh_at);
+      if (mode === "manual") {
+        $("status-text").textContent = dict.statusManual;
+      } else if (mode === "fixed") {
+        const mins = view?.settings?.refresh_interval_minutes || 30;
+        $("status-text").textContent = dict.statusFixed(mins, nextStr);
+      } else {
+        const tier = view?.settings?.random_refresh_tier || "balanced";
+        const tierMeta = getRandomTierMeta(tier);
+        const level = Number(view?.refresh_gradient_level || 0);
+        $("status-text").textContent = dict.statusRandom(
+          dict[tierMeta.labelKey],
+          level,
+          nextStr
+        );
+      }
     }
 
     const updatedIso = view?.snapshot?.fetched_at || state.tokenReport?.scanned_at;
@@ -1457,9 +1580,27 @@
       });
     });
 
+    document.querySelectorAll("#refresh-mode-segmented .seg-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await saveSettingsPatch({ refresh_mode: btn.dataset.mode });
+      });
+    });
+
+    document.querySelectorAll("#random-tier-segmented .seg-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await saveSettingsPatch({
+          refresh_mode: "random",
+          random_refresh_tier: btn.dataset.tier,
+        });
+      });
+    });
+
     document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await saveSettingsPatch({ refresh_interval_minutes: Number(btn.dataset.interval) });
+        await saveSettingsPatch({
+          refresh_mode: "fixed",
+          refresh_interval_minutes: Number(btn.dataset.interval),
+        });
       });
     });
 

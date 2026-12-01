@@ -1,15 +1,20 @@
 mod pty_quota;
+mod refresh_policy;
 mod storage;
 mod token_usage;
 
 use chrono::{DateTime, Utc};
 use pty_quota::QuotaSnapshot;
-use token_usage::LocalTokenUsageReport;
+use refresh_policy::{
+    MAX_GRADIENT_LEVEL, OVERDUE_WAKE_THRESHOLD_SECS, REFRESH_MODE_FIXED, REFRESH_MODE_MANUAL,
+    REFRESH_MODE_RANDOM,
+};
 use serde::Serialize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use storage::AppSettings;
+use token_usage::LocalTokenUsageReport;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -34,6 +39,8 @@ pub struct AppStateSnapshot {
     pub last_error: Option<String>,
     pub cooldown_remaining_secs: Option<u64>,
     pub agy_detected_path: Option<String>,
+    pub next_refresh_at: Option<String>,
+    pub refresh_gradient_level: u8,
 }
 
 struct SharedState {
@@ -47,8 +54,16 @@ struct SharedState {
     last_attempt_utc: Option<DateTime<Utc>>,
     last_blur_hide: Option<Instant>,
     last_show_at: Option<Instant>,
-    /// Incremented ONLY when `refresh_interval_minutes` changes.
+    /// Incremented whenever schedule settings or a completed refresh requires replanning.
     schedule_epoch: u64,
+    /// Consecutive auto-refreshes with identical quota percentages (idle gradient backoff).
+    idle_streak: u8,
+    /// Consecutive failed refresh attempts (error gradient backoff).
+    failure_streak: u8,
+    /// Planned next automatic refresh timestamp (UTC), exposed to UI.
+    next_refresh_utc: Option<DateTime<Utc>>,
+    /// Active random gradient level (0 = base, 1..=3 = stepped-up backoff).
+    refresh_gradient_level: u8,
 }
 
 fn detect_system_language() -> &'static str {
@@ -95,7 +110,15 @@ impl AppStateHandle {
 
     fn view(&self) -> AppStateSnapshot {
         // Clone state and drop mutex BEFORE scanning PATH on disk.
-        let (snapshot, settings, refreshing, last_error, cooldown_remaining_secs) = {
+        let (
+            snapshot,
+            settings,
+            refreshing,
+            last_error,
+            cooldown_remaining_secs,
+            next_refresh_at,
+            refresh_gradient_level,
+        ) = {
             let guard = self.inner.0.lock().unwrap();
             (
                 guard.snapshot.clone(),
@@ -103,6 +126,8 @@ impl AppStateHandle {
                 guard.refreshing,
                 guard.last_error.clone(),
                 guard.cooldown_remaining_secs,
+                guard.next_refresh_utc.map(|dt| dt.to_rfc3339()),
+                guard.refresh_gradient_level,
             )
         };
         let resolved_language =
@@ -118,6 +143,8 @@ impl AppStateHandle {
             last_error,
             cooldown_remaining_secs,
             agy_detected_path: detected,
+            next_refresh_at,
+            refresh_gradient_level,
         }
     }
 }
@@ -279,6 +306,12 @@ fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
         guard.last_error = None;
         guard.cooldown_remaining_secs = None;
         guard.last_attempt_utc = Some(Utc::now());
+        guard.next_refresh_utc = None;
+        if force {
+            // Manual check signals active user engagement: reset idle gradient back to base.
+            guard.idle_streak = 0;
+            guard.refresh_gradient_level = 0;
+        }
         guard.settings.custom_agy_path.clone()
     };
 
@@ -296,6 +329,20 @@ fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
             guard.cooldown_remaining_secs = None;
             match res {
                 Ok(snapshot) => {
+                    guard.failure_streak = 0;
+                    if force {
+                        guard.idle_streak = 0;
+                    } else if let Some(prev) = guard.snapshot.as_ref() {
+                        if refresh_policy::quota_usage_changed(prev, &snapshot) {
+                            guard.idle_streak = 0;
+                        } else {
+                            guard.idle_streak =
+                                guard.idle_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                        }
+                    } else {
+                        guard.idle_streak = 0;
+                    }
+
                     storage::save_cached_snapshot(&snapshot);
                     guard.snapshot = Some(snapshot);
                     guard.last_error = None;
@@ -304,10 +351,15 @@ fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
                 }
                 Err(err) => {
                     guard.last_error = Some(err);
+                    guard.failure_streak =
+                        guard.failure_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
                 }
             }
+            guard.next_refresh_utc = None;
+            guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
         }
 
+        state.inner.1.notify_all();
         emit_state(&app, &state);
     });
 }
@@ -427,57 +479,130 @@ fn toggle_popover(app: &AppHandle, state: &AppStateHandle, tray_rect: Option<tau
 }
 
 /// Condvar-driven low-frequency scheduler:
-/// - Zero wakeups (0% CPU) in default manual mode (`interval == 0`).
-/// - Uses wall-clock `Utc::now()` so waking from laptop sleep catches overdue intervals.
+/// - Default `random` mode: organic randomized cadence with idle/error gradient backoff and wake jitter.
+/// - Optional `fixed` mode: low-frequency wall-clock interval (`15m` / `30m` / `60m`).
+/// - Optional `manual` mode: zero wakeups (0% CPU).
+/// - Uses wall-clock `Utc::now()` so waking from laptop sleep catches overdue intervals cleanly.
 fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
     thread::spawn(move || {
         let (lock, cvar) = &*state.inner;
         let mut guard = lock.lock().unwrap();
+        let mut wake_jitter_epoch: Option<u64> = None;
+
         loop {
-            let interval_mins = guard.settings.refresh_interval_minutes;
+            let mode = guard.settings.refresh_mode.clone();
             let epoch = guard.schedule_epoch;
 
-            if interval_mins == 0 {
+            if mode == REFRESH_MODE_MANUAL {
+                let changed =
+                    guard.next_refresh_utc.take().is_some() || guard.refresh_gradient_level != 0;
+                guard.refresh_gradient_level = 0;
+                if changed {
+                    drop(guard);
+                    emit_state(&app, &state);
+                    guard = lock.lock().unwrap();
+                    continue;
+                }
                 guard = cvar.wait(guard).unwrap();
                 continue;
             }
 
-            let target_secs = i64::from(interval_mins) * 60;
-            let last_utc = guard
-                .last_attempt_utc
-                .or(guard.last_live_fetch_utc)
-                .or_else(|| {
-                    guard
-                        .snapshot
-                        .as_ref()
-                        .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
-                        .map(|dt| dt.with_timezone(&Utc))
-                })
-                .unwrap_or_else(Utc::now);
+            // Wait cleanly while an in-flight refresh completes and bumps schedule_epoch.
+            if guard.refreshing {
+                guard = cvar.wait(guard).unwrap();
+                continue;
+            }
 
-            let elapsed_secs = (Utc::now() - last_utc).num_seconds().max(0);
-            let wait_secs = (target_secs - elapsed_secs).max(0) as u64;
+            let now = Utc::now();
 
-            if wait_secs > 0 {
+            // Sample / compute the next deadline once per cycle and publish it to the UI.
+            let deadline = if let Some(existing) = guard.next_refresh_utc {
+                existing
+            } else {
+                let anchor_utc = guard
+                    .last_attempt_utc
+                    .or(guard.last_live_fetch_utc)
+                    .or_else(|| {
+                        guard
+                            .snapshot
+                            .as_ref()
+                            .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
+                            .map(|dt| dt.with_timezone(&Utc))
+                    })
+                    .unwrap_or(now);
+
+                let (target_secs, level) = if mode == REFRESH_MODE_FIXED {
+                    (u64::from(guard.settings.refresh_interval_minutes) * 60, 0)
+                } else {
+                    let lowest_5h =
+                        refresh_policy::lowest_five_hour_remaining(guard.snapshot.as_ref());
+                    refresh_policy::sample_random_delay_secs(
+                        &guard.settings.random_refresh_tier,
+                        guard.idle_streak,
+                        guard.failure_streak,
+                        lowest_5h,
+                    )
+                };
+
+                let planned = anchor_utc + chrono::Duration::seconds(target_secs as i64);
+                let effective_deadline = if planned <= now {
+                    if mode == REFRESH_MODE_RANDOM {
+                        let jitter = refresh_policy::sample_wake_jitter_secs() as i64;
+                        wake_jitter_epoch = Some(epoch);
+                        now + chrono::Duration::seconds(jitter)
+                    } else {
+                        now
+                    }
+                } else {
+                    planned
+                };
+
+                guard.next_refresh_utc = Some(effective_deadline);
+                guard.refresh_gradient_level = level;
+                drop(guard);
+                emit_state(&app, &state);
+                guard = lock.lock().unwrap();
+                continue;
+            };
+
+            let remaining_secs = (deadline - now).num_seconds();
+            if remaining_secs > 0 {
                 // Cap wait slice at 60s so wall-clock sleep/wake drift is detected promptly.
-                let slice = Duration::from_secs(wait_secs.min(60));
+                let slice = Duration::from_secs((remaining_secs as u64).min(60));
                 let (next_guard, _) = cvar.wait_timeout(guard, slice).unwrap();
                 guard = next_guard;
                 if guard.schedule_epoch != epoch {
                     continue;
                 }
-                // Re-evaluate wall-clock deadline on wakeup
-                let now_elapsed = (Utc::now() - last_utc).num_seconds().max(0);
-                if now_elapsed < target_secs {
-                    continue;
-                }
+                continue;
             }
 
+            // If wall-clock jumped far past deadline (e.g. waking from sleep) in random mode,
+            // insert a one-time short jitter so Wi-Fi/network settles naturally.
+            if mode == REFRESH_MODE_RANDOM
+                && (-remaining_secs) > OVERDUE_WAKE_THRESHOLD_SECS
+                && wake_jitter_epoch != Some(epoch)
+            {
+                let jitter = refresh_policy::sample_wake_jitter_secs() as i64;
+                wake_jitter_epoch = Some(epoch);
+                guard.next_refresh_utc = Some(now + chrono::Duration::seconds(jitter));
+                drop(guard);
+                emit_state(&app, &state);
+                guard = lock.lock().unwrap();
+                continue;
+            }
+
+            guard.next_refresh_utc = None;
+            let prev_attempt = guard.last_attempt_utc;
             drop(guard);
             trigger_refresh(app.clone(), state.clone(), false);
-            // Brief settle before re-acquiring lock so last_live_fetch_utc updates
-            thread::sleep(Duration::from_secs(2));
             guard = lock.lock().unwrap();
+
+            // Prevent immediate re-spin if auto-cooldown suppressed the refresh.
+            if !guard.refreshing && guard.last_attempt_utc == prev_attempt {
+                guard.next_refresh_utc =
+                    Some(Utc::now() + chrono::Duration::seconds(AUTO_COOLDOWN_SECS as i64));
+            }
         }
     });
 }
@@ -511,8 +636,9 @@ fn update_settings(
     let pinned = clean.pinned;
     let (notify_scheduler, lang_changed, pinned_changed) = {
         let mut guard = state.inner.0.lock().unwrap();
-        let interval_changed =
-            guard.settings.refresh_interval_minutes != clean.refresh_interval_minutes;
+        let schedule_changed = guard.settings.refresh_mode != clean.refresh_mode
+            || guard.settings.random_refresh_tier != clean.random_refresh_tier
+            || guard.settings.refresh_interval_minutes != clean.refresh_interval_minutes;
         let path_changed = guard.settings.custom_agy_path != clean.custom_agy_path;
         let lang_changed = guard.settings.language != clean.language;
         let pinned_changed = guard.settings.pinned != clean.pinned;
@@ -523,10 +649,14 @@ fn update_settings(
             // Allow immediate manual refresh after changing the custom `agy` binary path.
             guard.last_live_fetch = None;
         }
-        if interval_changed {
+        if schedule_changed {
+            guard.idle_streak = 0;
+            guard.failure_streak = 0;
+            guard.refresh_gradient_level = 0;
+            guard.next_refresh_utc = None;
             guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
         }
-        (interval_changed, lang_changed, pinned_changed)
+        (schedule_changed, lang_changed, pinned_changed)
     };
 
     if notify_scheduler {
@@ -636,6 +766,10 @@ pub fn run() {
         last_blur_hide: None,
         last_show_at: None,
         schedule_epoch: 0,
+        idle_streak: 0,
+        failure_streak: 0,
+        next_refresh_utc: None,
+        refresh_gradient_level: 0,
     });
 
     tauri::Builder::default()

@@ -1140,7 +1140,7 @@ input {
 }
 
 .settings-card {
-  gap: 12px;
+  gap: 10px;
 }
 
 .settings-divider {
@@ -1209,6 +1209,38 @@ input {
 .seg-item.active {
   background: var(--obsidian);
   color: #ffffff;
+}
+
+.seg-sub {
+  border-radius: var(--radius-lg);
+}
+
+.seg-item-stack {
+  height: 40px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.seg-main {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.seg-meta {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.seg-item.active .seg-meta {
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .settings-note {
