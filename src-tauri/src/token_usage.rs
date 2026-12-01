@@ -45,6 +45,8 @@ pub struct DailyUsagePoint {
     pub total_tokens: u64,
     pub antigravity_tokens: u64,
     pub gemini_tokens: u64,
+    pub codex_tokens: u64,
+    pub claude_tokens: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,16 +54,21 @@ pub struct RangeUsageSummary {
     pub totals: TokenTotals,
     pub antigravity: TokenTotals,
     pub gemini: TokenTotals,
+    pub codex: TokenTotals,
+    pub claude: TokenTotals,
     pub models: Vec<ModelUsageRow>,
     pub daily: Vec<DailyUsagePoint>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalTokenUsageReport {
+    pub provider_filter: String,
     pub scanned_at: String,
     pub scan_duration_ms: u64,
     pub antigravity_sessions: u64,
     pub gemini_sessions: u64,
+    pub codex_sessions: u64,
+    pub claude_sessions: u64,
     pub today: RangeUsageSummary,
     pub last_7d: RangeUsageSummary,
     pub last_30d: RangeUsageSummary,
@@ -547,12 +554,14 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
     let mut totals = TokenTotals::default();
     let mut antigravity = TokenTotals::default();
     let mut gemini = TokenTotals::default();
+    let mut codex = TokenTotals::default();
+    let mut claude = TokenTotals::default();
     let mut by_model: HashMap<(String, String), TokenTotals> = HashMap::new();
-    let mut by_day: BTreeMap<NaiveDate, (u64, u64)> = BTreeMap::new();
+    let mut by_day: BTreeMap<NaiveDate, [u64; 4]> = BTreeMap::new();
 
     for d in 0..days {
         let day = start_date + ChronoDuration::days(d);
-        by_day.insert(day, (0, 0));
+        by_day.insert(day, [0, 0, 0, 0]);
     }
 
     for ev in events {
@@ -560,10 +569,12 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
             continue;
         }
         totals.add(&ev.totals);
-        if ev.source == "antigravity" {
-            antigravity.add(&ev.totals);
-        } else {
-            gemini.add(&ev.totals);
+        match ev.source {
+            "antigravity" => antigravity.add(&ev.totals),
+            "gemini" => gemini.add(&ev.totals),
+            "codex" => codex.add(&ev.totals),
+            "claude" => claude.add(&ev.totals),
+            _ => {}
         }
         by_model
             .entry((ev.source.to_string(), ev.model.clone()))
@@ -571,37 +582,59 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
             .add(&ev.totals);
 
         if let Some(entry) = by_day.get_mut(&ev.local_date) {
-            if ev.source == "antigravity" {
-                entry.0 = entry.0.saturating_add(ev.totals.total_tokens);
-            } else {
-                entry.1 = entry.1.saturating_add(ev.totals.total_tokens);
+            match ev.source {
+                "antigravity" => entry[0] = entry[0].saturating_add(ev.totals.total_tokens),
+                "gemini" => entry[1] = entry[1].saturating_add(ev.totals.total_tokens),
+                "codex" => entry[2] = entry[2].saturating_add(ev.totals.total_tokens),
+                "claude" => entry[3] = entry[3].saturating_add(ev.totals.total_tokens),
+                _ => {}
             }
         }
     }
 
-    let mut models: Vec<ModelUsageRow> = by_model
-        .into_iter()
-        .map(|((source, model), totals)| ModelUsageRow {
-            model,
-            source,
-            totals,
-        })
-        .collect();
+    let mut by_source_models: HashMap<String, Vec<ModelUsageRow>> = HashMap::new();
+    for ((source, model), totals) in by_model {
+        by_source_models
+            .entry(source.clone())
+            .or_default()
+            .push(ModelUsageRow {
+                model,
+                source,
+                totals,
+            });
+    }
+
+    let mut models: Vec<ModelUsageRow> = Vec::new();
+    for mut rows in by_source_models.into_values() {
+        rows.sort_by(|a, b| {
+            b.totals
+                .total_tokens
+                .cmp(&a.totals.total_tokens)
+                .then_with(|| a.model.cmp(&b.model))
+        });
+        rows.truncate(8);
+        models.extend(rows);
+    }
     models.sort_by(|a, b| {
         b.totals
             .total_tokens
             .cmp(&a.totals.total_tokens)
             .then_with(|| a.model.cmp(&b.model))
+            .then_with(|| a.source.cmp(&b.source))
     });
-    models.truncate(8);
 
     let daily = by_day
         .into_iter()
-        .map(|(d, (agy_tok, gem_tok))| DailyUsagePoint {
+        .map(|(d, [agy_tok, gem_tok, codex_tok, claude_tok])| DailyUsagePoint {
             date: d.format("%m-%d").to_string(),
-            total_tokens: agy_tok.saturating_add(gem_tok),
+            total_tokens: agy_tok
+                .saturating_add(gem_tok)
+                .saturating_add(codex_tok)
+                .saturating_add(claude_tok),
             antigravity_tokens: agy_tok,
             gemini_tokens: gem_tok,
+            codex_tokens: codex_tok,
+            claude_tokens: claude_tok,
         })
         .collect();
 
@@ -609,14 +642,30 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
         totals,
         antigravity,
         gemini,
+        codex,
+        claude,
         models,
         daily,
     }
 }
 
-/// Pure offline scan of local Antigravity & Gemini CLI logs — zero network, zero credentials.
-pub fn scan_local_token_usage() -> LocalTokenUsageReport {
+fn normalize_provider_filter(provider_filter: Option<&str>) -> &'static str {
+    match provider_filter
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("antigravity") => "antigravity",
+        Some("codex") => "codex",
+        Some("claude") => "claude",
+        _ => "all",
+    }
+}
+
+/// Pure offline scan of local CLI logs (Antigravity, Gemini, Codex, Claude Code) —
+/// zero network, zero credentials.
+pub fn scan_local_token_usage_for(provider_filter: Option<&str>) -> LocalTokenUsageReport {
     let started = std::time::Instant::now();
+    let filter = normalize_provider_filter(provider_filter);
     let today = Local::now().date_naive();
     let cutoff_date = today - ChronoDuration::days(SCAN_DAYS - 1);
     let cutoff_sys = SystemTime::now()
@@ -626,21 +675,80 @@ pub fn scan_local_token_usage() -> LocalTokenUsageReport {
     let mut events: Vec<UsageEvent> = Vec::new();
     let mut agy_sessions = 0;
     let mut gem_sessions = 0;
+    let mut codex_sessions = 0;
+    let mut claude_sessions = 0;
 
-    if let Some(home) = dirs::home_dir() {
-        agy_sessions = scan_antigravity_sessions(&home, cutoff_date, cutoff_sys, &mut events);
-        gem_sessions = scan_gemini_cli_sessions(&home, cutoff_date, cutoff_sys, &mut events);
+    if filter == "all" || filter == "antigravity" {
+        if let Some(home) = dirs::home_dir() {
+            agy_sessions = scan_antigravity_sessions(&home, cutoff_date, cutoff_sys, &mut events);
+            gem_sessions = scan_gemini_cli_sessions(&home, cutoff_date, cutoff_sys, &mut events);
+        }
+    }
+
+    if filter == "all" || filter == "codex" {
+        let (sessions, records) = crate::codex_quota::scan_local_usage(cutoff_date, cutoff_sys);
+        codex_sessions = sessions;
+        for rec in records {
+            if rec.local_date < cutoff_date || rec.total_tokens == 0 {
+                continue;
+            }
+            events.push(UsageEvent {
+                local_date: rec.local_date,
+                source: "codex",
+                model: pretty_model_name(&rec.model),
+                totals: TokenTotals {
+                    input_tokens: rec.input_tokens,
+                    cached_input_tokens: rec.cached_input_tokens,
+                    output_tokens: rec.output_tokens,
+                    reasoning_tokens: rec.reasoning_tokens,
+                    total_tokens: rec.total_tokens,
+                    turns: rec.turns,
+                },
+            });
+        }
+    }
+
+    if filter == "all" || filter == "claude" {
+        let (sessions, records) = crate::claude_quota::scan_local_usage(cutoff_date, cutoff_sys);
+        claude_sessions = sessions;
+        for rec in records {
+            if rec.local_date < cutoff_date || rec.total_tokens == 0 {
+                continue;
+            }
+            events.push(UsageEvent {
+                local_date: rec.local_date,
+                source: "claude",
+                model: pretty_model_name(&rec.model),
+                totals: TokenTotals {
+                    input_tokens: rec.input_tokens,
+                    cached_input_tokens: rec.cached_input_tokens,
+                    output_tokens: rec.output_tokens,
+                    reasoning_tokens: rec.reasoning_tokens,
+                    total_tokens: rec.total_tokens,
+                    turns: rec.turns,
+                },
+            });
+        }
     }
 
     LocalTokenUsageReport {
+        provider_filter: filter.to_string(),
         scanned_at: Utc::now().to_rfc3339(),
         scan_duration_ms: started.elapsed().as_millis() as u64,
         antigravity_sessions: agy_sessions,
         gemini_sessions: gem_sessions,
+        codex_sessions,
+        claude_sessions,
         today: aggregate_range(&events, today, 1),
         last_7d: aggregate_range(&events, today, 7),
         last_30d: aggregate_range(&events, today, SCAN_DAYS),
     }
+}
+
+/// Pure offline scan across all local CLI logs — zero network, zero credentials.
+#[allow(dead_code)]
+pub fn scan_local_token_usage() -> LocalTokenUsageReport {
+    scan_local_token_usage_for(None)
 }
 
 #[cfg(test)]
@@ -662,7 +770,7 @@ mod tests {
     }
 
     fn push_varint_field(num: u64, val: u64, out: &mut Vec<u8>) {
-        encode_varint((num << 3) | 0, out);
+        encode_varint(num << 3, out);
         encode_varint(val, out);
     }
 
@@ -745,5 +853,117 @@ mod tests {
         assert_eq!(r7.models.len(), 2);
         assert_eq!(r7.models[0].model, "gemini-4-neon-high");
         assert_eq!(r7.daily.len(), 7);
+    }
+
+    #[test]
+    fn aggregates_all_four_sources_and_normalizes_provider_filters() {
+        assert_eq!(normalize_provider_filter(None), "all");
+        assert_eq!(normalize_provider_filter(Some("all")), "all");
+        assert_eq!(normalize_provider_filter(Some("ANTIGRAVITY")), "antigravity");
+        assert_eq!(normalize_provider_filter(Some("codex")), "codex");
+        assert_eq!(normalize_provider_filter(Some("claude")), "claude");
+        assert_eq!(normalize_provider_filter(Some("unknown")), "all");
+
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let events = vec![
+            UsageEvent {
+                local_date: today,
+                source: "codex",
+                model: "gpt-5.4".to_string(),
+                totals: TokenTotals {
+                    input_tokens: 1000,
+                    cached_input_tokens: 2000,
+                    output_tokens: 300,
+                    reasoning_tokens: 150,
+                    total_tokens: 3300,
+                    turns: 2,
+                },
+            },
+            UsageEvent {
+                local_date: today,
+                source: "claude",
+                model: "claude-opus-4-6".to_string(),
+                totals: TokenTotals {
+                    input_tokens: 500,
+                    cached_input_tokens: 1500,
+                    output_tokens: 400,
+                    reasoning_tokens: 100,
+                    total_tokens: 2400,
+                    turns: 1,
+                },
+            },
+        ];
+
+        let r1 = aggregate_range(&events, today, 1);
+        assert_eq!(r1.totals.total_tokens, 5700);
+        assert_eq!(r1.codex.total_tokens, 3300);
+        assert_eq!(r1.claude.total_tokens, 2400);
+        assert_eq!(r1.antigravity.total_tokens, 0);
+        assert_eq!(r1.gemini.total_tokens, 0);
+        assert_eq!(r1.daily.len(), 1);
+        assert_eq!(r1.daily[0].codex_tokens, 3300);
+        assert_eq!(r1.daily[0].claude_tokens, 2400);
+        assert_eq!(r1.daily[0].total_tokens, 5700);
+        assert_eq!(r1.models.len(), 2);
+        assert_eq!(r1.models[0].source, "codex");
+    }
+
+    #[test]
+    fn retains_top_eight_models_per_source_without_starving_secondary_sources() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let mut events = Vec::new();
+        for i in 1..=10u64 {
+            events.push(UsageEvent {
+                local_date: today,
+                source: "codex",
+                model: format!("codex-model-{i:02}"),
+                totals: TokenTotals {
+                    input_tokens: i * 1000,
+                    cached_input_tokens: 0,
+                    output_tokens: 0,
+                    reasoning_tokens: 0,
+                    total_tokens: i * 1000,
+                    turns: 1,
+                },
+            });
+        }
+        for (name, tok) in [("claude-opus-4-6", 500u64), ("claude-sonnet-4-6", 200u64)] {
+            events.push(UsageEvent {
+                local_date: today,
+                source: "claude",
+                model: name.to_string(),
+                totals: TokenTotals {
+                    input_tokens: tok,
+                    cached_input_tokens: 0,
+                    output_tokens: 0,
+                    reasoning_tokens: 0,
+                    total_tokens: tok,
+                    turns: 1,
+                },
+            });
+        }
+
+        let summary = aggregate_range(&events, today, 1);
+        assert_eq!(summary.models.len(), 10);
+        let codex_models: Vec<_> = summary
+            .models
+            .iter()
+            .filter(|m| m.source == "codex")
+            .collect();
+        let claude_models: Vec<_> = summary
+            .models
+            .iter()
+            .filter(|m| m.source == "claude")
+            .collect();
+        assert_eq!(codex_models.len(), 8);
+        assert_eq!(codex_models[0].model, "codex-model-10");
+        assert_eq!(codex_models[7].model, "codex-model-03");
+        assert_eq!(claude_models.len(), 2);
+        assert_eq!(claude_models[0].model, "claude-opus-4-6");
+        assert_eq!(claude_models[1].model, "claude-sonnet-4-6");
+        // Verify global descending sort order across retained union.
+        for pair in summary.models.windows(2) {
+            assert!(pair[0].totals.total_tokens >= pair[1].totals.total_tokens);
+        }
     }
 }

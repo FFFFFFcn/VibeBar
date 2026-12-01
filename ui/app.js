@@ -2,6 +2,53 @@
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
 
+  const PROVIDERS = ["antigravity", "codex", "claude"];
+
+  const PROVIDER_META = {
+    antigravity: {
+      id: "antigravity",
+      name: "Antigravity",
+      shortName: "Agy",
+      cliName: "agy",
+      engineBadge: "Official agy CLI",
+      poolsBadge: "Local PTY",
+      logHint: "~/.gemini",
+      installCmd: null,
+      customPathKey: "custom_agy_path",
+      inputId: "opt-agy-path",
+      dotId: "cli-dot-agy",
+      statusId: "cli-status-agy",
+    },
+    codex: {
+      id: "codex",
+      name: "Codex",
+      shortName: "Codex",
+      cliName: "codex",
+      engineBadge: "Codex app-server",
+      poolsBadge: "JSON-RPC",
+      logHint: "~/.codex/sessions",
+      installCmd: "npm i -g @openai/codex",
+      customPathKey: "custom_codex_path",
+      inputId: "opt-codex-path",
+      dotId: "cli-dot-codex",
+      statusId: "cli-status-codex",
+    },
+    claude: {
+      id: "claude",
+      name: "Claude Code",
+      shortName: "Claude",
+      cliName: "claude",
+      engineBadge: "Official claude CLI",
+      poolsBadge: "Official CLI",
+      logHint: "~/.claude/projects",
+      installCmd: "npm i -g @anthropic-ai/claude-code",
+      customPathKey: "custom_claude_path",
+      inputId: "opt-claude-path",
+      dotId: "cli-dot-claude",
+      statusId: "cli-status-claude",
+    },
+  };
+
   const I18N = {
     en: {
       htmlLang: "en",
@@ -12,12 +59,17 @@
       githubTitle: "GitHub · NanmiCoder/agy-usage",
       pinTitle: "Pin on top",
       maskTitle: "Privacy mask: hide or show account email",
-      refreshTitle: "Refresh quota (official agy /usage) & rescan local logs",
+      refreshTitle: (cli) => `Refresh ${cli} quota & rescan local logs`,
+      refreshAllLabel: "Refresh All",
+      refreshAllTitle: "Refresh all detected CLIs in parallel & rescan local logs",
       hideTitle: "Hide to tray",
       accountUnchecked: "Not checked",
-      planTooltip: (raw) => `Subscription tier (official agy CLI): ${raw}`,
-      engineOfficial: "Official CLI",
-      kpiFiveHour: "Gemini 5-Hour",
+      planTooltip: (cli, raw) => `Subscription tier (${cli}): ${raw}`,
+      kpiFiveHour: {
+        antigravity: "5-Hour Window",
+        codex: "5-Hour Limit",
+        claude: "Session (5H)",
+      },
       kpiWeekly: "Weekly Pool",
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
       kpiHealthy: "OK",
@@ -26,25 +78,45 @@
       gaugeTitle: "Quota Health",
       gauge5h: "5H",
       gaugeWk: "Wk",
+      gauge7d: "7D",
       gaugeLeft: "left",
       resetsIn: (t) => `Resets in ${t}`,
       quotaAvailable: "Quota available · healthy",
-      emptyGaugeDesc:
-        "Runs your unmodified local agy /usage. Zero OAuth reads, zero direct API calls.",
+      emptyGaugeDesc: (cli) =>
+        `Runs your unmodified local ${cli} CLI. Zero OAuth reads, zero direct API calls.`,
+      apiKeyTitle: "API Key Mode",
+      apiKeyDesc:
+        "No subscription quota window — offline local token analytics remain active.",
+      recheckBtn: "Re-check",
+      cliNotFoundTitle: (name) => `${name} CLI not found`,
+      cliNotFoundAgy:
+        "Install Antigravity CLI (agy) or configure its binary path in Settings.",
+      cliNotFoundInstall: (name) =>
+        `Install the official ${name} CLI or specify a custom binary path in Settings.`,
+      openSettingsBtn: "Open Settings",
       checkQuotaBtn: "Check Quota Now",
-      checkingBtn: "Querying agy /usage…",
+      checkingBtn: (cli) => `Querying ${cli}…`,
       obsidianTitle: "Model\nPools",
-      obsidianPoolsCount: (n) => `${n} pools`,
+      obsidianPoolsCount: (n) => (n === 1 ? "1 pool" : `${n} pools`),
       obsidianZeroOauth: "0 OAuth",
-      obsidianRefreshTitle: "Refresh quota now",
+      obsidianApiKey: "API Key",
+      obsidianNotInstalled: "Not installed",
+      obsidianRefreshTitle: "Refresh active CLI quota",
       obsidianDetailTitle: "Inspect all model pools",
       analyticsTitle: "Token Analytics",
+      scopeCurrent: "Current",
+      scopeAll: "All",
       rangeToday: "Today",
       range7d: "7D",
       range30d: "30D",
-      srcAll: "All Tokens",
+      srcAll: "All",
       srcAgy: "Antigravity",
-      srcGemini: "Gemini CLI",
+      srcGemini: "Gemini",
+      srcGeminiFull: "Gemini CLI",
+      srcCodex: "Codex",
+      srcClaude: "Claude",
+      srcClaudeFull: "Claude Code",
+      sessionsCount: (n) => (n === 1 ? "1 session" : `${n} sessions`),
       chartMetricTotal: "Local Tokens",
       chartMetricBreakdown: "Today Breakdown",
       turnsCount: (n) => `${n} turns`,
@@ -53,16 +125,16 @@
       tokOutput: "Output",
       tokReason: "Think",
       tokCache: "Cache",
-      tokensScanning: "Scanning local ~/.gemini logs offline…",
+      tokensScanning: "Scanning local CLI logs offline…",
       tokensEmpty: "No local token records in this window yet.",
       poolsCardTitle: "Official Quota Pools",
-      poolsCardBadge: "Local PTY",
       leaderboardTitle: "Top Models",
-      leaderboardBadge: (range) => `${range} · Offline`,
+      leaderboardBadge: (range, scope) => `${range} · ${scope} · Offline`,
+      leaderboardAllScope: "All CLIs",
       fiveHourLabel: "5-Hour Rolling",
       weeklyLabel: "Weekly Limit",
       usedPrefix: (pct) => `Used ${pct}%`,
-      modelsCount: (n) => `${n} models`,
+      modelsCount: (n) => (n === 1 ? "1 model" : `${n} models`),
       settingsLanguage: "Language",
       settingsLanguageAuto: "Follows OS",
       settingsLanguageManual: "Manual",
@@ -71,23 +143,26 @@
       settingsRefreshBadge: "Safest: Manual",
       intervalManual: "Manual",
       helpRefreshHtml:
-        "Manual mode keeps 0 background wakeups. Optional intervals run official <code>agy /usage</code> at low frequency.",
+        "Manual mode keeps 0 background wakeups. Optional intervals refresh detected official CLIs (<code>agy</code>, <code>codex</code>, <code>claude</code>) at low frequency.",
+      settingsTrayProvider: "Menu Bar Provider",
+      trayProviderActive: "Active",
+      trayProviderFollows: "Follows Active",
       trustTitle: "Zero-OAuth Compliance Guarantee",
       trustDesc:
-        "Quota uses your unmodified local agy binary. Token analytics reads ~/.gemini logs offline with zero network calls.",
-      settingsDisplay: "Display & Binary",
+        "All 3 official CLIs (agy, codex, claude) run locally with zero credential reading and zero HTTP calls from this app. Token analytics reads local logs offline.",
+      settingsDisplay: "Display & CLI Paths",
       trayTitleLabel: "Menu bar percentage",
       trayTitleSub: "macOS top menu bar only",
       maskAccountLabel: "Privacy mode (mask email)",
       maskAccountSub: "Hide account address for screenshots & demos",
-      customPathLabel: "Custom agy binary path",
-      customPathPlaceholder: "Auto-detect (~/.local/bin/agy)",
-      detectedCli: (p) => `Detected official CLI: ${p}`,
-      notDetectedCli: "Official agy CLI not auto-detected — specify path above",
+      cliPathsTitle: "Custom CLI binary paths",
+      cliPathPlaceholder: (cli) => `Auto-detect (${cli})`,
+      cliNotDetected: "Not detected",
       saveBtn: "Save",
       backBtn: "Back",
       quitBtn: "Quit App",
-      statusRefreshing: "Querying official agy /usage…",
+      statusRefreshing: (cli) => `Querying official ${cli} CLI…`,
+      statusRefreshingAll: "Refreshing detected CLIs…",
       statusScanning: "Scanning local logs offline…",
       statusCooldown: (s) => `Cooldown active — wait ${s}s`,
       statusManual: "Manual mode · 0 background polls · Offline token scanner",
@@ -112,12 +187,17 @@
       githubTitle: "打开 GitHub 仓库 (NanmiCoder/agy-usage)",
       pinTitle: "置顶悬浮",
       maskTitle: "隐私遮罩：隐藏或显示账号邮箱",
-      refreshTitle: "刷新官方额度并重新扫描本地日志",
+      refreshTitle: (cli) => `刷新 ${cli} 官方额度并重新扫描本地日志`,
+      refreshAllLabel: "全部刷新",
+      refreshAllTitle: "并行刷新所有已安装的官方 CLI 并重扫本地日志",
       hideTitle: "收起到托盘",
       accountUnchecked: "未查询账号",
-      planTooltip: (raw) => `当前订阅套餐（官方 agy CLI）：${raw}`,
-      engineOfficial: "Official CLI",
-      kpiFiveHour: "5小时额度",
+      planTooltip: (cli, raw) => `当前订阅套餐（${cli}）：${raw}`,
+      kpiFiveHour: {
+        antigravity: "5小时额度",
+        codex: "5小时限额",
+        claude: "当前会话",
+      },
       kpiWeekly: "每周总额度",
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
       kpiHealthy: "充足",
@@ -126,25 +206,45 @@
       gaugeTitle: "核心额度",
       gauge5h: "5H",
       gaugeWk: "周",
+      gauge7d: "7天",
       gaugeLeft: "剩余",
       resetsIn: (t) => `${t} 后重置`,
       quotaAvailable: "额度充足 · 状态健康",
-      emptyGaugeDesc:
-        "仅调用本机原版 agy /usage。零 OAuth 读取，零直连谷歌接口。",
+      emptyGaugeDesc: (cli) =>
+        `仅调用本机原版 ${cli} CLI。零 OAuth 读取，零直接发起网络请求。`,
+      apiKeyTitle: "API Key 模式",
+      apiKeyDesc:
+        "无订阅额度窗口；下方本地离线 Token 统计继续正常运行。",
+      recheckBtn: "重新检查",
+      cliNotFoundTitle: (name) => `未检测到 ${name} CLI`,
+      cliNotFoundAgy:
+        "请安装官方 Antigravity CLI（agy）或在设置中指定路径。",
+      cliNotFoundInstall: (name) =>
+        `请先安装官方 ${name} CLI，或在设置中手动指定路径。`,
+      openSettingsBtn: "前往设置",
       checkQuotaBtn: "立即查询额度",
-      checkingBtn: "正在查询 agy /usage…",
+      checkingBtn: (cli) => `正在查询 ${cli}…`,
       obsidianTitle: "模型额度池",
       obsidianPoolsCount: (n) => `${n} 个池`,
       obsidianZeroOauth: "0 OAuth",
-      obsidianRefreshTitle: "立即刷新官方额度",
+      obsidianApiKey: "API Key",
+      obsidianNotInstalled: "未安装",
+      obsidianRefreshTitle: "立即刷新当前 CLI 额度",
       obsidianDetailTitle: "查看全部模型明细",
       analyticsTitle: "Token 消耗趋势",
+      scopeCurrent: "当前",
+      scopeAll: "全部",
       rangeToday: "今日",
       range7d: "7D",
       range30d: "30D",
-      srcAll: "全部消耗",
+      srcAll: "全部",
       srcAgy: "Antigravity",
-      srcGemini: "Gemini CLI",
+      srcGemini: "Gemini",
+      srcGeminiFull: "Gemini CLI",
+      srcCodex: "Codex",
+      srcClaude: "Claude",
+      srcClaudeFull: "Claude Code",
+      sessionsCount: (n) => `${n} 个会话`,
       chartMetricTotal: "本地消耗",
       chartMetricBreakdown: "今日构成",
       turnsCount: (n) => `${n} 轮对话`,
@@ -153,12 +253,12 @@
       tokOutput: "输出",
       tokReason: "思考",
       tokCache: "缓存",
-      tokensScanning: "正在纯离线扫描本地 ~/.gemini 日志…",
+      tokensScanning: "正在纯离线扫描本地 CLI 日志…",
       tokensEmpty: "当前时间范围暂无本地 Token 消耗记录。",
       poolsCardTitle: "官方模型额度池",
-      poolsCardBadge: "本地 PTY",
       leaderboardTitle: "模型消耗排行",
-      leaderboardBadge: (range) => `${range} · 纯离线`,
+      leaderboardBadge: (range, scope) => `${range} · ${scope} · 纯离线`,
+      leaderboardAllScope: "全部 CLI",
       fiveHourLabel: "5 小时滚动额度",
       weeklyLabel: "每周总额度",
       usedPrefix: (pct) => `已用 ${pct}%`,
@@ -171,23 +271,26 @@
       settingsRefreshBadge: "最安全：手动",
       intervalManual: "手动",
       helpRefreshHtml:
-        "手动模式零后台唤醒；可选低频自动通过官方 <code>agy /usage</code> 更新。",
+        "手动模式零后台唤醒；可选低频自动刷新已安装的官方 CLI（<code>agy</code>、<code>codex</code>、<code>claude</code>）。",
+      settingsTrayProvider: "状态栏显示来源",
+      trayProviderActive: "当前",
+      trayProviderFollows: "跟随当前",
       trustTitle: "零封号风险 · 合规架构保障",
       trustDesc:
-        "查额度仅驱动本机原版 agy CLI；Token 统计纯离线扫描 ~/.gemini 本地日志，零 Keychain 读取、零第三方联网。",
-      settingsDisplay: "显示与路径",
+        "全部 3 款官方 CLI（agy、codex、claude）均在本地直接运行，本应用零凭据读取、零发起 HTTP 请求；Token 统计纯离线扫描本地日志。",
+      settingsDisplay: "显示与 CLI 路径",
       trayTitleLabel: "顶部状态栏显示剩余百分比",
       trayTitleSub: "仅 macOS 顶部菜单栏生效",
       maskAccountLabel: "隐私模式（遮罩邮箱）",
       maskAccountSub: "截图或录屏时自动隐藏真实邮箱",
-      customPathLabel: "自定义 agy 可执行文件路径",
-      customPathPlaceholder: "留空自动探测 (~/.local/bin/agy)",
-      detectedCli: (p) => `已探测官方 CLI: ${p}`,
-      notDetectedCli: "未自动检测到 agy，请在上方手动指定路径",
+      cliPathsTitle: "自定义 CLI 可执行文件路径",
+      cliPathPlaceholder: (cli) => `留空自动探测 (${cli})`,
+      cliNotDetected: "未检测到",
       saveBtn: "保存",
       backBtn: "返回",
       quitBtn: "退出程序",
-      statusRefreshing: "正在调用官方 agy /usage…",
+      statusRefreshing: (cli) => `正在调用官方 ${cli} CLI…`,
+      statusRefreshingAll: "正在并行刷新已安装的 CLI…",
       statusScanning: "正在纯离线扫描本地日志…",
       statusCooldown: (s) => `冷却保护中，请 ${s}s 后重试`,
       statusManual: "手动模式 · 零后台轮询 · 本地离线 Token 统计",
@@ -209,14 +312,20 @@
     view: null,
     activeView: "overview", // "overview" | "models" | "settings"
     gaugeWindow: "5h", // "5h" | "weekly"
+    tokenScope: "current", // "current" | "all"
     tokenRange: "last_7d", // "today" | "last_7d" | "last_30d"
-    tokenSource: "all", // "all" | "antigravity" | "gemini"
+    tokenSource: "all", // "all" | "antigravity" | "gemini" | "codex" | "claude"
     selectedBarIdx: null,
     currentSeries: [],
     tokenReport: null,
     tokenScanning: false,
     showTokenLoading: false,
     tokenError: null,
+    uiError: null,
+    tokenScanSeq: 0,
+    providerSwitchSeq: 0,
+    pendingProviderTarget: null,
+    lastTokenScopeKey: "",
     pinned: false,
     lang: "en",
     lastQuotaKey: "",
@@ -327,6 +436,15 @@
     return dict.daysAgo(Math.floor(diffHr / 24));
   }
 
+  function formatWindowResetText(win) {
+    const dict = t();
+    const resetsIn = String(win?.resets_in || "").trim();
+    if (resetsIn) return dict.resetsIn(resetsIn);
+    const statusText = String(win?.status_text || "").trim();
+    if (statusText) return statusText;
+    return dict.quotaAvailable;
+  }
+
   function getRangeLabel(rangeKey) {
     const dict = t();
     if (rangeKey === "today") return dict.rangeToday;
@@ -342,28 +460,173 @@
     return nav.startsWith("zh") ? "zh" : "en";
   }
 
-  function getPrimaryGroup(snapshot) {
+  function getActiveProvider(view = state.view) {
+    const raw =
+      view?.active_provider || view?.settings?.active_provider || "antigravity";
+    return PROVIDERS.includes(raw) ? raw : "antigravity";
+  }
+
+  function getProviderMeta(providerId) {
+    return PROVIDER_META[providerId] || PROVIDER_META.antigravity;
+  }
+
+  function getProviderState(view, providerId) {
+    const pid = PROVIDERS.includes(providerId) ? providerId : "antigravity";
+    const mapped = view?.providers?.[pid];
+    if (mapped) {
+      return mapped;
+    }
+    if (pid === getActiveProvider(view)) {
+      return {
+        provider: pid,
+        snapshot: view?.snapshot || null,
+        refreshing: !!view?.refreshing,
+        last_error: view?.last_error || null,
+        cooldown_remaining_secs: view?.cooldown_remaining_secs ?? null,
+        detected_path:
+          pid === "antigravity" ? view?.agy_detected_path || null : null,
+      };
+    }
+    return {
+      provider: pid,
+      snapshot: null,
+      refreshing: false,
+      last_error: null,
+      cooldown_remaining_secs: null,
+      detected_path: null,
+    };
+  }
+
+  function getActiveProviderState(view = state.view) {
+    return getProviderState(view, getActiveProvider(view));
+  }
+
+  function isAnyProviderRefreshing(view = state.view) {
+    if (!view) return false;
+    if (view.providers) {
+      return PROVIDERS.some((pid) => !!view.providers[pid]?.refreshing);
+    }
+    return !!view.refreshing;
+  }
+
+  function isApiKeyMode(snap) {
+    if (!snap) return false;
+    const groups = snap.groups || [];
+    if (groups.length > 0) return false;
+    return /api\s*key|bedrock|vertex|foundry/i.test(String(snap.plan || ""));
+  }
+
+  function getPrimaryGroup(snapshot, providerId = getActiveProvider()) {
     if (!snapshot || !snapshot.groups || !snapshot.groups.length) return null;
-    return (
-      snapshot.groups.find((g) => (g.name || "").toLowerCase().includes("gemini")) ||
-      snapshot.groups[0]
-    );
+    if (providerId === "antigravity") {
+      return (
+        snapshot.groups.find((g) =>
+          (g.name || "").toLowerCase().includes("gemini")
+        ) || snapshot.groups[0]
+      );
+    }
+    if (providerId === "codex") {
+      return (
+        snapshot.groups.find((g) =>
+          (g.name || "").toLowerCase().includes("codex")
+        ) || snapshot.groups[0]
+      );
+    }
+    if (providerId === "claude") {
+      return (
+        snapshot.groups.find((g) => {
+          const n = (g.name || "").toLowerCase();
+          return n.includes("all models") || n === "claude models" || n.includes("claude");
+        }) || snapshot.groups[0]
+      );
+    }
+    return snapshot.groups[0];
+  }
+
+  function getEffectiveGaugeWindow(primary) {
+    if (!primary) return state.gaugeWindow;
+    const has5h = !!primary.five_hour;
+    const hasWk = !!primary.weekly;
+    if (state.gaugeWindow === "5h" && !has5h && hasWk) return "weekly";
+    if (state.gaugeWindow === "weekly" && !hasWk && has5h) return "5h";
+    return state.gaugeWindow;
+  }
+
+  function getProviderBadgeSummary(pState) {
+    const snap = pState?.snapshot;
+    if (!snap) return null;
+    if (isApiKeyMode(snap)) {
+      return { text: "API", low: false };
+    }
+    const primary = getPrimaryGroup(snap, pState.provider);
+    if (!primary) return null;
+    const win = primary.five_hour || primary.weekly;
+    if (!win) return null;
+    const pct = clampPct(win.remaining_percent);
+    return { text: `${Math.round(pct)}%`, low: pct <= 35 };
+  }
+
+  function getEffectiveTokenSource() {
+    if (state.tokenScope === "all") {
+      if (
+        ["all", "antigravity", "gemini", "codex", "claude"].includes(
+          state.tokenSource
+        )
+      ) {
+        return state.tokenSource;
+      }
+      return "all";
+    }
+    const active = getActiveProvider();
+    if (active === "antigravity") {
+      return ["all", "antigravity", "gemini"].includes(state.tokenSource)
+        ? state.tokenSource
+        : "all";
+    }
+    return "all";
   }
 
   function getActiveRangeData() {
     if (!state.tokenReport) return null;
-    return state.tokenReport[state.tokenRange] || state.tokenReport.last_7d;
+    return state.tokenReport[state.tokenRange] || state.tokenReport.last_7d || null;
+  }
+
+  function getSourceTotalsByKey(rangeData, key) {
+    if (!rangeData) return null;
+    if (key === "antigravity") return rangeData.antigravity || null;
+    if (key === "gemini") return rangeData.gemini || null;
+    if (key === "codex") return rangeData.codex || null;
+    if (key === "claude") return rangeData.claude || null;
+    return rangeData.totals || null;
   }
 
   function getSourceTotals(rangeData) {
-    if (!rangeData) return null;
-    if (state.tokenSource === "antigravity") return rangeData.antigravity;
-    if (state.tokenSource === "gemini") return rangeData.gemini;
-    return rangeData.totals;
+    return getSourceTotalsByKey(rangeData, getEffectiveTokenSource());
+  }
+
+  function formatSourceShortTag(src) {
+    const s = String(src || "").toLowerCase();
+    if (s === "antigravity") return "Agy";
+    if (s === "gemini") return "Gemini";
+    if (s === "codex") return "Codex";
+    if (s === "claude") return "Claude";
+    return s || "";
+  }
+
+  function shortenPoolName(name, providerId) {
+    const raw = String(name || "").trim();
+    if (!raw) return getProviderMeta(providerId).name;
+    return raw
+      .replace(/\s+MODELS$/i, "")
+      .replace(/^CLAUDE AND GPT$/i, "Claude & GPT")
+      .replace(/^GEMINI$/i, "Gemini")
+      .replace(/^CLAUDE$/i, "Claude")
+      .replace(/^CODEX$/i, "Codex");
   }
 
   function applyStaticStrings() {
     const dict = t();
+    const activeMeta = getProviderMeta(getActiveProvider());
     document.documentElement.lang = dict.htmlLang;
 
     $("nav-overview-label").textContent = dict.navOverview;
@@ -374,8 +637,11 @@
     $("btn-github").title = dict.githubTitle;
     $("btn-pin").title = dict.pinTitle;
     $("btn-mask").title = dict.maskTitle;
-    $("btn-refresh").title = dict.refreshTitle;
+    $("btn-refresh").title = dict.refreshTitle(activeMeta.cliName);
     $("btn-hide").title = dict.hideTitle;
+
+    $("refresh-all-label").textContent = dict.refreshAllLabel;
+    $("btn-refresh-all").title = dict.refreshAllTitle;
 
     $("lbl-language").textContent = dict.settingsLanguage;
     $("btn-lang-auto").textContent = dict.langAuto;
@@ -383,26 +649,89 @@
     $("badge-refresh").textContent = dict.settingsRefreshBadge;
     $("btn-int-manual").textContent = dict.intervalManual;
     $("help-refresh").innerHTML = dict.helpRefreshHtml;
+    $("lbl-tray-provider").textContent = dict.settingsTrayProvider;
+    $("btn-tp-active").textContent = dict.trayProviderActive;
     $("trust-title").textContent = dict.trustTitle;
     $("trust-desc").textContent = dict.trustDesc;
+
     $("lbl-display-section").textContent = dict.settingsDisplay;
     $("lbl-tray-title").textContent = dict.trayTitleLabel;
     $("sub-tray-title").textContent = dict.trayTitleSub;
     $("lbl-mask-account").textContent = dict.maskAccountLabel;
     $("sub-mask-account").textContent = dict.maskAccountSub;
-    $("lbl-agy-path").textContent = dict.customPathLabel;
-    $("opt-agy-path").placeholder = dict.customPathPlaceholder;
-    $("btn-save-path").textContent = dict.saveBtn;
+    $("lbl-cli-paths").textContent = dict.cliPathsTitle;
+    $("opt-agy-path").placeholder = dict.cliPathPlaceholder("agy");
+    $("opt-codex-path").placeholder = dict.cliPathPlaceholder("codex");
+    $("opt-claude-path").placeholder = dict.cliPathPlaceholder("claude");
+    $("btn-save-paths").textContent = dict.saveBtn;
     $("btn-back").textContent = dict.backBtn;
     $("btn-quit").textContent = dict.quitBtn;
   }
 
-  function formatPlanTier(rawPlan) {
+  function renderProviderRibbon(view) {
+    const active = getActiveProvider(view);
+    const anyRefreshing = isAnyProviderRefreshing(view);
+
+    PROVIDERS.forEach((pid) => {
+      const btn = $(`prov-${pid}`);
+      const dot = $(`prov-dot-${pid}`);
+      const pctEl = $(`prov-pct-${pid}`);
+      if (!btn || !dot || !pctEl) return;
+
+      const pState = getProviderState(view, pid);
+      const isActive = pid === active;
+      const detected = !!pState.detected_path;
+      const refreshing = !!pState.refreshing;
+
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+
+      dot.className = "prov-dot";
+      if (refreshing) {
+        dot.classList.add("refreshing");
+      } else if (detected) {
+        dot.classList.add("detected");
+      } else {
+        dot.classList.add("missing");
+      }
+
+      const summary = getProviderBadgeSummary(pState);
+      if (summary) {
+        pctEl.textContent = summary.text;
+        pctEl.classList.remove("hidden");
+        pctEl.classList.toggle("low", summary.low);
+      } else {
+        pctEl.textContent = "";
+        pctEl.classList.add("hidden");
+        pctEl.classList.remove("low");
+      }
+
+      const meta = getProviderMeta(pid);
+      btn.title = pState.detected_path
+        ? `${meta.name} (${pState.detected_path})`
+        : `${meta.name} · ${t().cliNotDetected}`;
+    });
+
+    const refreshAllBtn = $("btn-refresh-all");
+    if (refreshAllBtn) {
+      refreshAllBtn.classList.toggle("spinning", anyRefreshing);
+    }
+  }
+
+  function formatPlanTier(rawPlan, providerId) {
     const raw = String(rawPlan || "").trim();
     if (!raw) return null;
     const lower = raw.toLowerCase();
 
-    // Compact display label while preserving exact tier distinction (Pro / Ultra Light / Ultra 5x / Ultra 20x / Ultra / Plus / Free)
+    if (/api\s*key|bedrock|vertex|foundry/i.test(lower)) {
+      return {
+        label: /api\s*key/i.test(lower) ? "API Key" : raw,
+        raw,
+        tierClass: "tier-apikey",
+        icon: `<svg viewBox="0 0 14 14" width="10" height="10" fill="none" aria-hidden="true"><circle cx="4.8" cy="7" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M7 7h5.2M10.2 7v1.8M12 7v1.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+      };
+    }
+
     let label = raw
       .replace(/^google\s+ai\s+/i, "AI ")
       .replace(/^gemini\s+enterprise\b/i, "Enterprise")
@@ -418,8 +747,12 @@
       };
     }
 
-    if (/ultra/i.test(lower)) {
-      label = /20x/i.test(lower) ? "Ultra 20x" : "AI Ultra";
+    if (/ultra|\bmax\b/i.test(lower)) {
+      if (/ultra/i.test(lower)) {
+        label = /20x/i.test(lower) ? "Ultra 20x" : "AI Ultra";
+      } else {
+        label = raw;
+      }
       return {
         label,
         raw,
@@ -428,9 +761,12 @@
       };
     }
 
-    if (/\bpro\b/i.test(lower)) {
+    if (/\bpro\b|\bplus\b/i.test(lower)) {
+      if (providerId === "antigravity" && /\bpro\b/i.test(lower)) {
+        label = "AI Pro";
+      }
       return {
-        label: "AI Pro",
+        label,
         raw,
         tierClass: "tier-pro",
         icon: `<svg viewBox="0 0 14 14" width="10" height="10" fill="currentColor" aria-hidden="true"><path d="M7 1.6L11.8 7 7 12.4 2.2 7 7 1.6Z"/></svg>`,
@@ -456,8 +792,11 @@
 
   function renderHeroRibbon(view) {
     const dict = t();
-    const snap = view?.snapshot;
-    const primary = getPrimaryGroup(snap);
+    const activePid = getActiveProvider(view);
+    const meta = getProviderMeta(activePid);
+    const pState = getProviderState(view, activePid);
+    const snap = pState?.snapshot;
+    const primary = getPrimaryGroup(snap, activePid);
     const mask = !!view?.settings?.mask_account;
 
     const rawEmail = snap?.account || "";
@@ -469,24 +808,25 @@
     $("tag-account").textContent = shownEmail;
 
     const planEl = $("tag-plan");
-    const planInfo = formatPlanTier(snap?.plan);
+    const planInfo = formatPlanTier(snap?.plan, activePid);
     if (planInfo) {
       planEl.className = `tag-pill tag-plan ${planInfo.tierClass}`;
       planEl.innerHTML = `${planInfo.icon}${escapeHtml(planInfo.label)}`;
-      planEl.title = dict.planTooltip(planInfo.raw);
+      planEl.title = dict.planTooltip(meta.engineBadge, planInfo.raw);
     } else {
       planEl.className = "tag-pill tag-plan hidden";
       planEl.textContent = "";
       planEl.title = "";
     }
 
-    const cliLabel = snap?.cli_version
-      ? `agy v${snap.cli_version}`
-      : dict.engineOfficial;
-    const healthy = !view?.last_error && !view?.refreshing;
-    $("tag-engine").innerHTML = `<span class="tag-dot ${healthy ? "healthy" : ""}"></span>${escapeHtml(cliLabel)}`;
+    const healthy = !pState?.last_error && !pState?.refreshing && !!pState?.detected_path;
+    const engineEl = $("tag-engine");
+    engineEl.innerHTML = `<span class="tag-dot ${healthy ? "healthy" : ""}"></span>${escapeHtml(meta.engineBadge)}`;
+    engineEl.title = snap?.cli_version
+      ? `${meta.engineBadge} · v${snap.cli_version}`
+      : meta.engineBadge;
 
-    // 3 inline KPIs on the right (identical rhythm to Healthsnap top KPI ribbon)
+    // 3 inline KPIs on the right
     const fivePct = primary?.five_hour?.remaining_percent;
     const wkPct = primary?.weekly?.remaining_percent;
     const rangeData = getActiveRangeData();
@@ -494,7 +834,11 @@
 
     const fiveVal = fivePct != null ? formatCompactPct(fivePct) : "--";
     const wkVal = wkPct != null ? formatCompactPct(wkPct) : "--";
-    const tokVal = totals ? formatTokens(totals.total_tokens) : state.tokenScanning ? "…" : "--";
+    const tokVal = totals
+      ? formatTokens(totals.total_tokens)
+      : state.tokenScanning
+        ? "…"
+        : "--";
 
     const fiveBadge =
       fivePct != null
@@ -502,6 +846,16 @@
             fivePct > 35 ? dict.kpiHealthy : dict.kpiLow
           }</span>`
         : "";
+
+    const wkBadge =
+      fivePct == null && wkPct != null
+        ? `<span class="kpi-badge ${wkPct > 35 ? "ok" : ""}">${
+            wkPct > 35 ? dict.kpiHealthy : dict.kpiLow
+          }</span>`
+        : "";
+
+    const fiveHourLabel =
+      (dict.kpiFiveHour && dict.kpiFiveHour[activePid]) || "5-Hour";
 
     $("inline-kpis").innerHTML = `
       <div class="kpi-item">
@@ -516,7 +870,7 @@
             <span class="kpi-val">${escapeHtml(fiveVal)}</span>
             ${fiveBadge}
           </div>
-          <span class="kpi-label">${escapeHtml(dict.kpiFiveHour)}</span>
+          <span class="kpi-label">${escapeHtml(fiveHourLabel)}</span>
         </div>
       </div>
 
@@ -530,6 +884,7 @@
         <div class="kpi-meta">
           <div class="kpi-val-row">
             <span class="kpi-val">${escapeHtml(wkVal)}</span>
+            ${wkBadge}
           </div>
           <span class="kpi-label">${escapeHtml(dict.kpiWeekly)}</span>
         </div>
@@ -584,10 +939,80 @@
 
   function renderGaugeCard(view) {
     const dict = t();
-    const snap = view?.snapshot;
-    const primary = getPrimaryGroup(snap);
+    const activePid = getActiveProvider(view);
+    const meta = getProviderMeta(activePid);
+    const pState = getProviderState(view, activePid);
+    const snap = pState?.snapshot;
+    const primary = getPrimaryGroup(snap, activePid);
     const card = $("gauge-card");
 
+    // Case 1: API Key / cloud API billing mode (groups empty, non-subscription plan)
+    if (isApiKeyMode(snap)) {
+      const apiPlanLabel = String(snap?.plan || "API Key").trim() || "API Key";
+      const apiTitle = /api\s*key/i.test(apiPlanLabel)
+        ? dict.apiKeyTitle
+        : apiPlanLabel;
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(apiPlanLabel)}</span>
+        </div>
+        <div class="gauge-empty">
+          <span class="gauge-state-icon" aria-hidden="true">
+            <svg viewBox="0 0 18 18" width="18" height="18" fill="none">
+              <circle cx="6.2" cy="9" r="2.8" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M9 9h6.4M12.8 9v2.2M15 9v1.6" stroke="#FF4522" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="gauge-state-title">${escapeHtml(apiTitle)}</span>
+          <p class="gauge-empty-sub">${escapeHtml(dict.apiKeyDesc)}</p>
+          <div class="gauge-state-actions">
+            <button type="button" class="pill-btn-light pill-btn-sm" id="btn-inline-check" ${pState?.refreshing ? "disabled" : ""}>
+              ${escapeHtml(pState?.refreshing ? dict.checkingBtn(meta.cliName) : dict.recheckBtn)}
+            </button>
+          </div>
+        </div>
+      `;
+      const btn = $("btn-inline-check");
+      if (btn) btn.addEventListener("click", () => handleManualRefresh());
+      return;
+    }
+
+    // Case 2: CLI not installed & no cached quota
+    if (!primary && !pState?.detected_path) {
+      const guidance = meta.installCmd
+        ? dict.cliNotFoundInstall(meta.name)
+        : dict.cliNotFoundAgy;
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(meta.cliName)}</span>
+        </div>
+        <div class="gauge-empty">
+          <span class="gauge-state-icon" aria-hidden="true">
+            <svg viewBox="0 0 18 18" width="18" height="18" fill="none">
+              <rect x="2.5" y="3.2" width="13" height="11.6" rx="2.5" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M5.6 7.5l2 1.8-2 1.8M9.5 11.1h2.8" stroke="#FF4522" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
+          <p class="gauge-empty-sub">${escapeHtml(guidance)}</p>
+          ${meta.installCmd ? `<code class="install-cmd">${escapeHtml(meta.installCmd)}</code>` : ""}
+          <div class="gauge-state-actions">
+            <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-inline-settings">
+              ${escapeHtml(dict.openSettingsBtn)}
+            </button>
+          </div>
+        </div>
+      `;
+      const settingsBtn = $("btn-inline-settings");
+      if (settingsBtn) {
+        settingsBtn.addEventListener("click", () => switchView("settings"));
+      }
+      return;
+    }
+
+    // Case 3: CLI detected, but quota has not been fetched yet
     if (!primary) {
       card.innerHTML = `
         <div class="card-head">
@@ -596,9 +1021,9 @@
         </div>
         <div class="gauge-empty">
           ${buildSegmentedGaugeSvg(0)}
-          <p class="gauge-empty-sub">${escapeHtml(dict.emptyGaugeDesc)}</p>
-          <button type="button" class="pill-btn-dark" id="btn-inline-check" ${view?.refreshing ? "disabled" : ""}>
-            ${escapeHtml(view?.refreshing ? dict.checkingBtn : dict.checkQuotaBtn)}
+          <p class="gauge-empty-sub">${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</p>
+          <button type="button" class="pill-btn-dark" id="btn-inline-check" ${pState?.refreshing ? "disabled" : ""}>
+            ${escapeHtml(pState?.refreshing ? dict.checkingBtn(meta.cliName) : dict.checkQuotaBtn)}
           </button>
         </div>
       `;
@@ -607,23 +1032,37 @@
       return;
     }
 
+    // Case 4: Live/cached quota available (handles dual-window & single-window cleanly)
+    const has5h = !!primary.five_hour;
+    const hasWk = !!primary.weekly;
+    const effectiveWindow = getEffectiveGaugeWindow(primary);
+
     const win =
-      state.gaugeWindow === "weekly"
+      effectiveWindow === "weekly"
         ? primary.weekly || primary.five_hour
         : primary.five_hour || primary.weekly;
     const pct = win ? clampPct(win.remaining_percent) : 0;
-    const resetText = win?.resets_in
-      ? dict.resetsIn(win.resets_in)
-      : dict.quotaAvailable;
+    const resetText = formatWindowResetText(win);
+
+    let windowControlHtml = "";
+    if (has5h && hasWk) {
+      windowControlHtml = `
+        <div class="gauge-toggle" role="radiogroup">
+          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(dict.gauge5h)}</button>
+          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "weekly" ? "active" : ""}" data-gw="weekly">${escapeHtml(dict.gaugeWk)}</button>
+        </div>
+      `;
+    } else if (hasWk) {
+      windowControlHtml = `<span class="chip-muted">${escapeHtml(dict.gauge7d)}</span>`;
+    } else if (has5h) {
+      windowControlHtml = `<span class="chip-muted">${escapeHtml(dict.gauge5h)}</span>`;
+    }
 
     card.innerHTML = `
       <div class="card-head">
         <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
         <div class="gauge-head-right">
-          <div class="gauge-toggle" role="radiogroup">
-            <button type="button" class="gauge-toggle-btn ${state.gaugeWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(dict.gauge5h)}</button>
-            <button type="button" class="gauge-toggle-btn ${state.gaugeWindow === "weekly" ? "active" : ""}" data-gw="weekly">${escapeHtml(dict.gaugeWk)}</button>
-          </div>
+          ${windowControlHtml}
           <button type="button" class="gauge-arrow-btn" id="btn-gauge-models" title="${escapeHtml(dict.obsidianDetailTitle)}">
             <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
               <path d="M5 11L11 5M6.2 5H11v4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
@@ -662,36 +1101,53 @@
 
   function renderObsidianCard(view) {
     const dict = t();
-    const snap = view?.snapshot;
+    const activePid = getActiveProvider(view);
+    const meta = getProviderMeta(activePid);
+    const pState = getProviderState(view, activePid);
+    const snap = pState?.snapshot;
     const groups = snap?.groups || [];
-    const badgeText = groups.length
-      ? dict.obsidianPoolsCount(groups.length)
-      : dict.obsidianZeroOauth;
+
+    let badgeText = dict.obsidianZeroOauth;
+    if (groups.length) {
+      badgeText = dict.obsidianPoolsCount(groups.length);
+    } else if (isApiKeyMode(snap)) {
+      badgeText = String(snap?.plan || dict.obsidianApiKey).trim() || dict.obsidianApiKey;
+    } else if (!pState?.detected_path) {
+      badgeText = dict.obsidianNotInstalled;
+    }
 
     const poolRows = groups.slice(0, 2).map((g) => {
-      const shortName = (g.name || "")
-        .replace(/\s+MODELS$/i, "")
-        .replace(/CLAUDE AND GPT/i, "Claude & GPT")
-        .replace(/GEMINI/i, "Gemini");
-      const h5 = g.five_hour ? formatCompactPct(g.five_hour.remaining_percent) : "--";
-      const wk = g.weekly ? formatCompactPct(g.weekly.remaining_percent) : "--";
+      const shortName = shortenPoolName(g.name, activePid);
+      const vals = [];
+      if (g.five_hour) {
+        vals.push(`<span>5H ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
+      }
+      if (g.weekly) {
+        vals.push(`<span>W ${escapeHtml(formatCompactPct(g.weekly.remaining_percent))}</span>`);
+      }
+      const valsHtml = vals.length
+        ? vals.join(`<span class="obsidian-pool-dim">·</span>`)
+        : `<span>--</span>`;
       return `
         <div class="obsidian-pool-row">
           <span class="obsidian-pool-name">${escapeHtml(shortName)}</span>
-          <span class="obsidian-pool-vals">
-            <span>5H ${escapeHtml(h5)}</span>
-            <span class="obsidian-pool-dim">·</span>
-            <span>W ${escapeHtml(wk)}</span>
-          </span>
+          <span class="obsidian-pool-vals">${valsHtml}</span>
         </div>
       `;
     });
 
+    const fallbackLine = pState?.detected_path || meta.engineBadge;
     const bodyHtml = poolRows.length
       ? `<div class="obsidian-pools">${poolRows.join("")}</div>`
       : `<div class="obsidian-pools"><div class="obsidian-pool-row"><span class="obsidian-pool-name">${escapeHtml(
-          view?.agy_detected_path || "agy /usage"
+          fallbackLine
         )}</span></div></div>`;
+
+    const activeIdx = Math.max(0, PROVIDERS.indexOf(activePid));
+    const dotsHtml = PROVIDERS.map(
+      (_, idx) =>
+        `<span class="obsidian-dot ${idx === activeIdx ? "active" : ""}"></span>`
+    ).join("");
 
     $("obsidian-card").innerHTML = `
       <div class="obsidian-top">
@@ -715,15 +1171,15 @@
           </button>
         </div>
         <div class="obsidian-dots" aria-hidden="true">
-          <span class="obsidian-dot active"></span>
-          <span class="obsidian-dot"></span>
-          <span class="obsidian-dot"></span>
+          ${dotsHtml}
         </div>
       </div>
     `;
 
-    $("btn-obs-refresh").addEventListener("click", () => handleManualRefresh());
-    $("btn-obs-models").addEventListener("click", () => switchView("models"));
+    const obsRefresh = $("btn-obs-refresh");
+    if (obsRefresh) obsRefresh.addEventListener("click", () => handleManualRefresh());
+    const obsModels = $("btn-obs-models");
+    if (obsModels) obsModels.addEventListener("click", () => switchView("models"));
   }
 
   function parseMonthDayDate(dateStr) {
@@ -739,7 +1195,6 @@
     const day = Number(m[2]);
     let year = now.getFullYear();
     const candidate = new Date(year, month, day, 12, 0, 0);
-    // Handle Jan looking back into Dec of previous year
     if (candidate.getTime() - now.getTime() > 14 * 86400 * 1000) {
       year -= 1;
     }
@@ -769,7 +1224,7 @@
     const dict = t();
     if (!rangeData || !sourceTotals) return [];
 
-    // For Today: 1 day alone is sparse, so render a 4-capsule breakdown chart (Input / Cache / Output / Think)
+    // For Today: render 4-capsule breakdown chart (Input / Cache / Output / Think)
     if (state.tokenRange === "today") {
       return [
         { label: dict.tokInput, detail: dict.tokInput, value: sourceTotals.input_tokens || 0 },
@@ -780,9 +1235,12 @@
     }
 
     const daily = rangeData.daily || [];
+    const src = getEffectiveTokenSource();
     const pickVal = (d) => {
-      if (state.tokenSource === "antigravity") return d.antigravity_tokens || 0;
-      if (state.tokenSource === "gemini") return d.gemini_tokens || 0;
+      if (src === "antigravity") return d.antigravity_tokens || 0;
+      if (src === "gemini") return d.gemini_tokens || 0;
+      if (src === "codex") return d.codex_tokens || 0;
+      if (src === "claude") return d.claude_tokens || 0;
       return d.total_tokens || 0;
     };
 
@@ -799,7 +1257,7 @@
       });
     }
 
-    // For 30D: bucket into 10 clean 3-day capsules so bars stay thick, rounded & sculptural
+    // For 30D: bucket into 10 clean 3-day capsules
     const buckets = [];
     const chunkSize = 3;
     for (let i = 0; i < daily.length; i += chunkSize) {
@@ -836,7 +1294,6 @@
       ? nonZero.reduce((a, b) => a + b.value, 0) / nonZero.length
       : 0;
 
-    // 4 clean rounded Y ticks + subtle floor baseline
     const yTicks = [0, maxVal / 3, (maxVal * 2) / 3, maxVal];
     let yAxisSvg = `<line x1="${padL}" y1="${(padT + plotH).toFixed(1)}" x2="${W - padR}" y2="${(padT + plotH).toFixed(1)}" stroke="#141518" stroke-opacity="0.06" stroke-width="1" />`;
     yTicks.forEach((v, idx) => {
@@ -846,7 +1303,6 @@
       )}</text>`;
     });
 
-    // Sculptural capsule bars
     const count = series.length;
     const slotW = plotW / Math.max(count, 1);
     const barW = Math.min(28, Math.max(18, slotW * 0.56));
@@ -880,7 +1336,6 @@
       `;
     });
 
-    // Horizontal dashed average reference line + solid black pill tag on the right
     let avgOverlaySvg = "";
     if (avgVal > 0 && state.tokenRange !== "today") {
       const avgY = Math.max(
@@ -912,6 +1367,81 @@
     `;
   }
 
+  function buildSourceTabsHtml(rangeData) {
+    const dict = t();
+    const activePid = getActiveProvider();
+    const effectiveSrc = getEffectiveTokenSource();
+
+    const makeTooltip = (label, key) => {
+      const st = getSourceTotalsByKey(rangeData, key);
+      if (!st) return label;
+      return `${label}: ${formatTokens(st.total_tokens)} (${dict.turnsCount(st.turns)})`;
+    };
+
+    if (state.tokenScope === "all") {
+      const items = [
+        { key: "all", label: dict.srcAll },
+        { key: "antigravity", label: dict.srcAgy },
+        { key: "gemini", label: dict.srcGemini },
+        { key: "codex", label: dict.srcCodex },
+        { key: "claude", label: dict.srcClaude },
+      ];
+      return `
+        <div class="source-tabs" role="tablist">
+          ${items
+            .map(
+              (it) => `
+            <button type="button" class="source-pill ${effectiveSrc === it.key ? "active" : ""}" data-src="${it.key}" title="${escapeHtml(makeTooltip(it.label, it.key))}">
+              ${escapeHtml(it.label)}
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      `;
+    }
+
+    if (activePid === "antigravity") {
+      const items = [
+        { key: "all", label: dict.srcAll },
+        { key: "antigravity", label: dict.srcAgy },
+        { key: "gemini", label: dict.srcGeminiFull },
+      ];
+      return `
+        <div class="source-tabs" role="tablist">
+          ${items
+            .map(
+              (it) => `
+            <button type="button" class="source-pill ${effectiveSrc === it.key ? "active" : ""}" data-src="${it.key}" title="${escapeHtml(makeTooltip(it.label, it.key))}">
+              ${escapeHtml(it.label)}
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      `;
+    }
+
+    const meta = getProviderMeta(activePid);
+    const label = activePid === "codex" ? dict.srcCodex : dict.srcClaudeFull;
+    const sessCount =
+      activePid === "codex"
+        ? state.tokenReport?.codex_sessions || 0
+        : state.tokenReport?.claude_sessions || 0;
+    const hintText = sessCount
+      ? `${meta.logHint} · ${dict.sessionsCount(sessCount)}`
+      : meta.logHint;
+
+    return `
+      <div class="source-tabs" role="tablist">
+        <button type="button" class="source-pill active" data-src="all" title="${escapeHtml(makeTooltip(label, "all"))}">
+          ${escapeHtml(label)}
+        </button>
+        <span class="source-hint-chip" title="${escapeHtml(hintText)}">${escapeHtml(hintText)}</span>
+      </div>
+    `;
+  }
+
   function renderAnalyticsCard() {
     const dict = t();
     const card = $("analytics-card");
@@ -921,18 +1451,20 @@
     const headerHtml = `
       <div class="card-head">
         <h2 class="card-title">${escapeHtml(dict.analyticsTitle)}</h2>
-        <div class="range-pills" role="radiogroup">
-          <button type="button" class="range-btn ${state.tokenRange === "today" ? "active" : ""}" data-range="today">${escapeHtml(dict.rangeToday)}</button>
-          <button type="button" class="range-btn ${state.tokenRange === "last_7d" ? "active" : ""}" data-range="last_7d">${escapeHtml(dict.range7d)}</button>
-          <button type="button" class="range-btn ${state.tokenRange === "last_30d" ? "active" : ""}" data-range="last_30d">${escapeHtml(dict.range30d)}</button>
+        <div class="analytics-head-controls">
+          <div class="scope-pills" role="radiogroup">
+            <button type="button" class="scope-btn ${state.tokenScope === "current" ? "active" : ""}" data-scope="current">${escapeHtml(dict.scopeCurrent)}</button>
+            <button type="button" class="scope-btn ${state.tokenScope === "all" ? "active" : ""}" data-scope="all">${escapeHtml(dict.scopeAll)}</button>
+          </div>
+          <div class="range-pills" role="radiogroup">
+            <button type="button" class="range-btn ${state.tokenRange === "today" ? "active" : ""}" data-range="today">${escapeHtml(dict.rangeToday)}</button>
+            <button type="button" class="range-btn ${state.tokenRange === "last_7d" ? "active" : ""}" data-range="last_7d">${escapeHtml(dict.range7d)}</button>
+            <button type="button" class="range-btn ${state.tokenRange === "last_30d" ? "active" : ""}" data-range="last_30d">${escapeHtml(dict.range30d)}</button>
+          </div>
         </div>
       </div>
 
-      <div class="source-tabs" role="tablist">
-        <button type="button" class="source-pill ${state.tokenSource === "all" ? "active" : ""}" data-src="all">${escapeHtml(dict.srcAll)}</button>
-        <button type="button" class="source-pill ${state.tokenSource === "antigravity" ? "active" : ""}" data-src="antigravity">${escapeHtml(dict.srcAgy)}</button>
-        <button type="button" class="source-pill ${state.tokenSource === "gemini" ? "active" : ""}" data-src="gemini">${escapeHtml(dict.srcGemini)}</button>
-      </div>
+      ${buildSourceTabsHtml(rangeData)}
     `;
 
     if (state.tokenScanning && !state.tokenReport) {
@@ -1053,6 +1585,17 @@
   }
 
   function wireAnalyticsControls(card) {
+    card.querySelectorAll(".scope-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextScope = btn.dataset.scope;
+        if (nextScope === state.tokenScope) return;
+        state.tokenScope = nextScope;
+        state.tokenSource = "all";
+        state.selectedBarIdx = null;
+        scanLocalTokens();
+      });
+    });
+
     card.querySelectorAll(".range-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.tokenRange = btn.dataset.range;
@@ -1069,6 +1612,7 @@
         state.selectedBarIdx = null;
         renderHeroRibbon(state.view);
         renderAnalyticsCard();
+        renderModelsView(state.view);
       });
     });
 
@@ -1076,7 +1620,6 @@
       el.addEventListener("click", () => {
         const nextIdx = Number(el.dataset.barIdx);
         state.selectedBarIdx = nextIdx;
-        // Update bar selection in-place without tearing down the SVG DOM/pattern cache
         card.querySelectorAll(".bar-hit").forEach((node) => {
           const idx = Number(node.dataset.barIdx);
           const item = state.currentSeries[idx];
@@ -1109,7 +1652,7 @@
     if (!win) return "";
     const pct = clampPct(win.remaining_percent);
     const used = Math.max(0, 100 - pct).toFixed(2);
-    const resetText = win.resets_in ? dict.resetsIn(win.resets_in) : dict.quotaAvailable;
+    const resetText = formatWindowResetText(win);
     return `
       <div class="hatched-bar-block">
         <div class="hatched-bar-top">
@@ -1129,19 +1672,55 @@
 
   function renderModelsView(view) {
     const dict = t();
-    const snap = view?.snapshot;
+    const activePid = getActiveProvider(view);
+    const meta = getProviderMeta(activePid);
+    const pState = getProviderState(view, activePid);
+    const snap = pState?.snapshot;
     const poolsCard = $("pools-card");
     const leaderCard = $("leaderboard-card");
 
     const groups = snap?.groups || [];
-    if (!groups.length) {
+    if (isApiKeyMode(snap)) {
+      const apiPlanLabel = String(snap?.plan || "API Key").trim() || "API Key";
+      const apiTitle = /api\s*key/i.test(apiPlanLabel)
+        ? dict.apiKeyTitle
+        : apiPlanLabel;
       poolsCard.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(dict.poolsCardBadge)}</span>
+          <span class="chip-muted">${escapeHtml(apiPlanLabel)}</span>
         </div>
         <div class="inline-state-box">
-          <span>${escapeHtml(dict.emptyGaugeDesc)}</span>
+          <span class="gauge-state-title">${escapeHtml(apiTitle)}</span>
+          <span>${escapeHtml(dict.apiKeyDesc)}</span>
+        </div>
+      `;
+    } else if (!groups.length && !pState?.detected_path) {
+      const guidance = meta.installCmd
+        ? dict.cliNotFoundInstall(meta.name)
+        : dict.cliNotFoundAgy;
+      poolsCard.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(meta.cliName)}</span>
+        </div>
+        <div class="inline-state-box">
+          <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
+          <span>${escapeHtml(guidance)}</span>
+          ${meta.installCmd ? `<code class="install-cmd">${escapeHtml(meta.installCmd)}</code>` : ""}
+          <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-models-settings">${escapeHtml(dict.openSettingsBtn)}</button>
+        </div>
+      `;
+      const btn = $("btn-models-settings");
+      if (btn) btn.addEventListener("click", () => switchView("settings"));
+    } else if (!groups.length) {
+      poolsCard.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(meta.poolsBadge)}</span>
+        </div>
+        <div class="inline-state-box">
+          <span>${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</span>
           <button type="button" class="pill-btn-dark" id="btn-models-check">${escapeHtml(dict.checkQuotaBtn)}</button>
         </div>
       `;
@@ -1150,25 +1729,31 @@
     } else {
       const boxes = groups
         .map((g, idx) => {
-          const modelsLine = (g.models || []).join(" · ");
+          const modelsList = g.models || [];
+          const modelsLine = modelsList.join(" · ");
+          const has5h = !!g.five_hour;
           return `
             <div class="pool-box">
               <div class="pool-box-head">
                 <span class="pool-box-title">${escapeHtml(g.name)}</span>
-                <span class="chip-muted">${escapeHtml(dict.modelsCount((g.models || []).length))}</span>
+                ${
+                  modelsList.length
+                    ? `<span class="chip-muted">${escapeHtml(dict.modelsCount(modelsList.length))}</span>`
+                    : ""
+                }
               </div>
               ${modelsLine ? `<div class="pool-models-list">${escapeHtml(modelsLine)}</div>` : ""}
               ${renderHatchedQuotaBar(dict.fiveHourLabel, g.five_hour, idx === 0)}
-              ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, false)}
+              ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, idx === 0 && !has5h)}
             </div>
           `;
         })
         .join("");
 
-      const planInfo = formatPlanTier(snap?.plan);
+      const planInfo = formatPlanTier(snap?.plan, activePid);
       const planChipHtml = planInfo
         ? `<span class="tag-pill tag-plan ${planInfo.tierClass}" title="${escapeHtml(
-            dict.planTooltip(planInfo.raw)
+            dict.planTooltip(meta.engineBadge, planInfo.raw)
           )}">${planInfo.icon}${escapeHtml(planInfo.label)}</span>`
         : "";
 
@@ -1177,7 +1762,7 @@
           <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
           <div class="card-head-chips">
             ${planChipHtml}
-            <span class="chip-muted">${escapeHtml(dict.poolsCardBadge)}</span>
+            <span class="chip-muted">${escapeHtml(meta.poolsBadge)}</span>
           </div>
         </div>
         <div class="scroll-stack">${boxes}</div>
@@ -1186,35 +1771,52 @@
 
     // Right card: Top Models Leaderboard
     const rangeData = getActiveRangeData();
-    const models = (rangeData?.models || []).slice(0, 6);
+    const effectiveSrc = getEffectiveTokenSource();
+    const rawModels = rangeData?.models || [];
+    const filteredModels =
+      effectiveSrc === "all"
+        ? rawModels
+        : rawModels.filter((m) => String(m.source || "").toLowerCase() === effectiveSrc);
+    const models = filteredModels.slice(0, 8);
+    const scopeLabel =
+      state.tokenScope === "all" ? dict.leaderboardAllScope : meta.shortName;
+
     if (!models.length) {
       leaderCard.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange)))}</span>
+          <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>
         </div>
         <div class="inline-state-box">
           <span>${escapeHtml(state.tokenScanning ? dict.tokensScanning : dict.tokensEmpty)}</span>
         </div>
       `;
     } else {
-      const maxTok = Math.max(...models.map((m) => m.totals.total_tokens), 1);
+      const maxTok = Math.max(...models.map((m) => m.totals?.total_tokens || 0), 1);
+      const showSourceTag = state.tokenScope === "all" || activePid === "antigravity";
       const rows = models
         .map((m, idx) => {
-          const pct = Math.max(4, (m.totals.total_tokens / maxTok) * 100);
+          const mt = m.totals || {};
+          const pct = Math.max(4, ((mt.total_tokens || 0) / maxTok) * 100);
           const isTop = idx === 0;
+          const srcTag = showSourceTag && m.source
+            ? `<span class="model-src-tag">${escapeHtml(formatSourceShortTag(m.source))}</span>`
+            : "";
           return `
             <div class="model-leader-row ${isTop ? "top-one" : ""}">
               <div class="hatched-bar-top">
-                <span class="model-name-mono">${escapeHtml(m.model)}</span>
-                <span class="hatched-bar-val">${escapeHtml(formatTokens(m.totals.total_tokens))}</span>
+                <div class="model-name-wrap">
+                  <span class="model-name-mono">${escapeHtml(m.model)}</span>
+                  ${srcTag}
+                </div>
+                <span class="hatched-bar-val">${escapeHtml(formatTokens(mt.total_tokens))}</span>
               </div>
               <div class="hatched-track">
                 <div class="hatched-fill ${isTop ? "accent" : ""}" style="width:${pct.toFixed(1)}%"></div>
               </div>
               <div class="hatched-bar-sub">
-                <span>${escapeHtml(dict.tokInput)} ${escapeHtml(formatTokens(m.totals.input_tokens))} · ${escapeHtml(dict.tokCache)} ${escapeHtml(formatTokens(m.totals.cached_input_tokens))}</span>
-                <span>${escapeHtml(dict.turnsCount(m.totals.turns))}</span>
+                <span>${escapeHtml(dict.tokInput)} ${escapeHtml(formatTokens(mt.input_tokens))} · ${escapeHtml(dict.tokCache)} ${escapeHtml(formatTokens(mt.cached_input_tokens))}</span>
+                <span>${escapeHtml(dict.turnsCount(mt.turns || 0))}</span>
               </div>
             </div>
           `;
@@ -1224,7 +1826,7 @@
       leaderCard.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange)))}</span>
+          <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>
         </div>
         <div class="scroll-stack">${rows}</div>
       `;
@@ -1234,7 +1836,7 @@
   function renderSettings(view) {
     if (!view) return;
     const dict = t();
-    const s = view.settings;
+    const s = view.settings || {};
 
     const langPref = s.language || "auto";
     $("badge-language").textContent =
@@ -1253,37 +1855,85 @@
       btn.setAttribute("aria-checked", String(active));
     });
 
+    const trayProv = s.tray_provider || "active";
+    $("badge-tray-provider").textContent =
+      trayProv === "active"
+        ? dict.trayProviderFollows
+        : getProviderMeta(trayProv).name;
+
+    document.querySelectorAll("#tray-provider-segmented .seg-item").forEach((btn) => {
+      const active = btn.dataset.trayProvider === trayProv;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+
     $("opt-tray-title").checked = !!s.show_tray_title;
     $("opt-mask-account").checked = !!s.mask_account;
-    if (document.activeElement !== $("opt-agy-path")) {
-      $("opt-agy-path").value = s.custom_agy_path || "";
-    }
-    $("detected-path-text").textContent = view.agy_detected_path
-      ? dict.detectedCli(view.agy_detected_path)
-      : dict.notDetectedCli;
+
+    PROVIDERS.forEach((pid) => {
+      const meta = getProviderMeta(pid);
+      const pState = getProviderState(view, pid);
+      const input = $(meta.inputId);
+      const dot = $(meta.dotId);
+      const statusEl = $(meta.statusId);
+
+      if (input && document.activeElement !== input) {
+        input.value = s[meta.customPathKey] || "";
+      }
+      if (dot) {
+        dot.className = "prov-dot";
+        dot.classList.add(pState?.detected_path ? "detected" : "missing");
+      }
+      if (statusEl) {
+        if (pState?.detected_path) {
+          statusEl.textContent = pState.detected_path;
+          statusEl.title = pState.detected_path;
+          statusEl.classList.add("found");
+        } else {
+          statusEl.textContent = dict.cliNotDetected;
+          statusEl.title = "";
+          statusEl.classList.remove("found");
+        }
+      }
+    });
   }
 
   function renderStatusbar(view) {
     const dict = t();
-    if (view?.refreshing) {
-      $("status-text").textContent = dict.statusRefreshing;
+    const activePid = getActiveProvider(view);
+    const meta = getProviderMeta(activePid);
+    const pState = getProviderState(view, activePid);
+    const refreshingCount = view?.providers
+      ? PROVIDERS.filter((pid) => !!view.providers[pid]?.refreshing).length
+      : view?.refreshing
+        ? 1
+        : 0;
+
+    if (refreshingCount > 1) {
+      $("status-text").textContent = dict.statusRefreshingAll;
+    } else if (pState?.refreshing) {
+      $("status-text").textContent = dict.statusRefreshing(meta.cliName);
     } else if (state.tokenScanning) {
       $("status-text").textContent = dict.statusScanning;
-    } else if (view?.cooldown_remaining_secs) {
-      $("status-text").textContent = dict.statusCooldown(view.cooldown_remaining_secs);
+    } else if (pState?.cooldown_remaining_secs) {
+      $("status-text").textContent = dict.statusCooldown(
+        pState.cooldown_remaining_secs
+      );
     } else {
       const mins = view?.settings?.refresh_interval_minutes || 0;
-      $("status-text").textContent = mins > 0 ? dict.statusAuto(mins) : dict.statusManual;
+      $("status-text").textContent =
+        mins > 0 ? dict.statusAuto(mins) : dict.statusManual;
     }
 
-    const updatedIso = view?.snapshot?.fetched_at || state.tokenReport?.scanned_at;
+    const updatedIso = pState?.snapshot?.fetched_at || state.tokenReport?.scanned_at;
     $("updated-time").textContent = updatedIso
       ? dict.updatedPrefix(formatRelativeTime(updatedIso))
       : dict.notChecked;
   }
 
   function syncChromeStatus(view) {
-    const err = view?.last_error || state.tokenError;
+    const pState = getActiveProviderState(view);
+    const err = pState?.last_error || state.tokenError || state.uiError;
     if (err) {
       $("error-text").textContent = err;
       $("error-banner").classList.remove("hidden");
@@ -1292,7 +1942,7 @@
     }
     $("btn-refresh").classList.toggle(
       "spinning",
-      !!(view?.refreshing || state.showTokenLoading)
+      !!(pState?.refreshing || state.showTokenLoading)
     );
   }
 
@@ -1306,23 +1956,41 @@
   }
 
   function computeQuotaRenderKey(view) {
+    const activePid = getActiveProvider(view);
+    const pState = getProviderState(view, activePid);
     return JSON.stringify([
       state.lang,
+      activePid,
       state.gaugeWindow,
-      !!view?.refreshing,
-      view?.agy_detected_path || "",
-      view?.snapshot?.fetched_at || "",
-      view?.snapshot?.groups || null,
+      !!pState?.refreshing,
+      pState?.detected_path || "",
+      pState?.snapshot?.fetched_at || "",
+      pState?.snapshot?.plan || "",
+      pState?.snapshot?.groups || null,
     ]);
   }
 
   function renderAll(view) {
+    const prevActive = state.view ? getActiveProvider(state.view) : null;
     state.view = view;
+    const activePid = getActiveProvider(view);
+    const providerSwitched = !!(prevActive && prevActive !== activePid);
     const prevLang = state.lang;
     state.lang = resolveLanguage(view);
     state.pinned = !!view?.settings?.pinned;
     applyStaticStrings();
 
+    // Clear stale scoped token report BEFORE rendering so another provider's bars never flash
+    const shouldRescanTokens = providerSwitched && state.tokenScope === "current";
+    if (shouldRescanTokens) {
+      state.tokenSource = "all";
+      state.selectedBarIdx = null;
+      state.tokenReport = null;
+      state.tokenScanning = true;
+      state.showTokenLoading = false;
+    }
+
+    renderProviderRibbon(view);
     syncChromeStatus(view);
     $("btn-pin").classList.toggle("active", state.pinned);
     $("btn-pin").setAttribute("aria-pressed", String(state.pinned));
@@ -1337,12 +2005,20 @@
       renderObsidianCard(view);
     }
 
-    if (prevLang !== state.lang || !$("analytics-card").childElementCount) {
+    if (
+      prevLang !== state.lang ||
+      providerSwitched ||
+      !$("analytics-card").childElementCount
+    ) {
       renderAnalyticsCard();
     }
     renderModelsView(view);
     renderSettings(view);
     renderStatusbar(view);
+
+    if (shouldRescanTokens) {
+      scanLocalTokens(activePid, { skipInitialRender: true });
+    }
   }
 
   function switchView(nextView) {
@@ -1350,6 +2026,7 @@
     document.querySelectorAll("#pill-nav .nav-pill").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === nextView);
     });
+    $("provider-ribbon").classList.toggle("hidden", nextView === "settings");
     $("view-overview").classList.toggle("hidden", nextView !== "overview");
     $("view-models").classList.toggle("hidden", nextView !== "models");
     $("view-settings").classList.toggle("hidden", nextView !== "settings");
@@ -1357,74 +2034,199 @@
 
   function saveSettingsPatch(patch) {
     if (!state.view) return Promise.resolve();
-    const prevSettings = { ...state.view.settings };
+    state.uiError = null;
+    const prevPatchValues = {};
+    for (const key of Object.keys(patch)) {
+      prevPatchValues[key] = state.view.settings ? state.view.settings[key] : undefined;
+    }
     state.view = {
       ...state.view,
-      settings: { ...state.view.settings, ...patch },
+      settings: { ...(state.view.settings || {}), ...patch },
     };
-    const nextSettings = { ...state.view.settings };
 
     state.saveQueue = state.saveQueue
       .catch(() => {})
       .then(async () => {
+        if (!state.view) return;
+        const nextSettings = { ...(state.view.settings || {}), ...patch };
         try {
           // Backend emits `quota-state-updated`, avoiding double full re-renders.
           await invoke("update_settings", { settings: nextSettings });
         } catch (err) {
-          state.view = { ...state.view, settings: prevSettings };
-          renderAll(state.view);
-          $("error-text").textContent = t().saveFailed(err);
-          $("error-banner").classList.remove("hidden");
+          state.uiError = t().saveFailed(err);
+          if (state.view) {
+            state.view = {
+              ...state.view,
+              settings: { ...(state.view.settings || {}), ...prevPatchValues },
+            };
+            renderAll(state.view);
+          } else {
+            syncChromeStatus(state.view);
+          }
         }
       });
     return state.saveQueue;
   }
 
-  function scanLocalTokens() {
-    if (state.tokenScanning) return Promise.resolve();
+  function scanLocalTokens(explicitProvider, options = {}) {
+    const providerArg =
+      explicitProvider ||
+      (state.tokenScope === "all" ? "all" : getActiveProvider());
+    const seq = ++state.tokenScanSeq;
+    const scopeChanged = providerArg !== state.lastTokenScopeKey;
+    state.lastTokenScopeKey = providerArg;
     state.tokenScanning = true;
     state.showTokenLoading = false;
     state.tokenError = null;
 
-    // Delay shimmer/spinner by 180ms so fast local scans never flash loading states.
+    // Clear stale report and immediately render scanning state when switching provider/scope
+    if (scopeChanged) {
+      state.tokenReport = null;
+      state.selectedBarIdx = null;
+      if (!options.skipInitialRender && state.view) {
+        renderTokenSections();
+      }
+    }
+
     const loadingTimer = setTimeout(() => {
-      if (state.tokenScanning) {
+      if (state.tokenScanSeq === seq && state.tokenScanning) {
         state.showTokenLoading = true;
         renderTokenSections();
       }
     }, 180);
 
-    return invoke("scan_token_usage")
+    return invoke("get_local_token_usage", { provider: providerArg })
       .then((report) => {
+        if (state.tokenScanSeq !== seq) return;
         state.tokenReport = report;
         state.selectedBarIdx = null;
       })
       .catch((err) => {
+        if (state.tokenScanSeq !== seq) return;
         state.tokenError = String(err);
       })
       .finally(() => {
         clearTimeout(loadingTimer);
+        if (state.tokenScanSeq !== seq) return;
         state.tokenScanning = false;
         state.showTokenLoading = false;
         renderTokenSections();
       });
   }
 
+  function handleSelectProvider(providerId) {
+    if (!PROVIDERS.includes(providerId)) return Promise.resolve();
+    if (state.view && getActiveProvider(state.view) === providerId) return Promise.resolve();
+
+    const seq = ++state.providerSwitchSeq;
+    const prevProvider = state.view ? getActiveProvider(state.view) : null;
+    state.pendingProviderTarget = providerId;
+    state.uiError = null;
+    state.tokenSource = "all";
+    state.selectedBarIdx = null;
+
+    // Optimistically reflect provider switch immediately (renderAll triggers scoped token rescan)
+    if (state.view) {
+      const nextP = getProviderState(state.view, providerId);
+      renderAll({
+        ...state.view,
+        active_provider: providerId,
+        snapshot: nextP.snapshot,
+        refreshing: nextP.refreshing,
+        last_error: nextP.last_error,
+        cooldown_remaining_secs: nextP.cooldown_remaining_secs,
+        settings: {
+          ...(state.view.settings || {}),
+          active_provider: providerId,
+        },
+      });
+    } else if (state.tokenScope === "current") {
+      scanLocalTokens(providerId);
+    }
+
+    state.saveQueue = state.saveQueue
+      .catch(() => {})
+      .then(async () => {
+        if (state.providerSwitchSeq !== seq) return;
+        try {
+          const updated = await invoke("set_active_provider", { provider: providerId });
+          if (state.providerSwitchSeq !== seq) return;
+          state.pendingProviderTarget = null;
+          if (updated) {
+            renderAll(updated);
+          }
+        } catch (err) {
+          if (state.providerSwitchSeq !== seq) return;
+          state.pendingProviderTarget = null;
+          state.uiError = String(err);
+          if (state.view && prevProvider && prevProvider !== providerId) {
+            const prevP = getProviderState(state.view, prevProvider);
+            renderAll({
+              ...state.view,
+              active_provider: prevProvider,
+              snapshot: prevP.snapshot,
+              refreshing: prevP.refreshing,
+              last_error: prevP.last_error,
+              cooldown_remaining_secs: prevP.cooldown_remaining_secs,
+              settings: {
+                ...(state.view.settings || {}),
+                active_provider: prevProvider,
+              },
+            });
+          } else {
+            syncChromeStatus(state.view);
+          }
+        }
+      });
+    return state.saveQueue;
+  }
+
   async function handleManualRefresh() {
+    const activePid = getActiveProvider();
+    state.uiError = null;
     scanLocalTokens();
     try {
-      // Backend emits `quota-state-updated` immediately on start and finish.
-      await invoke("refresh_quota");
+      await invoke("refresh_quota", { provider: activePid, force: true });
     } catch (err) {
-      $("error-text").textContent = t().refreshFailed(err);
-      $("error-banner").classList.remove("hidden");
+      state.uiError = t().refreshFailed(err);
+      syncChromeStatus(state.view);
     }
+  }
+
+  async function handleRefreshAll() {
+    state.uiError = null;
+    scanLocalTokens();
+    try {
+      await invoke("refresh_all_quotas");
+    } catch (err) {
+      state.uiError = t().refreshFailed(err);
+      syncChromeStatus(state.view);
+    }
+  }
+
+  async function saveAllCustomPaths() {
+    const agyVal = $("opt-agy-path").value.trim();
+    const codexVal = $("opt-codex-path").value.trim();
+    const claudeVal = $("opt-claude-path").value.trim();
+    await saveSettingsPatch({
+      custom_agy_path: agyVal || null,
+      custom_codex_path: codexVal || null,
+      custom_claude_path: claudeVal || null,
+    });
   }
 
   function wireEvents() {
     document.querySelectorAll("#pill-nav .nav-pill").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
+
+    document.querySelectorAll("#provider-pills .provider-pill").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        handleSelectProvider(btn.dataset.provider)
+      );
+    });
+
+    $("btn-refresh-all").addEventListener("click", () => handleRefreshAll());
 
     $("btn-github").addEventListener("click", async () => {
       try {
@@ -1459,9 +2261,19 @@
 
     document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await saveSettingsPatch({ refresh_interval_minutes: Number(btn.dataset.interval) });
+        await saveSettingsPatch({
+          refresh_interval_minutes: Number(btn.dataset.interval),
+        });
       });
     });
+
+    document
+      .querySelectorAll("#tray-provider-segmented .seg-item")
+      .forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await saveSettingsPatch({ tray_provider: btn.dataset.trayProvider });
+        });
+      });
 
     $("opt-tray-title").addEventListener("change", async (e) => {
       await saveSettingsPatch({ show_tray_title: e.target.checked });
@@ -1471,9 +2283,18 @@
       await saveSettingsPatch({ mask_account: e.target.checked });
     });
 
-    $("btn-save-path").addEventListener("click", async () => {
-      const val = $("opt-agy-path").value.trim();
-      await saveSettingsPatch({ custom_agy_path: val || null });
+    $("btn-save-paths").addEventListener("click", () => saveAllCustomPaths());
+
+    ["opt-agy-path", "opt-codex-path", "opt-claude-path"].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            saveAllCustomPaths();
+          }
+        });
+      }
     });
 
     $("btn-back").addEventListener("click", () => switchView("overview"));
@@ -1494,8 +2315,6 @@
   }
 
   function waitForPaintOrTimeout(ms = 60) {
-    // Hidden WKWebView / occluded WebView2 windows may throttle requestAnimationFrame;
-    // cap wait so show_main_window is guaranteed to run promptly after DOM hydration.
     return Promise.race([
       new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(resolve))
@@ -1505,21 +2324,28 @@
   }
 
   async function init() {
-    // Hydrate static labels synchronously before first paint to avoid empty-header jump
     state.lang = resolveLanguage(null);
     applyStaticStrings();
     wireEvents();
 
     await listen("quota-state-updated", (event) => {
       if (event && event.payload) {
+        // Ignore superseded provider-switch events while a newer switch is in flight
+        if (
+          state.pendingProviderTarget &&
+          event.payload.active_provider &&
+          event.payload.active_provider !== state.pendingProviderTarget
+        ) {
+          return;
+        }
         renderAll(event.payload);
       }
     });
 
-    // Run initial state fetch & local token scan in parallel; wait up to 220ms for fast scans
-    // so the very first visible frame already contains the complete chart with zero shimmer flash.
-    const scanPromise = scanLocalTokens();
+    // Fetch initial state first so we respect smart startup default active_provider
     const initial = await invoke("get_state");
+    state.view = initial;
+    const scanPromise = scanLocalTokens(getActiveProvider(initial));
     await Promise.race([
       scanPromise,
       new Promise((resolve) => setTimeout(resolve, 220)),

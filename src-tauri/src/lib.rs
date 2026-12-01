@@ -1,21 +1,26 @@
+mod claude_quota;
+mod codex_quota;
 mod pty_quota;
 mod storage;
 mod token_usage;
 
 use chrono::{DateTime, Utc};
 use pty_quota::QuotaSnapshot;
-use token_usage::LocalTokenUsageReport;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use storage::AppSettings;
+use storage::{
+    AppSettings, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEX,
+};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent,
 };
+use token_usage::LocalTokenUsageReport;
 
 const TRAY_ID: &str = "main-tray";
 const GITHUB_REPO_URL: &str = "https://github.com/NanmiCoder/agy-usage";
@@ -26,7 +31,19 @@ const BLUR_TOGGLE_SUPPRESS_MS: u64 = 450;
 const SHOW_BLUR_GRACE_MS: u64 = 280;
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ProviderQuotaState {
+    pub provider: String,
+    pub snapshot: Option<QuotaSnapshot>,
+    pub refreshing: bool,
+    pub last_error: Option<String>,
+    pub cooldown_remaining_secs: Option<u64>,
+    pub detected_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct AppStateSnapshot {
+    pub active_provider: String,
+    pub providers: BTreeMap<String, ProviderQuotaState>,
     pub snapshot: Option<QuotaSnapshot>,
     pub settings: AppSettings,
     pub resolved_language: String,
@@ -36,15 +53,21 @@ pub struct AppStateSnapshot {
     pub agy_detected_path: Option<String>,
 }
 
-struct SharedState {
+#[derive(Default)]
+struct ProviderRuntimeState {
     snapshot: Option<QuotaSnapshot>,
-    settings: AppSettings,
     refreshing: bool,
     last_error: Option<String>,
     cooldown_remaining_secs: Option<u64>,
     last_live_fetch: Option<Instant>,
     last_live_fetch_utc: Option<DateTime<Utc>>,
     last_attempt_utc: Option<DateTime<Utc>>,
+}
+
+struct SharedState {
+    providers: BTreeMap<String, ProviderRuntimeState>,
+    settings: AppSettings,
+    last_auto_sweep_utc: Option<DateTime<Utc>>,
     last_blur_hide: Option<Instant>,
     last_show_at: Option<Instant>,
     /// Incremented ONLY when `refresh_interval_minutes` changes.
@@ -74,6 +97,60 @@ fn resolve_language(pref: &str, system_lang: &str) -> &'static str {
     }
 }
 
+fn detect_provider_binary(provider: &str, settings: &AppSettings) -> Option<String> {
+    let found = match provider {
+        PROVIDER_ANTIGRAVITY => {
+            pty_quota::find_agy_binary(settings.custom_agy_path.as_deref()).ok()
+        }
+        PROVIDER_CODEX => {
+            codex_quota::find_codex_binary(settings.custom_codex_path.as_deref()).ok()
+        }
+        PROVIDER_CLAUDE => {
+            claude_quota::find_claude_binary(settings.custom_claude_path.as_deref()).ok()
+        }
+        _ => None,
+    };
+    found.map(|p| p.to_string_lossy().into_owned())
+}
+
+fn choose_default_provider(
+    settings_exists: bool,
+    configured_provider: &str,
+    agy_detected: bool,
+    codex_detected: bool,
+    claude_detected: bool,
+) -> &'static str {
+    if settings_exists {
+        return storage::normalize_provider(configured_provider);
+    }
+    if agy_detected {
+        PROVIDER_ANTIGRAVITY
+    } else if codex_detected {
+        PROVIDER_CODEX
+    } else if claude_detected {
+        PROVIDER_CLAUDE
+    } else {
+        PROVIDER_ANTIGRAVITY
+    }
+}
+
+fn provider_display_name(provider: &str) -> &'static str {
+    match provider {
+        PROVIDER_CODEX => "Codex",
+        PROVIDER_CLAUDE => "Claude Code",
+        _ => "Antigravity",
+    }
+}
+
+fn resolve_tray_provider(settings: &AppSettings) -> &'static str {
+    match storage::normalize_tray_provider(&settings.tray_provider) {
+        PROVIDER_ANTIGRAVITY => PROVIDER_ANTIGRAVITY,
+        PROVIDER_CODEX => PROVIDER_CODEX,
+        PROVIDER_CLAUDE => PROVIDER_CLAUDE,
+        _ => storage::normalize_provider(&settings.active_provider),
+    }
+}
+
 #[derive(Clone)]
 struct AppStateHandle {
     inner: Arc<(Mutex<SharedState>, Condvar)>,
@@ -95,47 +172,130 @@ impl AppStateHandle {
 
     fn view(&self) -> AppStateSnapshot {
         // Clone state and drop mutex BEFORE scanning PATH on disk.
-        let (snapshot, settings, refreshing, last_error, cooldown_remaining_secs) = {
+        let (settings, raw_providers) = {
             let guard = self.inner.0.lock().unwrap();
-            (
-                guard.snapshot.clone(),
-                guard.settings.clone(),
-                guard.refreshing,
-                guard.last_error.clone(),
-                guard.cooldown_remaining_secs,
-            )
+            let mut cloned = BTreeMap::new();
+            for &id in ALL_PROVIDERS {
+                if let Some(st) = guard.providers.get(id) {
+                    cloned.insert(
+                        id.to_string(),
+                        (
+                            st.snapshot.clone(),
+                            st.refreshing,
+                            st.last_error.clone(),
+                            st.cooldown_remaining_secs,
+                        ),
+                    );
+                } else {
+                    cloned.insert(id.to_string(), (None, false, None, None));
+                }
+            }
+            (guard.settings.clone(), cloned)
         };
+
         let resolved_language =
             resolve_language(&settings.language, detect_system_language()).to_string();
-        let detected = pty_quota::find_agy_binary(settings.custom_agy_path.as_deref())
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned());
+        let active_provider = storage::normalize_provider(&settings.active_provider).to_string();
+
+        let mut providers = BTreeMap::new();
+        for &id in ALL_PROVIDERS {
+            let (snapshot, refreshing, last_error, cooldown_remaining_secs) = raw_providers
+                .get(id)
+                .cloned()
+                .unwrap_or((None, false, None, None));
+            let detected_path = detect_provider_binary(id, &settings);
+            providers.insert(
+                id.to_string(),
+                ProviderQuotaState {
+                    provider: id.to_string(),
+                    snapshot,
+                    refreshing,
+                    last_error,
+                    cooldown_remaining_secs,
+                    detected_path,
+                },
+            );
+        }
+
+        let active = providers
+            .get(&active_provider)
+            .cloned()
+            .unwrap_or(ProviderQuotaState {
+                provider: active_provider.clone(),
+                snapshot: None,
+                refreshing: false,
+                last_error: None,
+                cooldown_remaining_secs: None,
+                detected_path: None,
+            });
+        let agy_detected_path = providers
+            .get(PROVIDER_ANTIGRAVITY)
+            .and_then(|p| p.detected_path.clone());
+
         AppStateSnapshot {
-            snapshot,
+            active_provider,
+            providers,
+            snapshot: active.snapshot,
             settings,
             resolved_language,
-            refreshing,
-            last_error,
-            cooldown_remaining_secs,
-            agy_detected_path: detected,
+            refreshing: active.refreshing,
+            last_error: active.last_error,
+            cooldown_remaining_secs: active.cooldown_remaining_secs,
+            agy_detected_path,
         }
     }
 }
 
-fn format_tray_summary(snapshot: &QuotaSnapshot) -> (Option<String>, String) {
+fn compact_group_tag(provider: &str, group_name: &str) -> String {
+    let trimmed = group_name.trim();
+    let upper = trimmed.to_ascii_uppercase();
+    match provider {
+        PROVIDER_CODEX => {
+            if upper.is_empty() || upper == "CODEX" || upper == "CODEX MODELS" {
+                "Codex".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        PROVIDER_CLAUDE => {
+            if upper.is_empty()
+                || upper == "CLAUDE"
+                || upper == "CLAUDE MODELS"
+                || upper == "ALL MODELS"
+            {
+                "Claude".to_string()
+            } else if upper.contains("SONNET") {
+                "Claude Sonnet".to_string()
+            } else if upper.contains("OPUS") {
+                "Claude Opus".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        _ => {
+            if upper.contains("GEMINI") {
+                "Gemini".to_string()
+            } else if upper.contains("CLAUDE") {
+                "Claude/GPT".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+    }
+}
+
+fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<String>) {
+    let provider = storage::normalize_provider(&snapshot.provider);
     let mut parts: Vec<String> = Vec::new();
     let mut short_title: Option<String> = None;
 
     for g in &snapshot.groups {
-        let tag = if g.name.contains("GEMINI") {
-            "Gemini"
-        } else if g.name.contains("CLAUDE") {
-            "Claude/GPT"
-        } else {
-            g.name.as_str()
-        };
+        let tag = compact_group_tag(provider, &g.name);
 
-        if short_title.is_none() && g.name.contains("GEMINI") {
+        if short_title.is_none()
+            && provider == PROVIDER_ANTIGRAVITY
+            && g.name.to_ascii_uppercase().contains("GEMINI")
+        {
             if let Some(w) = g.five_hour.as_ref().or(g.weekly.as_ref()) {
                 short_title = Some(format!(" {}%", w.remaining_percent.round() as i64));
             }
@@ -155,20 +315,87 @@ fn format_tray_summary(snapshot: &QuotaSnapshot) -> (Option<String>, String) {
     if short_title.is_none() {
         if let Some(first_pct) = snapshot
             .groups
-            .first()
-            .and_then(|g| g.five_hour.as_ref().or(g.weekly.as_ref()))
+            .iter()
+            .find_map(|g| g.five_hour.as_ref().or(g.weekly.as_ref()))
             .map(|w| w.remaining_percent.round() as i64)
         {
             short_title = Some(format!(" {first_pct}%"));
         }
     }
 
+    (short_title, parts)
+}
+
+fn format_tray_summary(snapshot: &QuotaSnapshot) -> (Option<String>, String) {
+    let provider = storage::normalize_provider(&snapshot.provider);
+    let (short_title, parts) = format_snapshot_parts(snapshot);
     let tooltip = if parts.is_empty() {
-        "AgyUsage · Official CLI".to_string()
+        if let Some(ref plan) = snapshot.plan {
+            format!("AgyUsage · {} ({plan})", provider_display_name(provider))
+        } else {
+            format!(
+                "AgyUsage · {} Official CLI",
+                provider_display_name(provider)
+            )
+        }
     } else {
         format!("AgyUsage · {}", parts.join(" | "))
     };
     (short_title, tooltip)
+}
+
+fn format_multi_provider_tray(
+    primary_provider: &str,
+    snapshots: &BTreeMap<String, Option<QuotaSnapshot>>,
+) -> (Option<String>, Option<String>) {
+    let mut present: Vec<(&str, &QuotaSnapshot)> = Vec::new();
+    if let Some(Some(snap)) = snapshots.get(primary_provider) {
+        present.push((primary_provider, snap));
+    }
+    for &p in ALL_PROVIDERS {
+        if p != primary_provider {
+            if let Some(Some(snap)) = snapshots.get(p) {
+                present.push((p, snap));
+            }
+        }
+    }
+
+    if present.is_empty() {
+        return (None, None);
+    }
+
+    if present.len() == 1 {
+        let (only_key, snap) = present[0];
+        let (title, tooltip) = format_tray_summary(snap);
+        let primary_title = if only_key == primary_provider {
+            title
+        } else {
+            None
+        };
+        return (primary_title, Some(tooltip));
+    }
+
+    let primary_title = present
+        .first()
+        .filter(|(k, _)| *k == primary_provider)
+        .and_then(|(_, snap)| format_snapshot_parts(snap).0);
+
+    let mut all_parts: Vec<String> = Vec::new();
+    for (key, snap) in present {
+        let (_, parts) = format_snapshot_parts(snap);
+        if !parts.is_empty() {
+            all_parts.extend(parts);
+        } else if let Some(ref plan) = snap.plan {
+            all_parts.push(format!("{} ({plan})", provider_display_name(key)));
+        }
+    }
+
+    let tooltip = if all_parts.is_empty() {
+        "AgyUsage · Official CLIs".to_string()
+    } else {
+        format!("AgyUsage · {}", all_parts.join(" | "))
+    };
+    (primary_title, Some(tooltip))
 }
 
 fn build_tray_menu<R: tauri::Runtime, M: Manager<R>>(
@@ -178,13 +405,16 @@ fn build_tray_menu<R: tauri::Runtime, M: Manager<R>>(
     let is_zh = lang == "zh";
     let toggle_label = if is_zh { "显示 / 隐藏面板" } else { "Show / Hide Panel" };
     let refresh_label = if is_zh { "立即刷新额度" } else { "Refresh Quota Now" };
+    let refresh_all_label = if is_zh { "刷新全部 CLI" } else { "Refresh All CLIs" };
     let quit_label = if is_zh { "退出 AgyUsage" } else { "Quit AgyUsage" };
 
     let toggle_i = MenuItem::with_id(manager, "toggle", toggle_label, true, None::<&str>)?;
     let refresh_i = MenuItem::with_id(manager, "refresh", refresh_label, true, None::<&str>)?;
+    let refresh_all_i =
+        MenuItem::with_id(manager, "refresh_all", refresh_all_label, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(manager)?;
     let quit_i = MenuItem::with_id(manager, "quit", quit_label, true, None::<&str>)?;
-    Menu::with_items(manager, &[&toggle_i, &refresh_i, &sep, &quit_i])
+    Menu::with_items(manager, &[&toggle_i, &refresh_i, &refresh_all_i, &sep, &quit_i])
 }
 
 fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
@@ -193,22 +423,32 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
     };
     let lang = state.effective_lang();
     let is_zh = lang == "zh";
-    let (show_title, refreshing, snap) = {
+    let (show_title, tray_provider, primary_refreshing, snapshots) = {
         let guard = state.inner.0.lock().unwrap();
-        (
-            guard.settings.show_tray_title,
-            guard.refreshing,
-            guard.snapshot.clone(),
-        )
+        let tray_prov = resolve_tray_provider(&guard.settings);
+        let refreshing = guard
+            .providers
+            .get(tray_prov)
+            .map(|p| p.refreshing)
+            .unwrap_or(false);
+        let mut snaps = BTreeMap::new();
+        for &id in ALL_PROVIDERS {
+            snaps.insert(
+                id.to_string(),
+                guard.providers.get(id).and_then(|p| p.snapshot.clone()),
+            );
+        }
+        (guard.settings.show_tray_title, tray_prov, refreshing, snaps)
     };
 
-    if refreshing {
+    if primary_refreshing {
+        let name = provider_display_name(tray_provider);
         let tip = if is_zh {
-            "AgyUsage · 正在通过官方 agy /usage 查询…"
+            format!("AgyUsage · 正在通过官方 {name} CLI 查询额度…")
         } else {
-            "AgyUsage · Querying official agy /usage…"
+            format!("AgyUsage · Querying official {name} CLI…")
         };
-        let _ = tray.set_tooltip(Some(tip));
+        let _ = tray.set_tooltip(Some(&tip));
         #[cfg(target_os = "macos")]
         {
             if show_title {
@@ -220,13 +460,13 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
         return;
     }
 
-    if let Some(snapshot) = snap {
-        let (title, tooltip) = format_tray_summary(&snapshot);
-        let _ = tray.set_tooltip(Some(&tooltip));
+    let (title, tooltip) = format_multi_provider_tray(tray_provider, &snapshots);
+    if let Some(tip) = tooltip {
+        let _ = tray.set_tooltip(Some(&tip));
         #[cfg(target_os = "macos")]
         {
             if show_title {
-                let _ = tray.set_title(title.as_deref());
+                let _ = tray.set_title(title.as_deref().or(Some("")));
             } else {
                 let _ = tray.set_title(Some(""));
             }
@@ -235,7 +475,7 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
         let _ = title;
     } else {
         let tip = if is_zh {
-            "AgyUsage · 点击通过官方 agy CLI 查看额度与用量"
+            "AgyUsage · 点击通过官方 CLI 查看额度与本地用量"
         } else {
             "AgyUsage · Click to check quota & local token usage"
         };
@@ -251,11 +491,74 @@ fn emit_state(app: &AppHandle, state: &AppStateHandle) {
     update_tray_appearance(app, state);
 }
 
-/// Core single-flight refresh runner with anti-spam cooldown protection.
-fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
+/// RAII guard ensuring `entry.refreshing` is always cleared even if the worker
+/// thread unwinds unexpectedly before normal completion.
+struct RefreshingResetGuard {
+    app: AppHandle,
+    state: AppStateHandle,
+    provider_id: &'static str,
+    disarmed: bool,
+}
+
+impl RefreshingResetGuard {
+    fn new(app: AppHandle, state: AppStateHandle, provider_id: &'static str) -> Self {
+        Self {
+            app,
+            state,
+            provider_id,
+            disarmed: false,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.disarmed = true;
+    }
+}
+
+impl Drop for RefreshingResetGuard {
+    fn drop(&mut self) {
+        if self.disarmed {
+            return;
+        }
+        {
+            let mut guard = match self.state.inner.0.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let entry = guard
+                .providers
+                .entry(self.provider_id.to_string())
+                .or_default();
+            entry.refreshing = false;
+            entry.cooldown_remaining_secs = None;
+            if entry.last_error.is_none() {
+                entry.last_error = Some(format!(
+                    "Unexpected internal error while refreshing {} quota.",
+                    provider_display_name(self.provider_id)
+                ));
+            }
+        }
+        emit_state(&self.app, &self.state);
+    }
+}
+
+/// Core per-provider single-flight refresh runner with anti-spam cooldown protection.
+/// Refreshing one provider never blocks or collides with another provider.
+fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &str, force: bool) {
+    let provider_id = storage::normalize_provider(provider);
     let custom_path = {
         let mut guard = state.inner.0.lock().unwrap();
-        if guard.refreshing {
+        let custom_path = match provider_id {
+            PROVIDER_CODEX => guard.settings.custom_codex_path.clone(),
+            PROVIDER_CLAUDE => guard.settings.custom_claude_path.clone(),
+            _ => guard.settings.custom_agy_path.clone(),
+        };
+        let entry = guard
+            .providers
+            .entry(provider_id.to_string())
+            .or_default();
+
+        if entry.refreshing {
             return;
         }
         let min_gap = Duration::from_secs(if force {
@@ -263,53 +566,81 @@ fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
         } else {
             AUTO_COOLDOWN_SECS
         });
-        if let Some(last) = guard.last_live_fetch {
+        if let Some(last) = entry.last_live_fetch {
             let elapsed = last.elapsed();
-            if elapsed < min_gap && guard.snapshot.is_some() {
+            if elapsed < min_gap && entry.snapshot.is_some() {
                 if force {
                     let wait_s = (min_gap - elapsed).as_secs().max(1);
-                    guard.cooldown_remaining_secs = Some(wait_s);
+                    entry.cooldown_remaining_secs = Some(wait_s);
                 }
                 drop(guard);
                 emit_state(&app, &state);
                 return;
             }
         }
-        guard.refreshing = true;
-        guard.last_error = None;
-        guard.cooldown_remaining_secs = None;
-        guard.last_attempt_utc = Some(Utc::now());
-        guard.settings.custom_agy_path.clone()
+        entry.refreshing = true;
+        entry.last_error = None;
+        entry.cooldown_remaining_secs = None;
+        entry.last_attempt_utc = Some(Utc::now());
+        custom_path
     };
 
     emit_state(&app, &state);
 
     thread::spawn(move || {
-        let res = pty_quota::fetch_live_quota(
-            custom_path.as_deref(),
-            Duration::from_secs(QUERY_TIMEOUT_SECS),
-        );
+        let mut reset_guard = RefreshingResetGuard::new(app.clone(), state.clone(), provider_id);
+        let timeout = Duration::from_secs(QUERY_TIMEOUT_SECS);
+        let res = match provider_id {
+            PROVIDER_CODEX => codex_quota::fetch_live_quota(custom_path.as_deref(), timeout),
+            PROVIDER_CLAUDE => claude_quota::fetch_live_quota(custom_path.as_deref(), timeout),
+            _ => pty_quota::fetch_live_quota(custom_path.as_deref(), timeout),
+        };
 
         {
             let mut guard = state.inner.0.lock().unwrap();
-            guard.refreshing = false;
-            guard.cooldown_remaining_secs = None;
+            let entry = guard
+                .providers
+                .entry(provider_id.to_string())
+                .or_default();
+            entry.refreshing = false;
+            entry.cooldown_remaining_secs = None;
             match res {
-                Ok(snapshot) => {
-                    storage::save_cached_snapshot(&snapshot);
-                    guard.snapshot = Some(snapshot);
-                    guard.last_error = None;
-                    guard.last_live_fetch = Some(Instant::now());
-                    guard.last_live_fetch_utc = Some(Utc::now());
+                Ok(mut snapshot) => {
+                    snapshot.provider = provider_id.to_string();
+                    storage::save_cached_snapshot_for(provider_id, &snapshot);
+                    entry.snapshot = Some(snapshot);
+                    entry.last_error = None;
+                    entry.last_live_fetch = Some(Instant::now());
+                    entry.last_live_fetch_utc = Some(Utc::now());
                 }
                 Err(err) => {
-                    guard.last_error = Some(err);
+                    entry.last_error = Some(err);
                 }
             }
         }
 
+        reset_guard.disarm();
         emit_state(&app, &state);
     });
+}
+
+fn trigger_refresh_all_detected(app: AppHandle, state: AppStateHandle, force: bool) {
+    let settings = {
+        let guard = state.inner.0.lock().unwrap();
+        guard.settings.clone()
+    };
+
+    let mut triggered_any = false;
+    for &provider in ALL_PROVIDERS {
+        if detect_provider_binary(provider, &settings).is_some() {
+            triggered_any = true;
+            trigger_refresh_provider(app.clone(), state.clone(), provider, force);
+        }
+    }
+
+    if !triggered_any && force {
+        trigger_refresh_provider(app, state, &settings.active_provider, true);
+    }
 }
 
 fn find_monitor_for_tray(
@@ -426,9 +757,40 @@ fn toggle_popover(app: &AppHandle, state: &AppStateHandle, tray_rect: Option<tau
     reveal_window(&window, state);
 }
 
+/// Resolve the wall-clock anchor for the low-frequency auto-refresh scheduler.
+/// When no prior sweep, attempt, live fetch, or cached snapshot timestamp exists,
+/// persist `now` into `last_auto_sweep_utc` once so subsequent 60s wakeups advance
+/// elapsed time instead of perpetually resetting the deadline.
+fn resolve_scheduler_anchor(
+    last_auto_sweep_utc: &mut Option<DateTime<Utc>>,
+    providers: &BTreeMap<String, ProviderRuntimeState>,
+    now: DateTime<Utc>,
+) -> DateTime<Utc> {
+    let latest_provider_utc = providers
+        .values()
+        .filter_map(|p| {
+            p.last_attempt_utc.or(p.last_live_fetch_utc).or_else(|| {
+                p.snapshot
+                    .as_ref()
+                    .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
+                    .map(|dt| dt.with_timezone(&Utc))
+            })
+        })
+        .max();
+
+    match (*last_auto_sweep_utc).max(latest_provider_utc) {
+        Some(ts) => ts,
+        None => {
+            *last_auto_sweep_utc = Some(now);
+            now
+        }
+    }
+}
+
 /// Condvar-driven low-frequency scheduler:
 /// - Zero wakeups (0% CPU) in default manual mode (`interval == 0`).
 /// - Uses wall-clock `Utc::now()` so waking from laptop sleep catches overdue intervals.
+/// - Refreshes all detected providers in parallel while respecting each provider's cooldown.
 fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
     thread::spawn(move || {
         let (lock, cvar) = &*state.inner;
@@ -443,17 +805,15 @@ fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
             }
 
             let target_secs = i64::from(interval_mins) * 60;
-            let last_utc = guard
-                .last_attempt_utc
-                .or(guard.last_live_fetch_utc)
-                .or_else(|| {
-                    guard
-                        .snapshot
-                        .as_ref()
-                        .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
-                        .map(|dt| dt.with_timezone(&Utc))
-                })
-                .unwrap_or_else(Utc::now);
+            let now = Utc::now();
+            let last_utc = {
+                let SharedState {
+                    last_auto_sweep_utc,
+                    providers,
+                    ..
+                } = &mut *guard;
+                resolve_scheduler_anchor(last_auto_sweep_utc, providers, now)
+            };
 
             let elapsed_secs = (Utc::now() - last_utc).num_seconds().max(0);
             let wait_secs = (target_secs - elapsed_secs).max(0) as u64;
@@ -473,9 +833,10 @@ fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
                 }
             }
 
+            guard.last_auto_sweep_utc = Some(Utc::now());
             drop(guard);
-            trigger_refresh(app.clone(), state.clone(), false);
-            // Brief settle before re-acquiring lock so last_live_fetch_utc updates
+            trigger_refresh_all_detected(app.clone(), state.clone(), false);
+            // Brief settle before re-acquiring lock
             thread::sleep(Duration::from_secs(2));
             guard = lock.lock().unwrap();
         }
@@ -491,37 +852,135 @@ fn get_state(state: State<'_, AppStateHandle>) -> AppStateSnapshot {
 fn refresh_quota(
     app: AppHandle,
     state: State<'_, AppStateHandle>,
+    provider: Option<String>,
     force: Option<bool>,
 ) -> AppStateSnapshot {
-    trigger_refresh(app, state.inner().clone(), force.unwrap_or(true));
+    let target = provider.unwrap_or_else(|| {
+        state
+            .inner
+            .0
+            .lock()
+            .unwrap()
+            .settings
+            .active_provider
+            .clone()
+    });
+    trigger_refresh_provider(app, state.inner().clone(), &target, force.unwrap_or(true));
     state.view()
 }
 
 #[tauri::command]
+fn refresh_all_quotas(
+    app: AppHandle,
+    state: State<'_, AppStateHandle>,
+    force: Option<bool>,
+) -> AppStateSnapshot {
+    trigger_refresh_all_detected(app, state.inner().clone(), force.unwrap_or(true));
+    state.view()
+}
+
+#[tauri::command]
+fn set_active_provider(
+    app: AppHandle,
+    state: State<'_, AppStateHandle>,
+    provider: String,
+) -> Result<AppStateSnapshot, String> {
+    let _io_guard = state.settings_io_lock.lock().unwrap();
+    let normalized = storage::normalize_provider(&provider).to_string();
+
+    let updated = {
+        let mut guard = state.inner.0.lock().unwrap();
+        guard.settings.active_provider = normalized;
+        guard.settings.clone().sanitize()
+    };
+    storage::save_settings(&updated)?;
+    emit_state(&app, state.inner());
+    Ok(state.view())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn update_settings(
     app: AppHandle,
     state: State<'_, AppStateHandle>,
-    settings: AppSettings,
+    settings: Option<AppSettings>,
+    language: Option<String>,
+    refresh_interval_minutes: Option<u32>,
+    custom_agy_path: Option<String>,
+    custom_codex_path: Option<String>,
+    custom_claude_path: Option<String>,
+    show_tray_title: Option<bool>,
+    pinned: Option<bool>,
+    mask_account: Option<bool>,
+    tray_provider: Option<String>,
+    active_provider: Option<String>,
 ) -> Result<AppStateSnapshot, String> {
     // Serialize file persistence and in-memory mutation so rapid toggles cannot race.
     let _io_guard = state.settings_io_lock.lock().unwrap();
-    let clean = settings.sanitize();
+
+    let clean = if let Some(full) = settings {
+        full.sanitize()
+    } else {
+        let current = state.inner.0.lock().unwrap().settings.clone();
+        let is_full_flat_payload = language.is_some()
+            && refresh_interval_minutes.is_some()
+            && show_tray_title.is_some()
+            && mask_account.is_some();
+
+        let merged = AppSettings {
+            language: language.unwrap_or(current.language),
+            refresh_interval_minutes: refresh_interval_minutes
+                .unwrap_or(current.refresh_interval_minutes),
+            active_provider: active_provider.unwrap_or(current.active_provider),
+            custom_agy_path: if is_full_flat_payload {
+                custom_agy_path
+            } else {
+                custom_agy_path.or(current.custom_agy_path)
+            },
+            custom_codex_path: if is_full_flat_payload {
+                custom_codex_path
+            } else {
+                custom_codex_path.or(current.custom_codex_path)
+            },
+            custom_claude_path: if is_full_flat_payload {
+                custom_claude_path
+            } else {
+                custom_claude_path.or(current.custom_claude_path)
+            },
+            show_tray_title: show_tray_title.unwrap_or(current.show_tray_title),
+            tray_provider: tray_provider.unwrap_or(current.tray_provider),
+            pinned: pinned.unwrap_or(current.pinned),
+            mask_account: mask_account.unwrap_or(current.mask_account),
+        };
+        merged.sanitize()
+    };
+
     storage::save_settings(&clean)?;
 
-    let pinned = clean.pinned;
+    let pinned_val = clean.pinned;
     let (notify_scheduler, lang_changed, pinned_changed) = {
         let mut guard = state.inner.0.lock().unwrap();
         let interval_changed =
             guard.settings.refresh_interval_minutes != clean.refresh_interval_minutes;
-        let path_changed = guard.settings.custom_agy_path != clean.custom_agy_path;
+        let agy_path_changed = guard.settings.custom_agy_path != clean.custom_agy_path;
+        let codex_path_changed = guard.settings.custom_codex_path != clean.custom_codex_path;
+        let claude_path_changed = guard.settings.custom_claude_path != clean.custom_claude_path;
         let lang_changed = guard.settings.language != clean.language;
         let pinned_changed = guard.settings.pinned != clean.pinned;
 
         guard.settings = clean;
-        guard.cooldown_remaining_secs = None;
-        if path_changed {
-            // Allow immediate manual refresh after changing the custom `agy` binary path.
-            guard.last_live_fetch = None;
+        for (provider_id, changed) in [
+            (PROVIDER_ANTIGRAVITY, agy_path_changed),
+            (PROVIDER_CODEX, codex_path_changed),
+            (PROVIDER_CLAUDE, claude_path_changed),
+        ] {
+            if let Some(entry) = guard.providers.get_mut(provider_id) {
+                entry.cooldown_remaining_secs = None;
+                if changed {
+                    // Allow immediate manual refresh after changing a custom binary path.
+                    entry.last_live_fetch = None;
+                }
+            }
         }
         if interval_changed {
             guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
@@ -543,7 +1002,7 @@ fn update_settings(
 
     if pinned_changed {
         if let Some(window) = app.get_webview_window("main") {
-            let _ = window.set_always_on_top(pinned);
+            let _ = window.set_always_on_top(pinned_val);
         }
     }
 
@@ -552,10 +1011,17 @@ fn update_settings(
 }
 
 #[tauri::command]
-async fn scan_token_usage() -> Result<LocalTokenUsageReport, String> {
-    tauri::async_runtime::spawn_blocking(token_usage::scan_local_token_usage)
-        .await
-        .map_err(|e| format!("Local token scan task failed: {e}"))
+async fn get_local_token_usage(provider: Option<String>) -> Result<LocalTokenUsageReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        token_usage::scan_local_token_usage_for(provider.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Local token scan task failed: {e}"))
+}
+
+#[tauri::command]
+async fn scan_token_usage(provider: Option<String>) -> Result<LocalTokenUsageReport, String> {
+    get_local_token_usage(provider).await
 }
 
 #[tauri::command]
@@ -566,7 +1032,7 @@ fn open_github_repo() -> Result<(), String> {
             .arg(GITHUB_REPO_URL)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(target_os = "windows")]
     {
@@ -577,7 +1043,7 @@ fn open_github_repo() -> Result<(), String> {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -585,7 +1051,7 @@ fn open_github_repo() -> Result<(), String> {
             .arg(GITHUB_REPO_URL)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 }
 
@@ -616,23 +1082,56 @@ pub fn run_statusline_capture_if_requested() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let initial_settings = storage::load_settings();
-    let initial_snapshot = storage::load_cached_snapshot();
+    let settings_existed = storage::settings_file_exists();
+    let mut initial_settings = storage::load_settings();
+    if !settings_existed {
+        let agy_detected = detect_provider_binary(PROVIDER_ANTIGRAVITY, &initial_settings).is_some();
+        let codex_detected = detect_provider_binary(PROVIDER_CODEX, &initial_settings).is_some();
+        let claude_detected = detect_provider_binary(PROVIDER_CLAUDE, &initial_settings).is_some();
+        initial_settings.active_provider = choose_default_provider(
+            false,
+            &initial_settings.active_provider,
+            agy_detected,
+            codex_detected,
+            claude_detected,
+        )
+        .to_string();
+    }
+
+    let mut initial_providers = BTreeMap::new();
+    let mut latest_cached_utc: Option<DateTime<Utc>> = None;
+    for &provider_id in ALL_PROVIDERS {
+        let cached = storage::load_cached_snapshot_for(provider_id);
+        let cached_utc = cached
+            .as_ref()
+            .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
+            .map(|dt| dt.with_timezone(&Utc));
+        if let Some(ts) = cached_utc {
+            latest_cached_utc = Some(match latest_cached_utc {
+                Some(prev) if prev > ts => prev,
+                _ => ts,
+            });
+        }
+        initial_providers.insert(
+            provider_id.to_string(),
+            ProviderRuntimeState {
+                snapshot: cached,
+                refreshing: false,
+                last_error: None,
+                cooldown_remaining_secs: None,
+                last_live_fetch: None,
+                last_live_fetch_utc: cached_utc,
+                last_attempt_utc: None,
+            },
+        );
+    }
+
     let initial_pinned = initial_settings.pinned;
-    let initial_utc = initial_snapshot
-        .as_ref()
-        .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
-        .map(|dt| dt.with_timezone(&Utc));
 
     let shared = AppStateHandle::new(SharedState {
-        snapshot: initial_snapshot,
+        providers: initial_providers,
         settings: initial_settings,
-        refreshing: false,
-        last_error: None,
-        cooldown_remaining_secs: None,
-        last_live_fetch: None,
-        last_live_fetch_utc: initial_utc,
-        last_attempt_utc: None,
+        last_auto_sweep_utc: latest_cached_utc,
         last_blur_hide: None,
         last_show_at: None,
         schedule_epoch: 0,
@@ -735,7 +1234,20 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "toggle" => toggle_popover(app, &state_for_menu, None),
-                    "refresh" => trigger_refresh(app.clone(), state_for_menu.clone(), true),
+                    "refresh" => {
+                        let active = state_for_menu
+                            .inner
+                            .0
+                            .lock()
+                            .unwrap()
+                            .settings
+                            .active_provider
+                            .clone();
+                        trigger_refresh_provider(app.clone(), state_for_menu.clone(), &active, true);
+                    }
+                    "refresh_all" => {
+                        trigger_refresh_all_detected(app.clone(), state_for_menu.clone(), true);
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -771,7 +1283,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            get_local_token_usage,
             refresh_quota,
+            refresh_all_quotas,
+            set_active_provider,
             scan_token_usage,
             update_settings,
             open_github_repo,
@@ -788,31 +1303,139 @@ mod tests {
     use super::*;
     use crate::pty_quota::{QuotaGroup, QuotaWindow};
 
-    #[test]
-    fn tray_summary_includes_weekly_only_groups() {
-        let snap = QuotaSnapshot {
-            source: "official_agy_cli_usage".to_string(),
-            agy_binary: "/bin/agy".to_string(),
-            cli_version: Some("1.5.21".to_string()),
+    fn make_snap(provider: &str, group_name: &str, five_h: Option<f64>, weekly: Option<f64>) -> QuotaSnapshot {
+        QuotaSnapshot {
+            provider: provider.to_string(),
+            source: format!("official-{provider}-cli"),
+            agy_binary: format!("/bin/{provider}"),
+            cli_version: Some("1.0.0".to_string()),
             account: None,
             plan: None,
             fetched_at: Utc::now().to_rfc3339(),
             cached: false,
             groups: vec![QuotaGroup {
-                name: "GEMINI MODELS".to_string(),
+                name: group_name.to_string(),
                 models: vec![],
-                weekly: Some(QuotaWindow {
-                    remaining_percent: 88.0,
-                    used_percent: 12.0,
+                weekly: weekly.map(|rem| QuotaWindow {
+                    remaining_percent: rem,
+                    used_percent: 100.0 - rem,
                     status_text: "Refreshes in 2d".to_string(),
                     resets_in: Some("2d".to_string()),
                 }),
-                five_hour: None,
+                five_hour: five_h.map(|rem| QuotaWindow {
+                    remaining_percent: rem,
+                    used_percent: 100.0 - rem,
+                    status_text: "Refreshes in 2h".to_string(),
+                    resets_in: Some("2h".to_string()),
+                }),
             }],
-        };
+        }
+    }
+
+    #[test]
+    fn tray_summary_includes_weekly_only_groups() {
+        let snap = make_snap(PROVIDER_ANTIGRAVITY, "GEMINI MODELS", None, Some(88.0));
         let (title, tooltip) = format_tray_summary(&snap);
         assert_eq!(title.as_deref(), Some(" 88%"));
         assert!(tooltip.contains("Gemini 7d:88%"));
+    }
+
+    #[test]
+    fn tray_summary_handles_codex_and_claude_multi_provider() {
+        let codex_snap = make_snap(PROVIDER_CODEX, "CODEX", None, Some(72.0));
+        let (codex_title, codex_tip) = format_tray_summary(&codex_snap);
+        assert_eq!(codex_title.as_deref(), Some(" 72%"));
+        assert!(codex_tip.contains("Codex 7d:72%"));
+
+        let claude_snap = make_snap(PROVIDER_CLAUDE, "CLAUDE MODELS", Some(91.0), Some(84.0));
+        let (claude_title, claude_tip) = format_tray_summary(&claude_snap);
+        assert_eq!(claude_title.as_deref(), Some(" 91%"));
+        assert!(claude_tip.contains("Claude 5h:91% 7d:84%"));
+
+        let mut snaps = BTreeMap::new();
+        snaps.insert(PROVIDER_ANTIGRAVITY.to_string(), None);
+        snaps.insert(PROVIDER_CODEX.to_string(), Some(codex_snap));
+        snaps.insert(PROVIDER_CLAUDE.to_string(), Some(claude_snap));
+
+        let (multi_title, multi_tip) = format_multi_provider_tray(PROVIDER_CLAUDE, &snaps);
+        assert_eq!(multi_title.as_deref(), Some(" 91%"));
+        let tip = multi_tip.unwrap();
+        assert!(tip.contains("Claude 5h:91% 7d:84%"));
+        assert!(tip.contains("Codex 7d:72%"));
+    }
+
+    #[test]
+    fn smart_startup_provider_selection() {
+        assert_eq!(
+            choose_default_provider(false, "antigravity", true, true, true),
+            PROVIDER_ANTIGRAVITY
+        );
+        assert_eq!(
+            choose_default_provider(false, "antigravity", false, true, true),
+            PROVIDER_CODEX
+        );
+        assert_eq!(
+            choose_default_provider(false, "antigravity", false, false, true),
+            PROVIDER_CLAUDE
+        );
+        assert_eq!(
+            choose_default_provider(false, "antigravity", false, false, false),
+            PROVIDER_ANTIGRAVITY
+        );
+        // Existing settings always respected even if CLI isn't detected
+        assert_eq!(
+            choose_default_provider(true, "claude", true, true, false),
+            PROVIDER_CLAUDE
+        );
+    }
+
+    #[test]
+    fn scheduler_anchor_persists_across_wakeups_when_no_cache_exists() {
+        let mut last_auto_sweep_utc: Option<DateTime<Utc>> = None;
+        let mut providers: BTreeMap<String, ProviderRuntimeState> = BTreeMap::new();
+        providers.insert(
+            PROVIDER_ANTIGRAVITY.to_string(),
+            ProviderRuntimeState::default(),
+        );
+
+        let t0 = DateTime::parse_from_rfc3339("2026-12-01T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let anchor0 = resolve_scheduler_anchor(&mut last_auto_sweep_utc, &providers, t0);
+        assert_eq!(anchor0, t0);
+        assert_eq!(last_auto_sweep_utc, Some(t0));
+
+        // Simulate 60s wakeup slice: anchor MUST remain at t0 so elapsed time advances.
+        let t1 = t0 + chrono::Duration::seconds(60);
+        let anchor1 = resolve_scheduler_anchor(&mut last_auto_sweep_utc, &providers, t1);
+        assert_eq!(anchor1, t0);
+        assert_eq!((t1 - anchor1).num_seconds(), 60);
+
+        // Simulate reaching 15-minute target (900s).
+        let t_due = t0 + chrono::Duration::seconds(900);
+        let anchor_due = resolve_scheduler_anchor(&mut last_auto_sweep_utc, &providers, t_due);
+        assert_eq!(anchor_due, t0);
+        assert_eq!((t_due - anchor_due).num_seconds(), 900);
+
+        // A newer manual provider attempt advances the effective anchor cleanly.
+        let t_manual = t0 + chrono::Duration::seconds(300);
+        providers.get_mut(PROVIDER_ANTIGRAVITY).unwrap().last_attempt_utc = Some(t_manual);
+        let anchor_after_manual =
+            resolve_scheduler_anchor(&mut last_auto_sweep_utc, &providers, t_due);
+        assert_eq!(anchor_after_manual, t_manual);
+    }
+
+    #[test]
+    fn tray_provider_resolution_follows_active_or_explicit() {
+        let mut s = AppSettings {
+            active_provider: PROVIDER_CODEX.to_string(),
+            tray_provider: "active".to_string(),
+            ..AppSettings::default()
+        };
+        assert_eq!(resolve_tray_provider(&s), PROVIDER_CODEX);
+
+        s.tray_provider = PROVIDER_CLAUDE.to_string();
+        assert_eq!(resolve_tray_provider(&s), PROVIDER_CLAUDE);
     }
 
     #[test]

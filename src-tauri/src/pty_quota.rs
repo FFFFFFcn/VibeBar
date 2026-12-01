@@ -34,8 +34,14 @@ pub struct QuotaGroup {
     pub five_hour: Option<QuotaWindow>,
 }
 
+fn default_provider_id() -> String {
+    "antigravity".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct QuotaSnapshot {
+    #[serde(default = "default_provider_id")]
+    pub provider: String,
     pub source: String,
     pub agy_binary: String,
     pub cli_version: Option<String>,
@@ -292,11 +298,9 @@ pub fn run_statusline_capture_if_requested() -> bool {
 
     if let Ok(json) = serde_json::to_string(&merged) {
         let tmp = out_path.with_extension(format!("tmp.{}", std::process::id()));
-        if fs::write(&tmp, &json).is_ok() {
-            if fs::rename(&tmp, &out_path).is_err() {
-                let _ = fs::write(&out_path, &json);
-                let _ = fs::remove_file(&tmp);
-            }
+        if fs::write(&tmp, &json).is_ok() && fs::rename(&tmp, &out_path).is_err() {
+            let _ = fs::write(&out_path, &json);
+            let _ = fs::remove_file(&tmp);
         }
     }
     true
@@ -544,6 +548,7 @@ pub fn parse_usage_screen(
     }
 
     Ok(QuotaSnapshot {
+        provider: "antigravity".to_string(),
         source: "official_agy_cli_usage".to_string(),
         agy_binary: agy_binary.to_string(),
         cli_version,
@@ -972,6 +977,7 @@ Models & Quota\r\n\r\n\
 
         let snap =
             parse_usage_screen(&screen, None, "/usr/local/bin/agy").expect("parse should succeed");
+        assert_eq!(snap.provider, "antigravity");
         assert_eq!(snap.cli_version.as_deref(), Some("1.5.21"));
         assert_eq!(snap.account.as_deref(), Some("developer@example.com"));
         assert_eq!(snap.plan.as_deref(), Some("Google AI Ultra"));
@@ -1102,6 +1108,23 @@ Within each group,
             let snap = parse_usage_screen(&screen, None, "/bin/agy").unwrap();
             assert_eq!(snap.plan.as_deref(), Some(expected));
         }
+    }
+
+    #[test]
+    fn deserializes_legacy_snapshot_without_provider_as_antigravity() {
+        let raw = r#"{
+            "source": "official_agy_cli_usage",
+            "agy_binary": "/usr/local/bin/agy",
+            "cli_version": "1.5.21",
+            "account": "dev@example.com",
+            "plan": "Google AI Pro",
+            "fetched_at": "2026-12-01T00:00:00Z",
+            "cached": false,
+            "groups": []
+        }"#;
+        let snap: QuotaSnapshot =
+            serde_json::from_str(raw).expect("legacy snapshot JSON should deserialize");
+        assert_eq!(snap.provider, "antigravity");
     }
 
     #[test]

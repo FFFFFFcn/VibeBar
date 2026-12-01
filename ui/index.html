@@ -76,6 +76,34 @@
         </div>
       </header>
 
+      <!-- Provider Switcher Ribbon (Overview & Models) -->
+      <div class="provider-ribbon" id="provider-ribbon">
+        <div class="provider-pills" id="provider-pills" role="tablist" aria-label="CLI Providers">
+          <button type="button" class="provider-pill active" id="prov-antigravity" data-provider="antigravity" role="tab" aria-selected="true">
+            <span class="prov-dot" id="prov-dot-antigravity"></span>
+            <span class="prov-name">Antigravity</span>
+            <span class="prov-pct hidden" id="prov-pct-antigravity"></span>
+          </button>
+          <button type="button" class="provider-pill" id="prov-codex" data-provider="codex" role="tab" aria-selected="false">
+            <span class="prov-dot" id="prov-dot-codex"></span>
+            <span class="prov-name">Codex</span>
+            <span class="prov-pct hidden" id="prov-pct-codex"></span>
+          </button>
+          <button type="button" class="provider-pill" id="prov-claude" data-provider="claude" role="tab" aria-selected="false">
+            <span class="prov-dot" id="prov-dot-claude"></span>
+            <span class="prov-name">Claude Code</span>
+            <span class="prov-pct hidden" id="prov-pct-claude"></span>
+          </button>
+        </div>
+
+        <button type="button" class="refresh-all-btn" id="btn-refresh-all">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
+            <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.5v2.4h-2.4" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span id="refresh-all-label"></span>
+        </button>
+      </div>
+
       <!-- Error Banner -->
       <div class="error-banner hidden" id="error-banner" role="alert">
         <span class="error-dot"></span>
@@ -91,7 +119,7 @@
             <div class="hero-tags">
               <span class="tag-pill tag-light" id="tag-account">--</span>
               <span class="tag-pill tag-plan hidden" id="tag-plan"></span>
-              <span class="tag-pill tag-dark" id="tag-engine">Official CLI</span>
+              <span class="tag-pill tag-dark" id="tag-engine">Official agy CLI</span>
             </div>
           </div>
 
@@ -147,6 +175,19 @@
             </div>
             <p class="settings-note" id="help-refresh"></p>
 
+            <div class="settings-divider"></div>
+
+            <div class="card-head">
+              <h2 class="card-title" id="lbl-tray-provider"></h2>
+              <span class="chip-muted" id="badge-tray-provider"></span>
+            </div>
+            <div class="seg-group seg-4" id="tray-provider-segmented" role="radiogroup">
+              <button type="button" class="seg-item" data-tray-provider="active" id="btn-tp-active"></button>
+              <button type="button" class="seg-item" data-tray-provider="antigravity">Agy</button>
+              <button type="button" class="seg-item" data-tray-provider="codex">Codex</button>
+              <button type="button" class="seg-item" data-tray-provider="claude">Claude</button>
+            </div>
+
             <div class="trust-callout" id="trust-callout">
               <span class="trust-icon" aria-hidden="true">
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
@@ -185,12 +226,45 @@
 
             <div class="settings-divider"></div>
 
-            <label class="field-label" for="opt-agy-path" id="lbl-agy-path"></label>
-            <div class="input-row">
-              <input type="text" id="opt-agy-path" spellcheck="false" autocomplete="off" />
-              <button type="button" class="pill-btn-dark" id="btn-save-path"></button>
+            <div class="cli-paths-head">
+              <span class="field-label" id="lbl-cli-paths"></span>
+              <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-save-paths"></button>
             </div>
-            <p class="settings-note mono-note" id="detected-path-text"></p>
+
+            <div class="cli-path-list">
+              <div class="cli-path-item">
+                <div class="cli-path-meta">
+                  <span class="cli-path-name">
+                    <span class="prov-dot" id="cli-dot-agy"></span>
+                    <span>agy</span>
+                  </span>
+                  <span class="cli-path-detected" id="cli-status-agy"></span>
+                </div>
+                <input type="text" class="cli-path-input" id="opt-agy-path" spellcheck="false" autocomplete="off" />
+              </div>
+
+              <div class="cli-path-item">
+                <div class="cli-path-meta">
+                  <span class="cli-path-name">
+                    <span class="prov-dot" id="cli-dot-codex"></span>
+                    <span>codex</span>
+                  </span>
+                  <span class="cli-path-detected" id="cli-status-codex"></span>
+                </div>
+                <input type="text" class="cli-path-input" id="opt-codex-path" spellcheck="false" autocomplete="off" />
+              </div>
+
+              <div class="cli-path-item">
+                <div class="cli-path-meta">
+                  <span class="cli-path-name">
+                    <span class="prov-dot" id="cli-dot-claude"></span>
+                    <span>claude</span>
+                  </span>
+                  <span class="cli-path-detected" id="cli-status-claude"></span>
+                </div>
+                <input type="text" class="cli-path-input" id="opt-claude-path" spellcheck="false" autocomplete="off" />
+              </div>
+            </div>
 
             <div class="settings-actions">
               <button type="button" class="pill-btn-light" id="btn-back"></button>
