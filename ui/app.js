@@ -74,6 +74,7 @@
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
       kpiHealthy: "OK",
       kpiLow: "Low",
+      kpiCritical: "Critical",
       kpiOffline: "Offline",
       gaugeTitle: "Quota Health",
       gauge5h: "5H",
@@ -140,13 +141,36 @@
       settingsLanguageManual: "Manual",
       langAuto: "System",
       settingsRefresh: "Auto-Refresh Policy",
-      settingsRefreshBadge: "Safest: Manual",
-      intervalManual: "Manual",
-      helpRefreshHtml:
-        "Manual mode keeps 0 background wakeups. Optional intervals refresh detected official CLIs (<code>agy</code>, <code>codex</code>, <code>claude</code>) at low frequency.",
+      badgeRefreshRandom: "Default · Smart Jitter",
+      badgeRefreshFixed: "Fixed Interval",
+      badgeRefreshManual: "0 Wakeups",
+      modeRandom: "Random",
+      modeFixed: "Fixed",
+      modeManual: "Manual",
+      tierActive: "Active",
+      tierBalanced: "Balanced",
+      tierRelaxed: "Relaxed",
+      helpRefreshRandomHtml: (tierLabel, base, idleMax) =>
+        `Random jitter (<strong>${tierLabel}</strong> ${base}) with irregular seconds. Auto-steps up to ${idleMax} when idle or on error, and resets when active.`,
+      helpRefreshFixedHtml: (m) =>
+        `Runs detected official CLIs (<code>agy</code>, <code>codex</code>, <code>claude</code>) on a fixed low-frequency interval (every ${m}m).`,
+      helpRefreshManualHtml:
+        "Manual-only mode keeps 0 background wakeups. Runs official CLIs only when you click refresh.",
       settingsTrayProvider: "Menu Bar Provider",
       trayProviderActive: "Active",
       trayProviderFollows: "Follows Active",
+      settingsAlert: "Low-Quota Alert",
+      alertBadgeOff: "Off",
+      alertBadgeOn: (list) => list.map((v) => `≤${v}%`).join(" · "),
+      alertTestBtn: "Test Toast",
+      helpAlert:
+        "Toast alert when remaining drops below threshold; floats on desktop when hidden.",
+      toastWarningTitle: (th) => `Low Quota · ≤${th}%`,
+      toastCriticalTitle: (th) => `Critical Quota · ≤${th}%`,
+      toastTestTag: "Preview",
+      toastWindow5h: "5H",
+      toastWindowWeekly: "Weekly",
+      toastCloseTitle: "Dismiss",
       trustTitle: "Zero-OAuth Compliance Guarantee",
       trustDesc:
         "All 3 official CLIs (agy, codex, claude) run locally with zero credential reading and zero HTTP calls from this app. Token analytics reads local logs offline.",
@@ -166,7 +190,14 @@
       statusScanning: "Scanning local logs offline…",
       statusCooldown: (s) => `Cooldown active — wait ${s}s`,
       statusManual: "Manual mode · 0 background polls · Offline token scanner",
-      statusAuto: (m) => `Low-freq auto-refresh every ${m}m · Offline token scanner`,
+      statusRandom: (tierLabel, level, nextStr) =>
+        `Random (${tierLabel}${level > 0 ? ` · L${level}` : ""}) · ${nextStr || "Offline token scanner"}`,
+      statusFixed: (m, nextStr) =>
+        `Fixed every ${m}m · ${nextStr || "Offline token scanner"}`,
+      nextSoon: "Next soon",
+      nextUnderMin: "Next in <1m",
+      nextInMins: (m) => `Next in ${m}m`,
+      nextInHoursMins: (h, m) => (m > 0 ? `Next in ${h}h ${m}m` : `Next in ${h}h`),
       updatedPrefix: (rel) => `Updated ${rel}`,
       notChecked: "Not checked",
       justNow: "just now",
@@ -202,6 +233,7 @@
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
       kpiHealthy: "充足",
       kpiLow: "偏低",
+      kpiCritical: "告急",
       kpiOffline: "纯离线",
       gaugeTitle: "核心额度",
       gauge5h: "5H",
@@ -268,13 +300,36 @@
       settingsLanguageManual: "手动指定",
       langAuto: "跟随系统",
       settingsRefresh: "自动刷新策略",
-      settingsRefreshBadge: "最安全：手动",
-      intervalManual: "手动",
-      helpRefreshHtml:
-        "手动模式零后台唤醒；可选低频自动刷新已安装的官方 CLI（<code>agy</code>、<code>codex</code>、<code>claude</code>）。",
+      badgeRefreshRandom: "默认 · 智能梯度",
+      badgeRefreshFixed: "固定周期",
+      badgeRefreshManual: "零后台唤醒",
+      modeRandom: "随机",
+      modeFixed: "固定",
+      modeManual: "手动",
+      tierActive: "活跃",
+      tierBalanced: "均衡",
+      tierRelaxed: "舒缓",
+      helpRefreshRandomHtml: (tierLabel, base, idleMax) =>
+        `默认随机抖动（<strong>${tierLabel}</strong> ${base}，秒级分散）；额度无变化或异常时自动按梯度放缓至最高 ${idleMax}，活跃后即恢复。`,
+      helpRefreshFixedHtml: (m) =>
+        `按固定低频周期（每 ${m} 分钟）刷新已安装的官方 CLI（<code>agy</code>、<code>codex</code>、<code>claude</code>）。`,
+      helpRefreshManualHtml:
+        "手动模式零后台唤醒；仅在你主动点击刷新时调用官方 CLI。",
       settingsTrayProvider: "状态栏显示来源",
       trayProviderActive: "当前",
       trayProviderFollows: "跟随当前",
+      settingsAlert: "余额报警",
+      alertBadgeOff: "已关闭",
+      alertBadgeOn: (list) => list.map((v) => `≤${v}%`).join(" · "),
+      alertTestBtn: "试弹",
+      helpAlert:
+        "剩余低于阈值时弹出 Toast 提醒；收起至托盘时自动桌面浮窗提醒。",
+      toastWarningTitle: (th) => `余额预警 · ≤${th}%`,
+      toastCriticalTitle: (th) => `余额告急 · ≤${th}%`,
+      toastTestTag: "演示",
+      toastWindow5h: "5小时额度",
+      toastWindowWeekly: "每周额度",
+      toastCloseTitle: "关闭提醒",
       trustTitle: "零封号风险 · 合规架构保障",
       trustDesc:
         "全部 3 款官方 CLI（agy、codex、claude）均在本地直接运行，本应用零凭据读取、零发起 HTTP 请求；Token 统计纯离线扫描本地日志。",
@@ -293,8 +348,15 @@
       statusRefreshingAll: "正在并行刷新已安装的 CLI…",
       statusScanning: "正在纯离线扫描本地日志…",
       statusCooldown: (s) => `冷却保护中，请 ${s}s 后重试`,
-      statusManual: "手动模式 · 零后台轮询 · 本地离线 Token 统计",
-      statusAuto: (m) => `低频自动刷新（每 ${m} 分钟）· 本地离线统计`,
+      statusManual: "手动模式 · 零后台轮询 · 本地离线统计",
+      statusRandom: (tierLabel, level, nextStr) =>
+        `随机刷新（${tierLabel}${level > 0 ? ` · 梯度L${level}` : ""}）· ${nextStr || "本地离线统计"}`,
+      statusFixed: (m, nextStr) =>
+        `固定刷新（每 ${m} 分钟）· ${nextStr || "本地离线统计"}`,
+      nextSoon: "即将刷新",
+      nextUnderMin: "<1 分钟后",
+      nextInMins: (m) => `约 ${m} 分钟后`,
+      nextInHoursMins: (h, m) => (m > 0 ? `约 ${h} 小时 ${m} 分后` : `约 ${h} 小时后`),
       updatedPrefix: (rel) => `更新于 ${rel}`,
       notChecked: "尚未查询",
       justNow: "刚刚",
@@ -419,6 +481,31 @@
     const local = parts[0];
     const shown = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
     return `${shown}***@${parts[1]}`;
+  }
+
+  const RANDOM_TIERS = {
+    active: { base: "12–24m", idleMax: "58m", labelKey: "tierActive" },
+    balanced: { base: "20–40m", idleMax: "96m", labelKey: "tierBalanced" },
+    relaxed: { base: "40–70m", idleMax: "150m", labelKey: "tierRelaxed" },
+  };
+
+  function getRandomTierMeta(tier) {
+    return RANDOM_TIERS[tier] || RANDOM_TIERS.balanced;
+  }
+
+  function formatNextRefresh(iso) {
+    if (!iso) return "";
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return "";
+    const dict = t();
+    const diffSec = Math.round((ms - Date.now()) / 1000);
+    if (diffSec <= 15) return dict.nextSoon;
+    if (diffSec < 60) return dict.nextUnderMin;
+    const mins = Math.ceil(diffSec / 60);
+    if (mins < 60) return dict.nextInMins(mins);
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return dict.nextInHoursMins(hrs, remMins);
   }
 
   function formatRelativeTime(iso) {
@@ -646,11 +733,26 @@
     $("lbl-language").textContent = dict.settingsLanguage;
     $("btn-lang-auto").textContent = dict.langAuto;
     $("lbl-refresh").textContent = dict.settingsRefresh;
-    $("badge-refresh").textContent = dict.settingsRefreshBadge;
-    $("btn-int-manual").textContent = dict.intervalManual;
-    $("help-refresh").innerHTML = dict.helpRefreshHtml;
+    $("btn-mode-random").textContent = dict.modeRandom;
+    $("btn-mode-fixed").textContent = dict.modeFixed;
+    $("btn-mode-manual").textContent = dict.modeManual;
+    $("lbl-tier-active").textContent = dict.tierActive;
+    $("lbl-tier-balanced").textContent = dict.tierBalanced;
+    $("lbl-tier-relaxed").textContent = dict.tierRelaxed;
+    if (!state.view) {
+      const defMeta = getRandomTierMeta("balanced");
+      $("badge-refresh").textContent = dict.badgeRefreshRandom;
+      $("help-refresh").innerHTML = dict.helpRefreshRandomHtml(
+        escapeHtml(dict[defMeta.labelKey]),
+        defMeta.base,
+        defMeta.idleMax
+      );
+    }
     $("lbl-tray-provider").textContent = dict.settingsTrayProvider;
     $("btn-tp-active").textContent = dict.trayProviderActive;
+    $("lbl-alert").textContent = dict.settingsAlert;
+    $("btn-test-alert").textContent = dict.alertTestBtn;
+    $("help-alert").textContent = dict.helpAlert;
     $("trust-title").textContent = dict.trustTitle;
     $("trust-desc").textContent = dict.trustDesc;
 
@@ -840,19 +942,37 @@
         ? "…"
         : "--";
 
+    const alertThresholds = Array.isArray(view?.settings?.alert_thresholds)
+      ? view.settings.alert_thresholds
+      : [10, 5];
+    const maxAlertThreshold =
+      view?.settings?.low_quota_alert_enabled !== false && alertThresholds.length
+        ? Math.max(...alertThresholds)
+        : 10;
+
     const fiveBadge =
       fivePct != null
-        ? `<span class="kpi-badge ${fivePct > 35 ? "ok" : ""}">${
-            fivePct > 35 ? dict.kpiHealthy : dict.kpiLow
-          }</span>`
+        ? fivePct <= 5
+          ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiCritical)}</span>`
+          : `<span class="kpi-badge ${fivePct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
+              escapeHtml(fivePct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
+            }</span>`
         : "";
 
     const wkBadge =
-      fivePct == null && wkPct != null
-        ? `<span class="kpi-badge ${wkPct > 35 ? "ok" : ""}">${
-            wkPct > 35 ? dict.kpiHealthy : dict.kpiLow
-          }</span>`
-        : "";
+      wkPct == null
+        ? ""
+        : fivePct == null
+          ? wkPct <= 5
+            ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiCritical)}</span>`
+            : `<span class="kpi-badge ${wkPct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
+                escapeHtml(wkPct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
+              }</span>`
+          : wkPct <= maxAlertThreshold
+            ? `<span class="kpi-badge ${wkPct <= 5 ? "critical" : ""}">${escapeHtml(
+                wkPct <= 5 ? dict.kpiCritical : dict.kpiLow
+              )}</span>`
+            : "";
 
     const fiveHourLabel =
       (dict.kpiFiveHour && dict.kpiFiveHour[activePid]) || "5-Hour";
@@ -1848,12 +1968,47 @@
       btn.setAttribute("aria-checked", String(active));
     });
 
-    document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
-      const val = Number(btn.dataset.interval);
-      const active = val === Number(s.refresh_interval_minutes || 0);
+    const mode = s.refresh_mode || "random";
+    const tier = s.random_refresh_tier || "balanced";
+    const fixedMins = Number(s.refresh_interval_minutes || 30);
+    const tierMeta = getRandomTierMeta(tier);
+
+    document.querySelectorAll("#refresh-mode-segmented .seg-item").forEach((btn) => {
+      const active = btn.dataset.mode === mode;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-checked", String(active));
     });
+
+    $("random-tier-segmented").classList.toggle("hidden", mode !== "random");
+    $("interval-segmented").classList.toggle("hidden", mode !== "fixed");
+
+    document.querySelectorAll("#random-tier-segmented .seg-item").forEach((btn) => {
+      const active = btn.dataset.tier === tier;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+
+    document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
+      const val = Number(btn.dataset.interval);
+      const active = val === fixedMins;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+
+    if (mode === "manual") {
+      $("badge-refresh").textContent = dict.badgeRefreshManual;
+      $("help-refresh").innerHTML = dict.helpRefreshManualHtml;
+    } else if (mode === "fixed") {
+      $("badge-refresh").textContent = dict.badgeRefreshFixed;
+      $("help-refresh").innerHTML = dict.helpRefreshFixedHtml(fixedMins);
+    } else {
+      $("badge-refresh").textContent = dict.badgeRefreshRandom;
+      $("help-refresh").innerHTML = dict.helpRefreshRandomHtml(
+        escapeHtml(dict[tierMeta.labelKey]),
+        tierMeta.base,
+        tierMeta.idleMax
+      );
+    }
 
     const trayProv = s.tray_provider || "active";
     $("badge-tray-provider").textContent =
@@ -1869,6 +2024,27 @@
 
     $("opt-tray-title").checked = !!s.show_tray_title;
     $("opt-mask-account").checked = !!s.mask_account;
+
+    const alertEnabled = s.low_quota_alert_enabled !== false;
+    const activeThresholds =
+      Array.isArray(s.alert_thresholds) && s.alert_thresholds.length
+        ? s.alert_thresholds.map(Number)
+        : [10, 5];
+    $("opt-alert-enabled").checked = alertEnabled;
+    $("alert-controls-row").classList.toggle("disabled", !alertEnabled);
+    const badgeEl = $("badge-alert");
+    badgeEl.textContent = alertEnabled
+      ? dict.alertBadgeOn(activeThresholds)
+      : dict.alertBadgeOff;
+    badgeEl.className = alertEnabled ? "chip-accent" : "chip-muted";
+
+    document.querySelectorAll("#alert-thresholds .threshold-chip").forEach((btn) => {
+      const th = Number(btn.dataset.threshold);
+      const active = activeThresholds.includes(th);
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.disabled = !alertEnabled;
+    });
 
     PROVIDERS.forEach((pid) => {
       const meta = getProviderMeta(pid);
@@ -1898,6 +2074,141 @@
     });
   }
 
+  const TOAST_DURATION_MS = 6500;
+  const MAX_VISIBLE_TOASTS = 3;
+
+  function dismissToast(el) {
+    if (!el || el.dataset.dismissed === "1") return;
+    el.dataset.dismissed = "1";
+    if (el._dismissTimer) {
+      clearTimeout(el._dismissTimer);
+      el._dismissTimer = null;
+    }
+    el.classList.add("leaving");
+    setTimeout(() => {
+      el.remove();
+    }, 190);
+  }
+
+  function pushQuotaToast(item, isTest) {
+    const stack = $("toast-stack");
+    if (!stack || !item) return;
+
+    while (stack.children.length >= MAX_VISIBLE_TOASTS) {
+      dismissToast(stack.firstElementChild);
+      if (stack.children.length >= MAX_VISIBLE_TOASTS) {
+        stack.firstElementChild.remove();
+      }
+    }
+
+    const dict = t();
+    const isCritical = item.severity === "critical";
+    const title = isCritical
+      ? dict.toastCriticalTitle(item.threshold_percent)
+      : dict.toastWarningTitle(item.threshold_percent);
+    const winLabel =
+      item.window === "weekly" ? dict.toastWindowWeekly : dict.toastWindow5h;
+    const groupLabel = item.group_short_name || item.group_name || "";
+    const subParts = [];
+    if (item.provider && PROVIDERS.includes(item.provider)) {
+      const provName = getProviderMeta(item.provider).name;
+      if (!groupLabel.toLowerCase().includes(provName.toLowerCase())) {
+        subParts.push(provName);
+      }
+    }
+    if (groupLabel) {
+      subParts.push(groupLabel);
+    }
+    subParts.push(winLabel);
+    if (item.resets_in) {
+      subParts.push(dict.resetsIn(item.resets_in));
+    }
+
+    const el = document.createElement("div");
+    el.className = `toast-item ${isCritical ? "severity-critical" : "severity-warning"}`;
+    el.setAttribute("role", "status");
+    el.style.setProperty("--toast-duration", `${TOAST_DURATION_MS}ms`);
+
+    const iconSvg = isCritical
+      ? `<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v3.1M8 11.1v.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`
+      : `<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v3.4M8 10.6v.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+
+    const testTag = isTest
+      ? `<span class="toast-test-tag">${escapeHtml(dict.toastTestTag)}</span>`
+      : "";
+
+    el.innerHTML = `
+      <span class="toast-icon" aria-hidden="true">${iconSvg}</span>
+      <div class="toast-body">
+        <div class="toast-top-row">
+          <span class="toast-title">${escapeHtml(title)}</span>
+          <span class="toast-pct-pill">${escapeHtml(formatCompactPct(item.remaining_percent))}</span>
+          ${testTag}
+        </div>
+        <span class="toast-sub">${escapeHtml(subParts.join(" · "))}</span>
+      </div>
+      <button type="button" class="toast-close" title="${escapeHtml(dict.toastCloseTitle)}" aria-label="${escapeHtml(dict.toastCloseTitle)}">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
+          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div class="toast-progress"></div>
+    `;
+
+    let remainingMs = TOAST_DURATION_MS;
+    let startedAt = Date.now();
+
+    const startTimer = () => {
+      if (el.dataset.dismissed === "1") return;
+      if (el._dismissTimer) {
+        clearTimeout(el._dismissTimer);
+        el._dismissTimer = null;
+      }
+      startedAt = Date.now();
+      el._dismissTimer = setTimeout(() => dismissToast(el), remainingMs);
+    };
+    const pauseTimer = () => {
+      if (el._dismissTimer) {
+        clearTimeout(el._dismissTimer);
+        el._dismissTimer = null;
+        remainingMs = Math.max(400, remainingMs - (Date.now() - startedAt));
+      }
+    };
+
+    el.addEventListener("mouseenter", pauseTimer);
+    el.addEventListener("mouseleave", startTimer);
+
+    const closeBtn = el.querySelector(".toast-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dismissToast(el);
+      });
+    }
+
+    el.addEventListener("click", () => {
+      dismissToast(el);
+      if (!isTest) {
+        if (item.provider && PROVIDERS.includes(item.provider)) {
+          handleSelectProvider(item.provider);
+        }
+        switchView("models");
+      }
+    });
+
+    stack.appendChild(el);
+    if (!el.matches(":hover")) {
+      startTimer();
+    }
+  }
+
+  function showQuotaAlerts(payload) {
+    if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
+    payload.items.slice(0, MAX_VISIBLE_TOASTS).forEach((item, idx) => {
+      setTimeout(() => pushQuotaToast(item, !!payload.is_test), idx * 90);
+    });
+  }
+
   function renderStatusbar(view) {
     const dict = t();
     const activePid = getActiveProvider(view);
@@ -1920,9 +2231,23 @@
         pState.cooldown_remaining_secs
       );
     } else {
-      const mins = view?.settings?.refresh_interval_minutes || 0;
-      $("status-text").textContent =
-        mins > 0 ? dict.statusAuto(mins) : dict.statusManual;
+      const mode = view?.settings?.refresh_mode || "random";
+      const nextStr = formatNextRefresh(view?.next_refresh_at);
+      if (mode === "manual") {
+        $("status-text").textContent = dict.statusManual;
+      } else if (mode === "fixed") {
+        const mins = view?.settings?.refresh_interval_minutes || 30;
+        $("status-text").textContent = dict.statusFixed(mins, nextStr);
+      } else {
+        const tier = view?.settings?.random_refresh_tier || "balanced";
+        const tierMeta = getRandomTierMeta(tier);
+        const level = Number(view?.refresh_gradient_level || 0);
+        $("status-text").textContent = dict.statusRandom(
+          dict[tierMeta.labelKey],
+          level,
+          nextStr
+        );
+      }
     }
 
     const updatedIso = pState?.snapshot?.fetched_at || state.tokenReport?.scanned_at;
@@ -2197,7 +2522,7 @@
     state.uiError = null;
     scanLocalTokens();
     try {
-      await invoke("refresh_all_quotas");
+      await invoke("refresh_all_quotas", { force: true });
     } catch (err) {
       state.uiError = t().refreshFailed(err);
       syncChromeStatus(state.view);
@@ -2259,9 +2584,25 @@
       });
     });
 
+    document.querySelectorAll("#refresh-mode-segmented .seg-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await saveSettingsPatch({ refresh_mode: btn.dataset.mode });
+      });
+    });
+
+    document.querySelectorAll("#random-tier-segmented .seg-item").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await saveSettingsPatch({
+          refresh_mode: "random",
+          random_refresh_tier: btn.dataset.tier,
+        });
+      });
+    });
+
     document.querySelectorAll("#interval-segmented .seg-item").forEach((btn) => {
       btn.addEventListener("click", async () => {
         await saveSettingsPatch({
+          refresh_mode: "fixed",
           refresh_interval_minutes: Number(btn.dataset.interval),
         });
       });
@@ -2281,6 +2622,40 @@
 
     $("opt-mask-account").addEventListener("change", async (e) => {
       await saveSettingsPatch({ mask_account: e.target.checked });
+    });
+
+    $("opt-alert-enabled").addEventListener("change", async (e) => {
+      await saveSettingsPatch({ low_quota_alert_enabled: e.target.checked });
+    });
+
+    document.querySelectorAll("#alert-thresholds .threshold-chip").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!state.view) return;
+        const val = Number(btn.dataset.threshold);
+        const current = Array.isArray(state.view.settings.alert_thresholds)
+          ? [...state.view.settings.alert_thresholds.map(Number)]
+          : [10, 5];
+        const exists = current.includes(val);
+        let next;
+        if (exists) {
+          if (current.length <= 1) return; // Keep at least one threshold active
+          next = current.filter((v) => v !== val);
+        } else {
+          next = [...current, val];
+        }
+        next.sort((a, b) => b - a);
+        await saveSettingsPatch({ alert_thresholds: next });
+      });
+    });
+
+    $("btn-test-alert").addEventListener("click", async () => {
+      state.uiError = null;
+      try {
+        await invoke("test_quota_alert");
+      } catch (err) {
+        state.uiError = String(err);
+        syncChromeStatus(state.view);
+      }
     });
 
     $("btn-save-paths").addEventListener("click", () => saveAllCustomPaths());
@@ -2339,6 +2714,18 @@
           return;
         }
         renderAll(event.payload);
+      }
+    });
+
+    await listen("quota-alert", (event) => {
+      if (event && event.payload) {
+        showQuotaAlerts(event.payload);
+      }
+    });
+
+    await listen("navigate-view", (event) => {
+      if (typeof event?.payload === "string") {
+        switchView(event.payload);
       }
     });
 

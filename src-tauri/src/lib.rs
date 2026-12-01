@@ -1,11 +1,18 @@
+mod alerts;
 mod claude_quota;
 mod codex_quota;
 mod pty_quota;
+mod refresh_policy;
 mod storage;
 mod token_usage;
 
+use alerts::{AlertTracker, QuotaAlertPayload};
 use chrono::{DateTime, Utc};
 use pty_quota::QuotaSnapshot;
+use refresh_policy::{
+    MAX_GRADIENT_LEVEL, OVERDUE_WAKE_THRESHOLD_SECS, REFRESH_MODE_FIXED, REFRESH_MODE_MANUAL,
+    REFRESH_MODE_RANDOM,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -17,12 +24,17 @@ use storage::{
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 use token_usage::LocalTokenUsageReport;
 
 const TRAY_ID: &str = "main-tray";
+const TOAST_WINDOW_LABEL: &str = "alert-toast";
+const TOAST_WIDTH: f64 = 368.0;
+const TOAST_HEIGHT: f64 = 96.0;
 const GITHUB_REPO_URL: &str = "https://github.com/NanmiCoder/agy-usage";
 const MANUAL_DEBOUNCE_SECS: u64 = 10;
 const AUTO_COOLDOWN_SECS: u64 = 60;
@@ -51,6 +63,8 @@ pub struct AppStateSnapshot {
     pub last_error: Option<String>,
     pub cooldown_remaining_secs: Option<u64>,
     pub agy_detected_path: Option<String>,
+    pub next_refresh_at: Option<String>,
+    pub refresh_gradient_level: u8,
 }
 
 #[derive(Default)]
@@ -70,8 +84,19 @@ struct SharedState {
     last_auto_sweep_utc: Option<DateTime<Utc>>,
     last_blur_hide: Option<Instant>,
     last_show_at: Option<Instant>,
-    /// Incremented ONLY when `refresh_interval_minutes` changes.
+    /// Incremented whenever schedule settings or a completed refresh requires replanning.
     schedule_epoch: u64,
+    /// Consecutive auto-refreshes with identical quota percentages (idle gradient backoff).
+    idle_streak: u8,
+    /// Consecutive failed refresh attempts (error gradient backoff).
+    failure_streak: u8,
+    /// Planned next automatic refresh timestamp (UTC), exposed to UI.
+    next_refresh_utc: Option<DateTime<Utc>>,
+    /// Active random gradient level (0 = base, 1..=3 = stepped-up backoff).
+    refresh_gradient_level: u8,
+    alert_tracker: AlertTracker,
+    toast_seq: u64,
+    pending_toast_alert: Option<QuotaAlertPayload>,
 }
 
 fn detect_system_language() -> &'static str {
@@ -172,7 +197,7 @@ impl AppStateHandle {
 
     fn view(&self) -> AppStateSnapshot {
         // Clone state and drop mutex BEFORE scanning PATH on disk.
-        let (settings, raw_providers) = {
+        let (settings, raw_providers, next_refresh_at, refresh_gradient_level) = {
             let guard = self.inner.0.lock().unwrap();
             let mut cloned = BTreeMap::new();
             for &id in ALL_PROVIDERS {
@@ -190,7 +215,12 @@ impl AppStateHandle {
                     cloned.insert(id.to_string(), (None, false, None, None));
                 }
             }
-            (guard.settings.clone(), cloned)
+            (
+                guard.settings.clone(),
+                cloned,
+                guard.next_refresh_utc.map(|dt| dt.to_rfc3339()),
+                guard.refresh_gradient_level,
+            )
         };
 
         let resolved_language =
@@ -242,6 +272,8 @@ impl AppStateHandle {
             last_error: active.last_error,
             cooldown_remaining_secs: active.cooldown_remaining_secs,
             agy_detected_path,
+            next_refresh_at,
+            refresh_gradient_level,
         }
     }
 }
@@ -491,6 +523,107 @@ fn emit_state(app: &AppHandle, state: &AppStateHandle) {
     update_tray_appearance(app, state);
 }
 
+fn position_alert_toast(window: &WebviewWindow) {
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(m) = monitor else {
+        return;
+    };
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    let win_w = (TOAST_WIDTH * scale).round() as i32;
+    #[cfg(not(target_os = "macos"))]
+    let win_h = (TOAST_HEIGHT * scale).round() as i32;
+    let margin = (16.0 * scale).round() as i32;
+
+    let min_x = area.position.x + margin;
+    let max_x = area.position.x + area.size.width as i32 - win_w - margin;
+    let x = if max_x >= min_x { max_x } else { min_x };
+
+    #[cfg(target_os = "macos")]
+    let y = area.position.y + (12.0 * scale).round() as i32;
+    #[cfg(not(target_os = "macos"))]
+    let y = (area.position.y + area.size.height as i32 - win_h - margin)
+        .max(area.position.y + margin);
+
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+fn show_desktop_toast_window(
+    app: &AppHandle,
+    state: &AppStateHandle,
+    mut payload: QuotaAlertPayload,
+) {
+    {
+        let mut guard = state.inner.0.lock().unwrap();
+        guard.toast_seq = guard.toast_seq.wrapping_add(1).max(1);
+        payload.seq = guard.toast_seq;
+        guard.pending_toast_alert = Some(payload.clone());
+    }
+
+    if let Some(existing) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        position_alert_toast(&existing);
+        // Wait for `toast.js` to render & invoke `show_alert_toast_window(seq)` to avoid stale-frame flash.
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast", &payload);
+        return;
+    }
+
+    // Lazily create a frameless, non-focusable floating toast window (revealed after first paint).
+    let builder = WebviewWindowBuilder::new(
+        app,
+        TOAST_WINDOW_LABEL,
+        WebviewUrl::App("toast.html".into()),
+    )
+    .title("AgyUsage Alert")
+    .inner_size(TOAST_WIDTH, TOAST_HEIGHT)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .focusable(false)
+    .visible(false)
+    .shadow(true)
+    .background_color(Color(19, 20, 22, 255));
+
+    if let Ok(win) = builder.build() {
+        position_alert_toast(&win);
+        let win_clone = win.clone();
+        let app_clone = app.clone();
+        let state_clone = state.clone();
+        win.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                {
+                    let mut guard = state_clone.inner.0.lock().unwrap();
+                    guard.pending_toast_alert = None;
+                }
+                let _ = app_clone.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+                let _ = win_clone.hide();
+            }
+        });
+    }
+}
+
+fn dispatch_quota_alert(app: &AppHandle, state: &AppStateHandle, payload: QuotaAlertPayload) {
+    if payload.items.is_empty() {
+        return;
+    }
+    let main_visible = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+
+    if main_visible {
+        let _ = app.emit_to("main", "quota-alert", &payload);
+    } else {
+        show_desktop_toast_window(app, state, payload);
+    }
+}
+
 /// RAII guard ensuring `entry.refreshing` is always cleared even if the worker
 /// thread unwinds unexpectedly before normal completion.
 struct RefreshingResetGuard {
@@ -537,7 +670,12 @@ impl Drop for RefreshingResetGuard {
                     provider_display_name(self.provider_id)
                 ));
             }
+            if !guard.providers.values().any(|p| p.refreshing) {
+                guard.next_refresh_utc = None;
+                guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
+            }
         }
+        self.state.inner.1.notify_all();
         emit_state(&self.app, &self.state);
     }
 }
@@ -582,6 +720,12 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
         entry.last_error = None;
         entry.cooldown_remaining_secs = None;
         entry.last_attempt_utc = Some(Utc::now());
+        guard.next_refresh_utc = None;
+        if force {
+            // Manual check signals active user engagement: reset idle gradient back to base.
+            guard.idle_streak = 0;
+            guard.refresh_gradient_level = 0;
+        }
         custom_path
     };
 
@@ -596,31 +740,89 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
             _ => pty_quota::fetch_live_quota(custom_path.as_deref(), timeout),
         };
 
-        {
+        let (alert_payload, should_notify_scheduler) = {
             let mut guard = state.inner.0.lock().unwrap();
-            let entry = guard
+            let prev_snapshot = guard
                 .providers
-                .entry(provider_id.to_string())
-                .or_default();
-            entry.refreshing = false;
-            entry.cooldown_remaining_secs = None;
-            match res {
+                .get(provider_id)
+                .and_then(|p| p.snapshot.clone());
+            let enabled = guard.settings.low_quota_alert_enabled;
+            let thresholds = guard.settings.alert_thresholds.clone();
+            let lang = resolve_language(&guard.settings.language, detect_system_language());
+
+            let payload = match res {
                 Ok(mut snapshot) => {
                     snapshot.provider = provider_id.to_string();
+                    guard.failure_streak = 0;
+                    if force {
+                        guard.idle_streak = 0;
+                    } else if let Some(prev) = prev_snapshot.as_ref() {
+                        if refresh_policy::quota_usage_changed(prev, &snapshot) {
+                            guard.idle_streak = 0;
+                        } else {
+                            guard.idle_streak =
+                                guard.idle_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                        }
+                    } else {
+                        guard.idle_streak = 0;
+                    }
+
                     storage::save_cached_snapshot_for(provider_id, &snapshot);
+                    let items = guard.alert_tracker.evaluate(&snapshot, enabled, &thresholds);
+
+                    let entry = guard
+                        .providers
+                        .entry(provider_id.to_string())
+                        .or_default();
+                    entry.refreshing = false;
+                    entry.cooldown_remaining_secs = None;
                     entry.snapshot = Some(snapshot);
                     entry.last_error = None;
                     entry.last_live_fetch = Some(Instant::now());
                     entry.last_live_fetch_utc = Some(Utc::now());
+
+                    if items.is_empty() {
+                        None
+                    } else {
+                        Some(QuotaAlertPayload {
+                            seq: 0,
+                            items,
+                            language: lang.to_string(),
+                            is_test: false,
+                            triggered_at: Utc::now().to_rfc3339(),
+                        })
+                    }
                 }
                 Err(err) => {
+                    let entry = guard
+                        .providers
+                        .entry(provider_id.to_string())
+                        .or_default();
+                    entry.refreshing = false;
+                    entry.cooldown_remaining_secs = None;
                     entry.last_error = Some(err);
+                    guard.failure_streak =
+                        guard.failure_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                    None
                 }
+            };
+
+            let any_still_refreshing = guard.providers.values().any(|p| p.refreshing);
+            if !any_still_refreshing {
+                guard.next_refresh_utc = None;
+                guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
             }
-        }
+            (payload, !any_still_refreshing)
+        };
 
         reset_guard.disarm();
+        if should_notify_scheduler {
+            state.inner.1.notify_all();
+        }
         emit_state(&app, &state);
+        if let Some(payload) = alert_payload {
+            dispatch_quota_alert(&app, &state, payload);
+        }
     });
 }
 
@@ -725,6 +927,12 @@ fn reveal_window(window: &WebviewWindow, state: &AppStateHandle) {
         let mut guard = state.inner.0.lock().unwrap();
         guard.last_show_at = Some(Instant::now());
         guard.last_blur_hide = None;
+        guard.pending_toast_alert = None;
+    }
+    let app = window.app_handle();
+    if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = toast_win.hide();
     }
     let _ = window.show();
     let _ = window.set_focus();
@@ -788,57 +996,140 @@ fn resolve_scheduler_anchor(
 }
 
 /// Condvar-driven low-frequency scheduler:
-/// - Zero wakeups (0% CPU) in default manual mode (`interval == 0`).
-/// - Uses wall-clock `Utc::now()` so waking from laptop sleep catches overdue intervals.
+/// - Default `random` mode: organic randomized cadence with idle/error gradient backoff and wake jitter.
+/// - Optional `fixed` mode: low-frequency wall-clock interval (`15m` / `30m` / `60m`).
+/// - Optional `manual` mode: zero wakeups (0% CPU).
+/// - Uses wall-clock `Utc::now()` so waking from laptop sleep catches overdue intervals cleanly.
 /// - Refreshes all detected providers in parallel while respecting each provider's cooldown.
 fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
     thread::spawn(move || {
         let (lock, cvar) = &*state.inner;
         let mut guard = lock.lock().unwrap();
+        let mut wake_jitter_epoch: Option<u64> = None;
+
         loop {
-            let interval_mins = guard.settings.refresh_interval_minutes;
+            let mode = guard.settings.refresh_mode.clone();
             let epoch = guard.schedule_epoch;
 
-            if interval_mins == 0 {
+            if mode == REFRESH_MODE_MANUAL {
+                let changed =
+                    guard.next_refresh_utc.take().is_some() || guard.refresh_gradient_level != 0;
+                guard.refresh_gradient_level = 0;
+                if changed {
+                    drop(guard);
+                    emit_state(&app, &state);
+                    guard = lock.lock().unwrap();
+                    continue;
+                }
                 guard = cvar.wait(guard).unwrap();
                 continue;
             }
 
-            let target_secs = i64::from(interval_mins) * 60;
+            // Wait cleanly while any in-flight provider refresh completes and bumps schedule_epoch.
+            if guard.providers.values().any(|p| p.refreshing) {
+                guard = cvar.wait(guard).unwrap();
+                continue;
+            }
+
             let now = Utc::now();
-            let last_utc = {
-                let SharedState {
-                    last_auto_sweep_utc,
-                    providers,
-                    ..
-                } = &mut *guard;
-                resolve_scheduler_anchor(last_auto_sweep_utc, providers, now)
+
+            // Sample / compute the next deadline once per cycle and publish it to the UI.
+            let deadline = if let Some(existing) = guard.next_refresh_utc {
+                existing
+            } else {
+                let anchor_utc = {
+                    let SharedState {
+                        last_auto_sweep_utc,
+                        providers,
+                        ..
+                    } = &mut *guard;
+                    resolve_scheduler_anchor(last_auto_sweep_utc, providers, now)
+                };
+
+                let (target_secs, level) = if mode == REFRESH_MODE_FIXED {
+                    (u64::from(guard.settings.refresh_interval_minutes) * 60, 0)
+                } else {
+                    let lowest_remaining = refresh_policy::lowest_remaining_across_providers(
+                        guard.providers.values().filter_map(|p| p.snapshot.as_ref()),
+                    );
+                    refresh_policy::sample_random_delay_secs(
+                        &guard.settings.random_refresh_tier,
+                        guard.idle_streak,
+                        guard.failure_streak,
+                        lowest_remaining,
+                    )
+                };
+
+                let planned = anchor_utc + chrono::Duration::seconds(target_secs as i64);
+                let effective_deadline = if planned <= now {
+                    if mode == REFRESH_MODE_RANDOM {
+                        let jitter = refresh_policy::sample_wake_jitter_secs() as i64;
+                        wake_jitter_epoch = Some(epoch);
+                        now + chrono::Duration::seconds(jitter)
+                    } else {
+                        now
+                    }
+                } else {
+                    planned
+                };
+
+                guard.next_refresh_utc = Some(effective_deadline);
+                guard.refresh_gradient_level = level;
+                drop(guard);
+                emit_state(&app, &state);
+                guard = lock.lock().unwrap();
+                continue;
             };
 
-            let elapsed_secs = (Utc::now() - last_utc).num_seconds().max(0);
-            let wait_secs = (target_secs - elapsed_secs).max(0) as u64;
-
-            if wait_secs > 0 {
+            let remaining_secs = (deadline - now).num_seconds();
+            if remaining_secs > 0 {
                 // Cap wait slice at 60s so wall-clock sleep/wake drift is detected promptly.
-                let slice = Duration::from_secs(wait_secs.min(60));
+                let slice = Duration::from_secs((remaining_secs as u64).min(60));
                 let (next_guard, _) = cvar.wait_timeout(guard, slice).unwrap();
                 guard = next_guard;
                 if guard.schedule_epoch != epoch {
                     continue;
                 }
-                // Re-evaluate wall-clock deadline on wakeup
-                let now_elapsed = (Utc::now() - last_utc).num_seconds().max(0);
-                if now_elapsed < target_secs {
-                    continue;
-                }
+                continue;
             }
 
+            // If wall-clock jumped far past deadline (e.g. waking from sleep) in random mode,
+            // insert a one-time short jitter so Wi-Fi/network settles naturally.
+            if mode == REFRESH_MODE_RANDOM
+                && (-remaining_secs) > OVERDUE_WAKE_THRESHOLD_SECS
+                && wake_jitter_epoch != Some(epoch)
+            {
+                let jitter = refresh_policy::sample_wake_jitter_secs() as i64;
+                wake_jitter_epoch = Some(epoch);
+                guard.next_refresh_utc = Some(now + chrono::Duration::seconds(jitter));
+                drop(guard);
+                emit_state(&app, &state);
+                guard = lock.lock().unwrap();
+                continue;
+            }
+
+            guard.next_refresh_utc = None;
             guard.last_auto_sweep_utc = Some(Utc::now());
+            let prev_latest_attempt = guard
+                .providers
+                .values()
+                .filter_map(|p| p.last_attempt_utc)
+                .max();
             drop(guard);
             trigger_refresh_all_detected(app.clone(), state.clone(), false);
-            // Brief settle before re-acquiring lock
-            thread::sleep(Duration::from_secs(2));
             guard = lock.lock().unwrap();
+
+            // Prevent immediate re-spin if all providers were suppressed by cooldown or none detected.
+            let any_refreshing = guard.providers.values().any(|p| p.refreshing);
+            let now_latest_attempt = guard
+                .providers
+                .values()
+                .filter_map(|p| p.last_attempt_utc)
+                .max();
+            if !any_refreshing && now_latest_attempt == prev_latest_attempt {
+                guard.next_refresh_utc =
+                    Some(Utc::now() + chrono::Duration::seconds(AUTO_COOLDOWN_SECS as i64));
+            }
         }
     });
 }
@@ -905,6 +1196,8 @@ fn update_settings(
     state: State<'_, AppStateHandle>,
     settings: Option<AppSettings>,
     language: Option<String>,
+    refresh_mode: Option<String>,
+    random_refresh_tier: Option<String>,
     refresh_interval_minutes: Option<u32>,
     custom_agy_path: Option<String>,
     custom_codex_path: Option<String>,
@@ -914,6 +1207,8 @@ fn update_settings(
     mask_account: Option<bool>,
     tray_provider: Option<String>,
     active_provider: Option<String>,
+    low_quota_alert_enabled: Option<bool>,
+    alert_thresholds: Option<Vec<u32>>,
 ) -> Result<AppStateSnapshot, String> {
     // Serialize file persistence and in-memory mutation so rapid toggles cannot race.
     let _io_guard = state.settings_io_lock.lock().unwrap();
@@ -929,6 +1224,8 @@ fn update_settings(
 
         let merged = AppSettings {
             language: language.unwrap_or(current.language),
+            refresh_mode: refresh_mode.unwrap_or(current.refresh_mode),
+            random_refresh_tier: random_refresh_tier.unwrap_or(current.random_refresh_tier),
             refresh_interval_minutes: refresh_interval_minutes
                 .unwrap_or(current.refresh_interval_minutes),
             active_provider: active_provider.unwrap_or(current.active_provider),
@@ -951,6 +1248,9 @@ fn update_settings(
             tray_provider: tray_provider.unwrap_or(current.tray_provider),
             pinned: pinned.unwrap_or(current.pinned),
             mask_account: mask_account.unwrap_or(current.mask_account),
+            low_quota_alert_enabled: low_quota_alert_enabled
+                .unwrap_or(current.low_quota_alert_enabled),
+            alert_thresholds: alert_thresholds.unwrap_or(current.alert_thresholds),
         };
         merged.sanitize()
     };
@@ -960,13 +1260,17 @@ fn update_settings(
     let pinned_val = clean.pinned;
     let (notify_scheduler, lang_changed, pinned_changed) = {
         let mut guard = state.inner.0.lock().unwrap();
-        let interval_changed =
-            guard.settings.refresh_interval_minutes != clean.refresh_interval_minutes;
+        let schedule_changed = guard.settings.refresh_mode != clean.refresh_mode
+            || guard.settings.random_refresh_tier != clean.random_refresh_tier
+            || guard.settings.refresh_interval_minutes != clean.refresh_interval_minutes;
         let agy_path_changed = guard.settings.custom_agy_path != clean.custom_agy_path;
         let codex_path_changed = guard.settings.custom_codex_path != clean.custom_codex_path;
         let claude_path_changed = guard.settings.custom_claude_path != clean.custom_claude_path;
         let lang_changed = guard.settings.language != clean.language;
         let pinned_changed = guard.settings.pinned != clean.pinned;
+        let alert_changed = guard.settings.low_quota_alert_enabled
+            != clean.low_quota_alert_enabled
+            || guard.settings.alert_thresholds != clean.alert_thresholds;
 
         guard.settings = clean;
         for (provider_id, changed) in [
@@ -982,10 +1286,17 @@ fn update_settings(
                 }
             }
         }
-        if interval_changed {
+        if schedule_changed {
+            guard.idle_streak = 0;
+            guard.failure_streak = 0;
+            guard.refresh_gradient_level = 0;
+            guard.next_refresh_utc = None;
             guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
         }
-        (interval_changed, lang_changed, pinned_changed)
+        if alert_changed {
+            guard.alert_tracker.reset();
+        }
+        (schedule_changed, lang_changed, pinned_changed)
     };
 
     if notify_scheduler {
@@ -1052,6 +1363,116 @@ fn open_github_repo() -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
         Ok(())
+    }
+}
+
+#[tauri::command]
+fn test_quota_alert(app: AppHandle, state: State<'_, AppStateHandle>) {
+    let payload = {
+        let mut guard = state.inner.0.lock().unwrap();
+        let lang = resolve_language(&guard.settings.language, detect_system_language());
+        let thresholds = guard.settings.alert_thresholds.clone();
+        let active_provider = guard.settings.active_provider.clone();
+        guard
+            .alert_tracker
+            .build_test_payload_for(&active_provider, &thresholds, lang)
+    };
+    dispatch_quota_alert(&app, state.inner(), payload);
+}
+
+#[tauri::command]
+fn get_pending_alert(state: State<'_, AppStateHandle>) -> Option<QuotaAlertPayload> {
+    state.inner.0.lock().unwrap().pending_toast_alert.clone()
+}
+
+#[tauri::command]
+fn show_alert_toast_window(
+    app: AppHandle,
+    state: State<'_, AppStateHandle>,
+    seq: Option<u64>,
+) {
+    let main_visible = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if main_visible {
+        return;
+    }
+
+    let is_current = {
+        let guard = state.inner.0.lock().unwrap();
+        match (&guard.pending_toast_alert, seq) {
+            (Some(pending), Some(s)) => pending.seq == s,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    };
+    if !is_current {
+        return;
+    }
+
+    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        position_alert_toast(&win);
+        if !win.is_visible().unwrap_or(false) {
+            let _ = win.show();
+        }
+    }
+}
+
+#[tauri::command]
+fn dismiss_alert_toast(app: AppHandle, state: State<'_, AppStateHandle>, seq: Option<u64>) {
+    let should_hide = {
+        let mut guard = state.inner.0.lock().unwrap();
+        match (&guard.pending_toast_alert, seq) {
+            (Some(pending), Some(s)) if pending.seq != s => false,
+            _ => {
+                guard.pending_toast_alert = None;
+                true
+            }
+        }
+    };
+    if !should_hide {
+        return;
+    }
+    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn open_main_from_toast(app: AppHandle, state: State<'_, AppStateHandle>) {
+    let alert_provider = {
+        let guard = state.inner.0.lock().unwrap();
+        guard
+            .pending_toast_alert
+            .as_ref()
+            .and_then(|p| p.items.first())
+            .map(|item| storage::normalize_provider(&item.provider).to_string())
+    };
+    if let Some(target_provider) = alert_provider {
+        let _io_guard = state.settings_io_lock.lock().unwrap();
+        let updated = {
+            let mut guard = state.inner.0.lock().unwrap();
+            if guard.settings.active_provider != target_provider {
+                guard.settings.active_provider = target_provider;
+                Some(guard.settings.clone().sanitize())
+            } else {
+                None
+            }
+        };
+        if let Some(clean) = updated {
+            let _ = storage::save_settings(&clean);
+            emit_state(&app, state.inner());
+        }
+    }
+    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = win.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        reveal_window(&main_win, state.inner());
+        let _ = app.emit_to("main", "navigate-view", "models");
     }
 }
 
@@ -1135,6 +1556,13 @@ pub fn run() {
         last_blur_hide: None,
         last_show_at: None,
         schedule_epoch: 0,
+        idle_streak: 0,
+        failure_streak: 0,
+        next_refresh_utc: None,
+        refresh_gradient_level: 0,
+        alert_tracker: AlertTracker::default(),
+        toast_seq: 0,
+        pending_toast_alert: None,
     });
 
     tauri::Builder::default()
@@ -1289,6 +1717,11 @@ pub fn run() {
             set_active_provider,
             scan_token_usage,
             update_settings,
+            test_quota_alert,
+            get_pending_alert,
+            show_alert_toast_window,
+            dismiss_alert_toast,
+            open_main_from_toast,
             open_github_repo,
             show_main_window,
             hide_window,

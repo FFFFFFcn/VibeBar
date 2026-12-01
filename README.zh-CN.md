@@ -48,8 +48,8 @@
   <img src="./assets/readme/architecture.svg" width="100%" alt="AgyUsage 三段式技术原理架构图：Tauri v2 桌面核心与离线 Token 扫描器、portable-pty 与 VT100 55x180 终端仿真器、零 OAuth 信任边界与原版官方 agy CLI">
 </p>
 
-1. **Tauri v2 桌面核心（`src-tauri/src/lib.rs`、`storage.rs`）**
-   负责系统托盘、多屏 DPI 浮窗定位、`sys-locale` 自动中英双语、基于 `Condvar` 的低频调度器（默认手动模式 **0 后台唤醒**）、单飞并发锁、10s/60s 冷却防抖与原子化本地缓存。
+1. **Tauri v2 桌面核心（`src-tauri/src/lib.rs`、`refresh_policy.rs`、`storage.rs`）**
+   负责系统托盘、多屏 DPI 浮窗定位、`sys-locale` 自动中英双语、基于 `Condvar` 的低频调度器（默认**智能随机梯度刷新**，也支持固定周期与零唤醒手动模式）、单飞并发锁、10s/60s 冷却防抖与原子化本地缓存。
 2. **纯离线本地 Token 扫描器（`src-tauri/src/token_usage.rs`）**
    直接以只读方式解析 Antigravity 本地 SQLite `gen_metadata` 原生 Protobuf 元数据与 Gemini CLI 会话 JSON，毫秒级完成最近 30 天消耗统计，全程零网络通信。
 3. **跨平台 PTY + VT100 引擎（`src-tauri/src/pty_quota.rs`）**
@@ -100,8 +100,8 @@ cargo tauri build
 
 | 机制 / 默认值 | 说明 |
 |---|---|
-| **默认手动刷新（0 唤醒）** | 仅在你点击刷新时执行一次官方 `agy /usage`，行为与真人手敲完全一致 |
-| **可选低频自动刷新** | 仅开放 `15m` / `30m` / `60m`，基于墙钟时间的 `Condvar` 调度，杜绝高频轮询 |
+| **默认智能随机刷新（均衡 20–40m）** | 采用三角分布秒级抖动，避免机械整点轮询；额度无变化或异常时按梯度自动放缓（`1.0×` → `1.35×` → `1.8×` → `2.4×`，上限 `150m`），休眠唤醒附带 `15–75s` 自然延迟 |
+| **多档策略自由切换** | 支持随机三档（`活跃 12–24m` / `均衡 20–40m` / `舒缓 40–70m`）、固定周期（`15m` / `30m` / `60m`）以及纯手动（`0` 后台唤醒） |
 | **冷却防抖保护** | 手动 10s / 自动 60s 冷却窗口，防止误触连点 |
 | **纯本地 Token 统计** | 只读扫描本机 `~/.gemini/` 日志与 SQLite，零联网请求 |
 | **零凭证接触** | 绝不读取钥匙串、Secret Service 或任何 OAuth 凭证文件 |

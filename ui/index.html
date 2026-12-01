@@ -110,6 +110,9 @@
         <span class="error-text" id="error-text"></span>
       </div>
 
+      <!-- Floating Low-Quota Alert Toast Stack -->
+      <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
       <!-- VIEW 1: OVERVIEW BENTO DASHBOARD -->
       <main class="view-pane" id="view-overview">
         <!-- Editorial Header + Inline KPI Strip -->
@@ -167,8 +170,26 @@
               <h2 class="card-title" id="lbl-refresh"></h2>
               <span class="chip-accent" id="badge-refresh"></span>
             </div>
-            <div class="seg-group seg-4" id="interval-segmented" role="radiogroup">
-              <button type="button" class="seg-item" data-interval="0" id="btn-int-manual"></button>
+            <div class="seg-group seg-3" id="refresh-mode-segmented" role="radiogroup">
+              <button type="button" class="seg-item" data-mode="random" id="btn-mode-random"></button>
+              <button type="button" class="seg-item" data-mode="fixed" id="btn-mode-fixed"></button>
+              <button type="button" class="seg-item" data-mode="manual" id="btn-mode-manual"></button>
+            </div>
+            <div class="seg-group seg-3 seg-sub" id="random-tier-segmented" role="radiogroup">
+              <button type="button" class="seg-item seg-item-stack" data-tier="active" id="btn-tier-active">
+                <span class="seg-main" id="lbl-tier-active"></span>
+                <span class="seg-meta">12–24m</span>
+              </button>
+              <button type="button" class="seg-item seg-item-stack" data-tier="balanced" id="btn-tier-balanced">
+                <span class="seg-main" id="lbl-tier-balanced"></span>
+                <span class="seg-meta">20–40m</span>
+              </button>
+              <button type="button" class="seg-item seg-item-stack" data-tier="relaxed" id="btn-tier-relaxed">
+                <span class="seg-main" id="lbl-tier-relaxed"></span>
+                <span class="seg-meta">40–70m</span>
+              </button>
+            </div>
+            <div class="seg-group seg-3 hidden" id="interval-segmented" role="radiogroup">
               <button type="button" class="seg-item" data-interval="15">15m</button>
               <button type="button" class="seg-item" data-interval="30">30m</button>
               <button type="button" class="seg-item" data-interval="60">60m</button>
@@ -223,6 +244,27 @@
               </span>
               <input type="checkbox" id="opt-mask-account" />
             </label>
+
+            <div class="settings-divider"></div>
+
+            <div class="card-head">
+              <div class="alert-head-left">
+                <h2 class="card-title" id="lbl-alert"></h2>
+                <span class="chip-muted" id="badge-alert"></span>
+              </div>
+              <label class="mini-switch" for="opt-alert-enabled">
+                <input type="checkbox" id="opt-alert-enabled" />
+              </label>
+            </div>
+            <div class="alert-controls-row" id="alert-controls-row">
+              <div class="threshold-chips" id="alert-thresholds" role="group">
+                <button type="button" class="threshold-chip" data-threshold="20">20%</button>
+                <button type="button" class="threshold-chip" data-threshold="10">10%</button>
+                <button type="button" class="threshold-chip" data-threshold="5">5%</button>
+              </div>
+              <button type="button" class="pill-btn-light pill-btn-sm" id="btn-test-alert"></button>
+            </div>
+            <p class="settings-note" id="help-alert"></p>
 
             <div class="settings-divider"></div>
 
