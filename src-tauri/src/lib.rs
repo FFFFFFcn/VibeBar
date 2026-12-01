@@ -35,7 +35,7 @@ const TRAY_ID: &str = "main-tray";
 const TOAST_WINDOW_LABEL: &str = "alert-toast";
 const TOAST_WIDTH: f64 = 368.0;
 const TOAST_HEIGHT: f64 = 96.0;
-const GITHUB_REPO_URL: &str = "https://github.com/NanmiCoder/agy-usage";
+const GITHUB_REPO_URL: &str = "https://github.com/NanmiCoder/VibeBar";
 const MANUAL_DEBOUNCE_SECS: u64 = 10;
 const AUTO_COOLDOWN_SECS: u64 = 60;
 const QUERY_TIMEOUT_SECS: u64 = 22;
@@ -72,10 +72,41 @@ struct ProviderRuntimeState {
     snapshot: Option<QuotaSnapshot>,
     refreshing: bool,
     last_error: Option<String>,
-    cooldown_remaining_secs: Option<u64>,
+    cooldown_until: Option<Instant>,
     last_live_fetch: Option<Instant>,
     last_live_fetch_utc: Option<DateTime<Utc>>,
     last_attempt_utc: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct AutoSweepTracker {
+    active: bool,
+    launching: bool,
+    any_succeeded: bool,
+    any_failed: bool,
+    any_changed: bool,
+    any_had_prev_snapshot: bool,
+}
+
+fn finalize_auto_sweep(
+    sweep: &mut AutoSweepTracker,
+    idle_streak: &mut u8,
+    failure_streak: &mut u8,
+) {
+    if !sweep.active {
+        return;
+    }
+    if sweep.any_succeeded {
+        *failure_streak = 0;
+        if sweep.any_changed || !sweep.any_had_prev_snapshot {
+            *idle_streak = 0;
+        } else {
+            *idle_streak = idle_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+        }
+    } else if sweep.any_failed {
+        *failure_streak = failure_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+    }
+    *sweep = AutoSweepTracker::default();
 }
 
 struct SharedState {
@@ -90,6 +121,9 @@ struct SharedState {
     idle_streak: u8,
     /// Consecutive failed refresh attempts (error gradient backoff).
     failure_streak: u8,
+    /// Aggregates parallel multi-provider outcomes across a single automatic sweep so
+    /// backoff streaks advance at most once per sweep rather than once per provider thread.
+    auto_sweep: AutoSweepTracker,
     /// Planned next automatic refresh timestamp (UTC), exposed to UI.
     next_refresh_utc: Option<DateTime<Utc>>,
     /// Active random gradient level (0 = base, 1..=3 = stepped-up backoff).
@@ -180,6 +214,7 @@ fn resolve_tray_provider(settings: &AppSettings) -> &'static str {
 struct AppStateHandle {
     inner: Arc<(Mutex<SharedState>, Condvar)>,
     settings_io_lock: Arc<Mutex<()>>,
+    toast_window_lock: Arc<Mutex<()>>,
 }
 
 impl AppStateHandle {
@@ -187,6 +222,7 @@ impl AppStateHandle {
         Self {
             inner: Arc::new((Mutex::new(initial), Condvar::new())),
             settings_io_lock: Arc::new(Mutex::new(())),
+            toast_window_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -197,18 +233,23 @@ impl AppStateHandle {
 
     fn view(&self) -> AppStateSnapshot {
         // Clone state and drop mutex BEFORE scanning PATH on disk.
+        let now = Instant::now();
         let (settings, raw_providers, next_refresh_at, refresh_gradient_level) = {
             let guard = self.inner.0.lock().unwrap();
             let mut cloned = BTreeMap::new();
             for &id in ALL_PROVIDERS {
                 if let Some(st) = guard.providers.get(id) {
+                    let cooldown_remaining_secs = st
+                        .cooldown_until
+                        .and_then(|until| until.checked_duration_since(now))
+                        .map(|d| d.as_secs().max(1));
                     cloned.insert(
                         id.to_string(),
                         (
                             st.snapshot.clone(),
                             st.refreshing,
                             st.last_error.clone(),
-                            st.cooldown_remaining_secs,
+                            cooldown_remaining_secs,
                         ),
                     );
                 } else {
@@ -363,15 +404,15 @@ fn format_tray_summary(snapshot: &QuotaSnapshot) -> (Option<String>, String) {
     let (short_title, parts) = format_snapshot_parts(snapshot);
     let tooltip = if parts.is_empty() {
         if let Some(ref plan) = snapshot.plan {
-            format!("AgyUsage · {} ({plan})", provider_display_name(provider))
+            format!("VibeBar · {} ({plan})", provider_display_name(provider))
         } else {
             format!(
-                "AgyUsage · {} Official CLI",
+                "VibeBar · {} Official CLI",
                 provider_display_name(provider)
             )
         }
     } else {
-        format!("AgyUsage · {}", parts.join(" | "))
+        format!("VibeBar · {}", parts.join(" | "))
     };
     (short_title, tooltip)
 }
@@ -423,9 +464,9 @@ fn format_multi_provider_tray(
     }
 
     let tooltip = if all_parts.is_empty() {
-        "AgyUsage · Official CLIs".to_string()
+        "VibeBar · Official CLIs".to_string()
     } else {
-        format!("AgyUsage · {}", all_parts.join(" | "))
+        format!("VibeBar · {}", all_parts.join(" | "))
     };
     (primary_title, Some(tooltip))
 }
@@ -438,7 +479,7 @@ fn build_tray_menu<R: tauri::Runtime, M: Manager<R>>(
     let toggle_label = if is_zh { "显示 / 隐藏面板" } else { "Show / Hide Panel" };
     let refresh_label = if is_zh { "立即刷新额度" } else { "Refresh Quota Now" };
     let refresh_all_label = if is_zh { "刷新全部 CLI" } else { "Refresh All CLIs" };
-    let quit_label = if is_zh { "退出 AgyUsage" } else { "Quit AgyUsage" };
+    let quit_label = if is_zh { "退出 VibeBar" } else { "Quit VibeBar" };
 
     let toggle_i = MenuItem::with_id(manager, "toggle", toggle_label, true, None::<&str>)?;
     let refresh_i = MenuItem::with_id(manager, "refresh", refresh_label, true, None::<&str>)?;
@@ -476,9 +517,9 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
     if primary_refreshing {
         let name = provider_display_name(tray_provider);
         let tip = if is_zh {
-            format!("AgyUsage · 正在通过官方 {name} CLI 查询额度…")
+            format!("VibeBar · 正在通过官方 {name} CLI 查询额度…")
         } else {
-            format!("AgyUsage · Querying official {name} CLI…")
+            format!("VibeBar · Querying official {name} CLI…")
         };
         let _ = tray.set_tooltip(Some(&tip));
         #[cfg(target_os = "macos")]
@@ -489,6 +530,8 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
                 let _ = tray.set_title(Some(""));
             }
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = show_title;
         return;
     }
 
@@ -504,23 +547,26 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
             }
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = title;
+        let _ = (title, show_title);
     } else {
         let tip = if is_zh {
-            "AgyUsage · 点击通过官方 CLI 查看额度与本地用量"
+            "VibeBar · 点击通过官方 CLI 查看额度与本地用量"
         } else {
-            "AgyUsage · Click to check quota & local token usage"
+            "VibeBar · Click to check quota & local token usage"
         };
         let _ = tray.set_tooltip(Some(tip));
         #[cfg(target_os = "macos")]
         let _ = tray.set_title(Some(""));
+        #[cfg(not(target_os = "macos"))]
+        let _ = show_title;
     }
 }
 
-fn emit_state(app: &AppHandle, state: &AppStateHandle) {
+fn emit_state(app: &AppHandle, state: &AppStateHandle) -> AppStateSnapshot {
     let payload = state.view();
     let _ = app.emit("quota-state-updated", &payload);
     update_tray_appearance(app, state);
+    payload
 }
 
 fn position_alert_toast(window: &WebviewWindow) {
@@ -552,13 +598,27 @@ fn position_alert_toast(window: &WebviewWindow) {
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct ToastHidePayload {
+    seq: Option<u64>,
+}
+
 fn show_desktop_toast_window(
     app: &AppHandle,
     state: &AppStateHandle,
     mut payload: QuotaAlertPayload,
 ) {
+    let _toast_guard = state.toast_window_lock.lock().unwrap();
+
     {
         let mut guard = state.inner.0.lock().unwrap();
+        // If another provider's alert is currently pending/visible and un-dismissed, merge
+        // items so neither alert is permanently lost (AlertTracker has already recorded both).
+        if let Some(existing) = guard.pending_toast_alert.take() {
+            if !payload.is_test && !existing.is_test {
+                payload.items = alerts::merge_alert_items(existing.items, payload.items);
+            }
+        }
         guard.toast_seq = guard.toast_seq.wrapping_add(1).max(1);
         payload.seq = guard.toast_seq;
         guard.pending_toast_alert = Some(payload.clone());
@@ -577,7 +637,7 @@ fn show_desktop_toast_window(
         TOAST_WINDOW_LABEL,
         WebviewUrl::App("toast.html".into()),
     )
-    .title("AgyUsage Alert")
+    .title("VibeBar Alert")
     .inner_size(TOAST_WIDTH, TOAST_HEIGHT)
     .resizable(false)
     .decorations(false)
@@ -597,11 +657,16 @@ fn show_desktop_toast_window(
         win.on_window_event(move |event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                {
+                let _toast_guard = state_clone.toast_window_lock.lock().unwrap();
+                let seq = {
                     let mut guard = state_clone.inner.0.lock().unwrap();
-                    guard.pending_toast_alert = None;
-                }
-                let _ = app_clone.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+                    guard.pending_toast_alert.take().map(|p| p.seq)
+                };
+                let _ = app_clone.emit_to(
+                    TOAST_WINDOW_LABEL,
+                    "quota-alert-toast-hide",
+                    ToastHidePayload { seq },
+                );
                 let _ = win_clone.hide();
             }
         });
@@ -663,14 +728,24 @@ impl Drop for RefreshingResetGuard {
                 .entry(self.provider_id.to_string())
                 .or_default();
             entry.refreshing = false;
-            entry.cooldown_remaining_secs = None;
+            entry.cooldown_until = None;
             if entry.last_error.is_none() {
                 entry.last_error = Some(format!(
                     "Unexpected internal error while refreshing {} quota.",
                     provider_display_name(self.provider_id)
                 ));
             }
-            if !guard.providers.values().any(|p| p.refreshing) {
+            if guard.auto_sweep.active {
+                guard.auto_sweep.any_failed = true;
+            }
+            if !guard.auto_sweep.launching && !guard.providers.values().any(|p| p.refreshing) {
+                let SharedState {
+                    auto_sweep,
+                    idle_streak,
+                    failure_streak,
+                    ..
+                } = &mut *guard;
+                finalize_auto_sweep(auto_sweep, idle_streak, failure_streak);
                 guard.next_refresh_utc = None;
                 guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
             }
@@ -708,8 +783,7 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
             let elapsed = last.elapsed();
             if elapsed < min_gap && entry.snapshot.is_some() {
                 if force {
-                    let wait_s = (min_gap - elapsed).as_secs().max(1);
-                    entry.cooldown_remaining_secs = Some(wait_s);
+                    entry.cooldown_until = Some(last + min_gap);
                 }
                 drop(guard);
                 emit_state(&app, &state);
@@ -718,13 +792,19 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
         }
         entry.refreshing = true;
         entry.last_error = None;
-        entry.cooldown_remaining_secs = None;
+        entry.cooldown_until = None;
         entry.last_attempt_utc = Some(Utc::now());
-        guard.next_refresh_utc = None;
         if force {
-            // Manual check signals active user engagement: reset idle gradient back to base.
+            // Manual check signals active user engagement: reset idle gradient back to base
+            // and replan if we were stepped up in backoff.
+            let was_backed_off = guard.refresh_gradient_level > 0 || guard.idle_streak > 0;
             guard.idle_streak = 0;
             guard.refresh_gradient_level = 0;
+            if was_backed_off || guard.last_auto_sweep_utc.is_none() {
+                guard.next_refresh_utc = None;
+            }
+        } else {
+            guard.next_refresh_utc = None;
         }
         custom_path
     };
@@ -740,6 +820,8 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
             _ => pty_quota::fetch_live_quota(custom_path.as_deref(), timeout),
         };
 
+        let mut snapshot_to_persist: Option<QuotaSnapshot> = None;
+
         let (alert_payload, should_notify_scheduler) = {
             let mut guard = state.inner.0.lock().unwrap();
             let prev_snapshot = guard
@@ -749,25 +831,44 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
             let enabled = guard.settings.low_quota_alert_enabled;
             let thresholds = guard.settings.alert_thresholds.clone();
             let lang = resolve_language(&guard.settings.language, detect_system_language());
+            let in_auto_sweep = !force && guard.auto_sweep.active;
 
             let payload = match res {
                 Ok(mut snapshot) => {
                     snapshot.provider = provider_id.to_string();
-                    guard.failure_streak = 0;
-                    if force {
-                        guard.idle_streak = 0;
-                    } else if let Some(prev) = prev_snapshot.as_ref() {
-                        if refresh_policy::quota_usage_changed(prev, &snapshot) {
-                            guard.idle_streak = 0;
-                        } else {
-                            guard.idle_streak =
-                                guard.idle_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                    let changed = prev_snapshot
+                        .as_ref()
+                        .map(|prev| refresh_policy::quota_usage_changed(prev, &snapshot));
+
+                    if in_auto_sweep {
+                        guard.auto_sweep.any_succeeded = true;
+                        match changed {
+                            Some(true) => {
+                                guard.auto_sweep.any_had_prev_snapshot = true;
+                                guard.auto_sweep.any_changed = true;
+                            }
+                            Some(false) => {
+                                guard.auto_sweep.any_had_prev_snapshot = true;
+                            }
+                            None => {}
                         }
                     } else {
-                        guard.idle_streak = 0;
+                        guard.failure_streak = 0;
+                        if force {
+                            guard.idle_streak = 0;
+                        } else if let Some(did_change) = changed {
+                            if did_change {
+                                guard.idle_streak = 0;
+                            } else {
+                                guard.idle_streak =
+                                    guard.idle_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                            }
+                        } else {
+                            guard.idle_streak = 0;
+                        }
                     }
 
-                    storage::save_cached_snapshot_for(provider_id, &snapshot);
+                    snapshot_to_persist = Some(snapshot.clone());
                     let items = guard.alert_tracker.evaluate(&snapshot, enabled, &thresholds);
 
                     let entry = guard
@@ -775,7 +876,7 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
                         .entry(provider_id.to_string())
                         .or_default();
                     entry.refreshing = false;
-                    entry.cooldown_remaining_secs = None;
+                    entry.cooldown_until = None;
                     entry.snapshot = Some(snapshot);
                     entry.last_error = None;
                     entry.last_live_fetch = Some(Instant::now());
@@ -799,21 +900,40 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
                         .entry(provider_id.to_string())
                         .or_default();
                     entry.refreshing = false;
-                    entry.cooldown_remaining_secs = None;
+                    entry.cooldown_until = None;
                     entry.last_error = Some(err);
-                    guard.failure_streak =
-                        guard.failure_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                    if in_auto_sweep {
+                        guard.auto_sweep.any_failed = true;
+                    } else {
+                        guard.failure_streak =
+                            guard.failure_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                    }
                     None
                 }
             };
 
-            let any_still_refreshing = guard.providers.values().any(|p| p.refreshing);
+            let any_still_refreshing =
+                guard.auto_sweep.launching || guard.providers.values().any(|p| p.refreshing);
             if !any_still_refreshing {
-                guard.next_refresh_utc = None;
-                guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
+                let SharedState {
+                    auto_sweep,
+                    idle_streak,
+                    failure_streak,
+                    ..
+                } = &mut *guard;
+                finalize_auto_sweep(auto_sweep, idle_streak, failure_streak);
+                if !force || guard.next_refresh_utc.is_none() {
+                    guard.next_refresh_utc = None;
+                    guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
+                }
             }
             (payload, !any_still_refreshing)
         };
+
+        // Persist cache outside `state.inner.0` mutex so disk I/O never stalls UI/window events.
+        if let Some(snapshot) = snapshot_to_persist {
+            storage::save_cached_snapshot_for(provider_id, &snapshot);
+        }
 
         reset_guard.disarm();
         if should_notify_scheduler {
@@ -826,23 +946,65 @@ fn trigger_refresh_provider(app: AppHandle, state: AppStateHandle, provider: &st
     });
 }
 
-fn trigger_refresh_all_detected(app: AppHandle, state: AppStateHandle, force: bool) {
+/// Returns how many detected provider CLIs were found (whether or not cooldown skipped them).
+fn trigger_refresh_all_detected(app: AppHandle, state: AppStateHandle, force: bool) -> usize {
     let settings = {
         let guard = state.inner.0.lock().unwrap();
         guard.settings.clone()
     };
 
-    let mut triggered_any = false;
-    for &provider in ALL_PROVIDERS {
-        if detect_provider_binary(provider, &settings).is_some() {
-            triggered_any = true;
-            trigger_refresh_provider(app.clone(), state.clone(), provider, force);
+    let detected: Vec<&'static str> = ALL_PROVIDERS
+        .iter()
+        .copied()
+        .filter(|&provider| detect_provider_binary(provider, &settings).is_some())
+        .collect();
+
+    if !force && !detected.is_empty() {
+        let mut guard = state.inner.0.lock().unwrap();
+        guard.auto_sweep = AutoSweepTracker {
+            active: true,
+            launching: true,
+            ..AutoSweepTracker::default()
+        };
+    } else if force && !detected.is_empty() {
+        let mut guard = state.inner.0.lock().unwrap();
+        guard.last_auto_sweep_utc = Some(Utc::now());
+        guard.next_refresh_utc = None;
+    }
+
+    for provider in &detected {
+        trigger_refresh_provider(app.clone(), state.clone(), provider, force);
+    }
+
+    if !force && !detected.is_empty() {
+        let notify = {
+            let mut guard = state.inner.0.lock().unwrap();
+            guard.auto_sweep.launching = false;
+            if !guard.providers.values().any(|p| p.refreshing) {
+                let SharedState {
+                    auto_sweep,
+                    idle_streak,
+                    failure_streak,
+                    ..
+                } = &mut *guard;
+                finalize_auto_sweep(auto_sweep, idle_streak, failure_streak);
+                guard.next_refresh_utc = None;
+                guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
+                true
+            } else {
+                false
+            }
+        };
+        if notify {
+            state.inner.1.notify_all();
         }
     }
 
-    if !triggered_any && force {
+    if detected.is_empty() && force {
         trigger_refresh_provider(app, state, &settings.active_provider, true);
     }
+
+    detected.len()
 }
 
 fn find_monitor_for_tray(
@@ -923,17 +1085,26 @@ fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) {
 }
 
 fn reveal_window(window: &WebviewWindow, state: &AppStateHandle) {
-    {
-        let mut guard = state.inner.0.lock().unwrap();
-        guard.last_show_at = Some(Instant::now());
-        guard.last_blur_hide = None;
-        guard.pending_toast_alert = None;
-    }
-    let app = window.app_handle();
-    if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
-        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
-        let _ = toast_win.hide();
-    }
+    let hidden_seq = {
+        let _toast_guard = state.toast_window_lock.lock().unwrap();
+        let seq = {
+            let mut guard = state.inner.0.lock().unwrap();
+            guard.last_show_at = Some(Instant::now());
+            guard.last_blur_hide = None;
+            guard.pending_toast_alert.take().map(|p| p.seq)
+        };
+        let app = window.app_handle();
+        if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            let _ = app.emit_to(
+                TOAST_WINDOW_LABEL,
+                "quota-alert-toast-hide",
+                ToastHidePayload { seq },
+            );
+            let _ = toast_win.hide();
+        }
+        seq
+    };
+    let _ = hidden_seq;
     let _ = window.show();
     let _ = window.set_focus();
 }
@@ -966,15 +1137,19 @@ fn toggle_popover(app: &AppHandle, state: &AppStateHandle, tray_rect: Option<tau
 }
 
 /// Resolve the wall-clock anchor for the low-frequency auto-refresh scheduler.
-/// When no prior sweep, attempt, live fetch, or cached snapshot timestamp exists,
-/// persist `now` into `last_auto_sweep_utc` once so subsequent 60s wakeups advance
-/// elapsed time instead of perpetually resetting the deadline.
+/// - With a single known provider, a manual refresh cleanly advances the anchor.
+/// - With multiple known providers, uses the stalest provider timestamp (or `last_auto_sweep_utc`
+///   whichever is newer) so manually refreshing one provider never starves background auto-refresh
+///   for other installed providers.
+/// - When no prior sweep, attempt, live fetch, or cached snapshot timestamp exists,
+///   persists `now` into `last_auto_sweep_utc` once so subsequent 60s wakeups advance
+///   elapsed time instead of perpetually resetting the deadline.
 fn resolve_scheduler_anchor(
     last_auto_sweep_utc: &mut Option<DateTime<Utc>>,
     providers: &BTreeMap<String, ProviderRuntimeState>,
     now: DateTime<Utc>,
 ) -> DateTime<Utc> {
-    let latest_provider_utc = providers
+    let provider_anchor = providers
         .values()
         .filter_map(|p| {
             p.last_attempt_utc.or(p.last_live_fetch_utc).or_else(|| {
@@ -984,9 +1159,9 @@ fn resolve_scheduler_anchor(
                     .map(|dt| dt.with_timezone(&Utc))
             })
         })
-        .max();
+        .min();
 
-    match (*last_auto_sweep_utc).max(latest_provider_utc) {
+    match (*last_auto_sweep_utc).max(provider_anchor) {
         Some(ts) => ts,
         None => {
             *last_auto_sweep_utc = Some(now);
@@ -1064,7 +1239,6 @@ fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
                 let effective_deadline = if planned <= now {
                     if mode == REFRESH_MODE_RANDOM {
                         let jitter = refresh_policy::sample_wake_jitter_secs() as i64;
-                        wake_jitter_epoch = Some(epoch);
                         now + chrono::Duration::seconds(jitter)
                     } else {
                         now
@@ -1116,19 +1290,26 @@ fn start_low_freq_scheduler(app: AppHandle, state: AppStateHandle) {
                 .filter_map(|p| p.last_attempt_utc)
                 .max();
             drop(guard);
-            trigger_refresh_all_detected(app.clone(), state.clone(), false);
+            let detected_count =
+                trigger_refresh_all_detected(app.clone(), state.clone(), false);
             guard = lock.lock().unwrap();
 
-            // Prevent immediate re-spin if all providers were suppressed by cooldown or none detected.
+            // If CLIs were detected but all were skipped solely due to recent cooldown, wait one
+            // cooldown window before re-checking; if 0 CLIs are detected, leave `next_refresh_utc`
+            // as `None` so the next iteration replans a normal interval from `last_auto_sweep_utc`
+            // and publishes it to the UI instead of spinning every 60s forever.
             let any_refreshing = guard.providers.values().any(|p| p.refreshing);
             let now_latest_attempt = guard
                 .providers
                 .values()
                 .filter_map(|p| p.last_attempt_utc)
                 .max();
-            if !any_refreshing && now_latest_attempt == prev_latest_attempt {
+            if detected_count > 0 && !any_refreshing && now_latest_attempt == prev_latest_attempt {
                 guard.next_refresh_utc =
                     Some(Utc::now() + chrono::Duration::seconds(AUTO_COOLDOWN_SECS as i64));
+                drop(guard);
+                emit_state(&app, &state);
+                guard = lock.lock().unwrap();
             }
         }
     });
@@ -1180,13 +1361,17 @@ fn set_active_provider(
     let normalized = storage::normalize_provider(&provider).to_string();
 
     let updated = {
-        let mut guard = state.inner.0.lock().unwrap();
-        guard.settings.active_provider = normalized;
-        guard.settings.clone().sanitize()
+        let guard = state.inner.0.lock().unwrap();
+        let mut candidate = guard.settings.clone();
+        candidate.active_provider = normalized;
+        candidate.sanitize()
     };
     storage::save_settings(&updated)?;
-    emit_state(&app, state.inner());
-    Ok(state.view())
+    {
+        let mut guard = state.inner.0.lock().unwrap();
+        guard.settings = updated;
+    }
+    Ok(emit_state(&app, state.inner()))
 }
 
 #[tauri::command]
@@ -1279,7 +1464,7 @@ fn update_settings(
             (PROVIDER_CLAUDE, claude_path_changed),
         ] {
             if let Some(entry) = guard.providers.get_mut(provider_id) {
-                entry.cooldown_remaining_secs = None;
+                entry.cooldown_until = None;
                 if changed {
                     // Allow immediate manual refresh after changing a custom binary path.
                     entry.last_live_fetch = None;
@@ -1317,8 +1502,7 @@ fn update_settings(
         }
     }
 
-    emit_state(&app, state.inner());
-    Ok(state.view())
+    Ok(emit_state(&app, state.inner()))
 }
 
 #[tauri::command]
@@ -1367,7 +1551,10 @@ fn open_github_repo() -> Result<(), String> {
 }
 
 #[tauri::command]
-fn test_quota_alert(app: AppHandle, state: State<'_, AppStateHandle>) {
+async fn test_quota_alert(
+    app: AppHandle,
+    state: State<'_, AppStateHandle>,
+) -> Result<(), String> {
     let payload = {
         let mut guard = state.inner.0.lock().unwrap();
         let lang = resolve_language(&guard.settings.language, detect_system_language());
@@ -1377,7 +1564,13 @@ fn test_quota_alert(app: AppHandle, state: State<'_, AppStateHandle>) {
             .alert_tracker
             .build_test_payload_for(&active_provider, &thresholds, lang)
     };
-    dispatch_quota_alert(&app, state.inner(), payload);
+    let state_handle = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        dispatch_quota_alert(&app, &state_handle, payload);
+    })
+    .await
+    .map_err(|e| format!("Alert dispatch task failed: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1391,6 +1584,7 @@ fn show_alert_toast_window(
     state: State<'_, AppStateHandle>,
     seq: Option<u64>,
 ) {
+    let _toast_guard = state.toast_window_lock.lock().unwrap();
     let main_visible = app
         .get_webview_window("main")
         .and_then(|w| w.is_visible().ok())
@@ -1421,21 +1615,25 @@ fn show_alert_toast_window(
 
 #[tauri::command]
 fn dismiss_alert_toast(app: AppHandle, state: State<'_, AppStateHandle>, seq: Option<u64>) {
-    let should_hide = {
+    let _toast_guard = state.toast_window_lock.lock().unwrap();
+    let hidden_seq = {
         let mut guard = state.inner.0.lock().unwrap();
         match (&guard.pending_toast_alert, seq) {
-            (Some(pending), Some(s)) if pending.seq != s => false,
-            _ => {
+            (Some(pending), Some(s)) if pending.seq != s => return,
+            (Some(pending), _) => {
+                let s = pending.seq;
                 guard.pending_toast_alert = None;
-                true
+                Some(s)
             }
+            (None, _) => seq,
         }
     };
-    if !should_hide {
-        return;
-    }
     if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
-        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = app.emit_to(
+            TOAST_WINDOW_LABEL,
+            "quota-alert-toast-hide",
+            ToastHidePayload { seq: hidden_seq },
+        );
         let _ = win.hide();
     }
 }
@@ -1453,26 +1651,36 @@ fn open_main_from_toast(app: AppHandle, state: State<'_, AppStateHandle>) {
     if let Some(target_provider) = alert_provider {
         let _io_guard = state.settings_io_lock.lock().unwrap();
         let updated = {
-            let mut guard = state.inner.0.lock().unwrap();
+            let guard = state.inner.0.lock().unwrap();
             if guard.settings.active_provider != target_provider {
-                guard.settings.active_provider = target_provider;
-                Some(guard.settings.clone().sanitize())
+                let mut candidate = guard.settings.clone();
+                candidate.active_provider = target_provider;
+                Some(candidate.sanitize())
             } else {
                 None
             }
         };
         if let Some(clean) = updated {
-            let _ = storage::save_settings(&clean);
-            emit_state(&app, state.inner());
+            if storage::save_settings(&clean).is_ok() {
+                state.inner.0.lock().unwrap().settings = clean;
+                emit_state(&app, state.inner());
+            }
         }
-    }
-    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
-        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
-        let _ = win.hide();
     }
     if let Some(main_win) = app.get_webview_window("main") {
         reveal_window(&main_win, state.inner());
         let _ = app.emit_to("main", "navigate-view", "models");
+    } else {
+        let _toast_guard = state.toast_window_lock.lock().unwrap();
+        let seq = state.inner.0.lock().unwrap().pending_toast_alert.take().map(|p| p.seq);
+        if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            let _ = app.emit_to(
+                TOAST_WINDOW_LABEL,
+                "quota-alert-toast-hide",
+                ToastHidePayload { seq },
+            );
+            let _ = win.hide();
+        }
     }
 }
 
@@ -1539,7 +1747,7 @@ pub fn run() {
                 snapshot: cached,
                 refreshing: false,
                 last_error: None,
-                cooldown_remaining_secs: None,
+                cooldown_until: None,
                 last_live_fetch: None,
                 last_live_fetch_utc: cached_utc,
                 last_attempt_utc: None,
@@ -1558,6 +1766,7 @@ pub fn run() {
         schedule_epoch: 0,
         idle_streak: 0,
         failure_streak: 0,
+        auto_sweep: AutoSweepTracker::default(),
         next_refresh_utc: None,
         refresh_gradient_level: 0,
         alert_tracker: AlertTracker::default(),
@@ -1657,7 +1866,7 @@ pub fn run() {
             let state_for_menu = shared.clone();
             let state_for_click = shared.clone();
             let builder = TrayIconBuilder::with_id(TRAY_ID)
-                .tooltip("AgyUsage · Official CLI")
+                .tooltip("VibeBar · Official CLI")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
@@ -1728,7 +1937,7 @@ pub fn run() {
             quit_app
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AgyUsage");
+        .expect("error while running VibeBar");
 }
 
 #[cfg(test)]
@@ -1850,12 +2059,71 @@ mod tests {
         assert_eq!(anchor_due, t0);
         assert_eq!((t_due - anchor_due).num_seconds(), 900);
 
-        // A newer manual provider attempt advances the effective anchor cleanly.
+        // A newer manual provider attempt advances the effective anchor cleanly for a single provider.
         let t_manual = t0 + chrono::Duration::seconds(300);
         providers.get_mut(PROVIDER_ANTIGRAVITY).unwrap().last_attempt_utc = Some(t_manual);
         let anchor_after_manual =
             resolve_scheduler_anchor(&mut last_auto_sweep_utc, &providers, t_due);
         assert_eq!(anchor_after_manual, t_manual);
+
+        // With multiple providers, manually refreshing only Claude MUST NOT starve Antigravity.
+        let t_claude_manual = t0 + chrono::Duration::seconds(600);
+        providers.insert(
+            PROVIDER_CLAUDE.to_string(),
+            ProviderRuntimeState {
+                last_attempt_utc: Some(t_claude_manual),
+                ..ProviderRuntimeState::default()
+            },
+        );
+        let anchor_multi = resolve_scheduler_anchor(&mut last_auto_sweep_utc, &providers, t_due);
+        assert_eq!(anchor_multi, t_manual);
+    }
+
+    #[test]
+    fn multi_provider_auto_sweep_updates_backoff_once_per_sweep() {
+        let mut idle = 0u8;
+        let mut fail = 0u8;
+
+        // 3 idle providers in one sweep must only increment idle_streak by 1 (not 3).
+        let mut sweep = AutoSweepTracker {
+            active: true,
+            launching: false,
+            any_succeeded: true,
+            any_failed: false,
+            any_changed: false,
+            any_had_prev_snapshot: true,
+        };
+        finalize_auto_sweep(&mut sweep, &mut idle, &mut fail);
+        assert_eq!(idle, 1);
+        assert_eq!(fail, 0);
+        assert!(!sweep.active);
+
+        // 1 active provider (changed) + 2 idle providers + 1 failed provider in one sweep:
+        // resets both idle_streak and failure_streak because user is actively burning quota.
+        fail = 2;
+        let mut mixed = AutoSweepTracker {
+            active: true,
+            launching: false,
+            any_succeeded: true,
+            any_failed: true,
+            any_changed: true,
+            any_had_prev_snapshot: true,
+        };
+        finalize_auto_sweep(&mut mixed, &mut idle, &mut fail);
+        assert_eq!(idle, 0);
+        assert_eq!(fail, 0);
+
+        // All 3 providers fail in one sweep: increments failure_streak by 1 (not 3).
+        let mut offline = AutoSweepTracker {
+            active: true,
+            launching: false,
+            any_succeeded: false,
+            any_failed: true,
+            any_changed: false,
+            any_had_prev_snapshot: false,
+        };
+        finalize_auto_sweep(&mut offline, &mut idle, &mut fail);
+        assert_eq!(fail, 1);
     }
 
     #[test]

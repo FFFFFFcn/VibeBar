@@ -321,6 +321,8 @@ impl Drop for ChildGuard {
 }
 
 fn build_codex_command(codex_path: &Path, sandbox_dir: &Path) -> Command {
+    const ARGS: &[&str] = &["app-server", "--stdio"];
+
     #[cfg(windows)]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
@@ -336,10 +338,16 @@ fn build_codex_command(codex_path: &Path, sandbox_dir: &Path) -> Command {
         let mut c = if is_batch {
             let comspec = env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
             let mut inner = Command::new(comspec);
-            inner.arg("/C").arg(codex_path);
+            let raw_cmd = crate::pty_quota::format_windows_cmd_c_raw_arg(
+                &codex_path.to_string_lossy(),
+                ARGS,
+            );
+            inner.args(["/D", "/S", "/C"]).raw_arg(raw_cmd);
             inner
         } else {
-            Command::new(codex_path)
+            let mut inner = Command::new(codex_path);
+            inner.args(ARGS);
+            inner
         };
         c.creation_flags(CREATE_NO_WINDOW);
         c
@@ -350,12 +358,11 @@ fn build_codex_command(codex_path: &Path, sandbox_dir: &Path) -> Command {
         use std::os::unix::process::CommandExt;
         let mut c = Command::new(codex_path);
         c.process_group(0);
+        c.args(ARGS);
         c
     };
 
-    cmd.arg("app-server")
-        .arg("--stdio")
-        .current_dir(sandbox_dir)
+    cmd.current_dir(sandbox_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -478,6 +485,7 @@ fn parse_rate_limit_window(
         .get("resetsAt")
         .or_else(|| window.get("resets_at"))
         .and_then(Value::as_i64)
+        .filter(|&ts| ts > 0)
         .map(|ts| format_resets_in(ts, now_utc));
 
     let status_text = match (resets_in.as_deref(), credits_note) {
@@ -786,7 +794,7 @@ pub fn fetch_live_quota(
     let codex_display = codex_path.to_string_lossy().into_owned();
     let sandbox_dir = dirs::config_dir()
         .unwrap_or_else(env::temp_dir)
-        .join("agy-usage")
+        .join("vibebar")
         .join("pty-sandbox");
     let _ = fs::create_dir_all(&sandbox_dir);
 
@@ -827,7 +835,7 @@ pub fn fetch_live_quota(
     });
 
     const RPC_LINES: &[&str] = &[
-        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"agy-usage","version":"0.2.0"}}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"vibebar","version":"0.2.0"}}}"#,
         r#"{"jsonrpc":"2.0","method":"initialized"}"#,
         r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{"refreshToken":false}}"#,
         r#"{"jsonrpc":"2.0","id":3,"method":"account/rateLimits/read","params":null}"#,
@@ -836,12 +844,20 @@ pub fn fetch_live_quota(
     for line in RPC_LINES {
         if let Err(e) = writeln!(stdin, "{line}") {
             child_guard.shutdown(Some(stdin));
-            return Err(format!("Failed writing JSON-RPC request to `codex`: {e}"));
+            let stderr_note = collect_stderr_snippet(stderr_rx, STDERR_COLLECT_TIMEOUT);
+            return Err(match stderr_note {
+                Some(note) => format!("Codex CLI exited before accepting JSON-RPC request: {note}"),
+                None => format!("Failed writing JSON-RPC request to `codex`: {e}"),
+            });
         }
     }
     if let Err(e) = stdin.flush() {
         child_guard.shutdown(Some(stdin));
-        return Err(format!("Failed flushing JSON-RPC request to `codex`: {e}"));
+        let stderr_note = collect_stderr_snippet(stderr_rx, STDERR_COLLECT_TIMEOUT);
+        return Err(match stderr_note {
+            Some(note) => format!("Codex CLI exited before accepting JSON-RPC request: {note}"),
+            None => format!("Failed flushing JSON-RPC request to `codex`: {e}"),
+        });
     }
 
     let deadline = Instant::now() + timeout;
@@ -861,6 +877,10 @@ pub fn fetch_live_quota(
                 let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
                     continue;
                 };
+                // Ignore server-initiated requests/notifications (which carry a `method` field).
+                if val.get("method").is_some() {
+                    continue;
+                }
                 match val.get("id").and_then(Value::as_u64) {
                     Some(1) => init_resp = Some(val),
                     Some(2) => account_resp = Some(val),
@@ -973,7 +993,7 @@ fn usage_snapshot_tuple(usage: &Value) -> (u64, u64, u64, u64, u64, u64) {
 }
 
 fn parse_session_reader<R: BufRead>(
-    reader: R,
+    mut reader: R,
     cutoff_date: NaiveDate,
 ) -> Vec<ProviderTokenRecord> {
     let mut current_model = DEFAULT_MODEL_NAME.to_string();
@@ -983,10 +1003,17 @@ fn parse_session_reader<R: BufRead>(
 
     let mut last_total_snapshot: Option<(u64, u64, u64, u64, u64, u64)> = None;
     let mut tc_records: Vec<ProviderTokenRecord> = Vec::new();
+    let mut raw_line = Vec::new();
 
-    for line_res in reader.lines() {
-        let Ok(line) = line_res else {
-            break;
+    loop {
+        raw_line.clear();
+        match reader.read_until(b'\n', &mut raw_line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+        let Ok(line) = std::str::from_utf8(&raw_line) else {
+            continue;
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -1164,7 +1191,7 @@ fn scan_codex_dir(
 
     let archived_dir = codex_dir.join("archived_sessions");
     if archived_dir.is_dir() {
-        collect_jsonl_files(&archived_dir, 2, cutoff_mtime, &mut files);
+        collect_jsonl_files(&archived_dir, 4, cutoff_mtime, &mut files);
     }
 
     let mut seen_paths: HashSet<PathBuf> = HashSet::new();
@@ -1196,10 +1223,14 @@ pub fn scan_local_usage(
     cutoff_date: NaiveDate,
     cutoff_mtime: SystemTime,
 ) -> (u64, Vec<ProviderTokenRecord>) {
-    let Some(home) = dirs::home_dir() else {
+    let codex_dir = env::var_os("CODEX_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
+    let Some(base) = codex_dir else {
         return (0, Vec::new());
     };
-    scan_codex_dir(&home.join(".codex"), cutoff_date, cutoff_mtime)
+    scan_codex_dir(&base, cutoff_date, cutoff_mtime)
 }
 
 #[cfg(test)]

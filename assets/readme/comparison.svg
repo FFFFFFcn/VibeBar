@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg"
      width="1200" height="278" viewBox="0 0 1200 278"
      role="img" aria-labelledby="cmp-title cmp-desc">
-  <title id="cmp-title">Direct OAuth Quota Polling vs AgyUsage Official CLI Approach</title>
-  <desc id="cmp-desc">Side-by-side comparison contrasting risky third-party OAuth token extraction and direct v1internal polling against AgyUsage running the unmodified official agy CLI /usage command locally.</desc>
+  <title id="cmp-title">Direct OAuth Quota Polling vs VibeBar Official CLI Approach</title>
+  <desc id="cmp-desc">Side-by-side comparison contrasting risky third-party OAuth token extraction and direct private API polling against VibeBar running unmodified official agy, codex, and claude CLIs locally.</desc>
 
   <rect x="0" y="0" width="1200" height="278" rx="18" fill="#111214"/>
   <rect x="0.75" y="0.75" width="1198.5" height="276.5" rx="17.25" fill="none" stroke="#272a30" stroke-width="1.5"/>
@@ -27,23 +27,23 @@
     <text x="82" y="206" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Crosses Antigravity ToS Clause 6 (third-party OAuth reuse)</text>
   </g>
 
-  <!-- Right panel: AgyQuota Official CLI -->
+  <!-- Right panel: VibeBar Official CLI -->
   <g id="panel-safe">
     <rect x="616" y="30" width="548" height="218" rx="12" fill="#131917" stroke="#10b981" stroke-opacity="0.45" stroke-width="1"/>
     <circle cx="642" cy="60" r="5" fill="#10b981"/>
-    <text x="658" y="64" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.06em">AGYUSAGE · OFFICIAL CLI PTY · ACCOUNT-SAFE</text>
+    <text x="658" y="64" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.06em">VIBEBAR · OFFICIAL CLIS · ACCOUNT-SAFE</text>
     <line x1="636" y1="80" x2="1144" y2="80" stroke="#1e2e28" stroke-width="1"/>
 
     <text x="640" y="110" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
     <text x="662" y="110" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Zero Keychain, OAuth token, or embedded secret access</text>
 
     <text x="640" y="142" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="142" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Zero HTTP crates — spawns unmodified local agy binary</text>
+    <text x="662" y="142" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Zero HTTP crates — spawns unmodified agy, codex &amp; claude CLIs</text>
 
     <text x="640" y="174" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="174" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Manual refresh by default (0 wakeups) + cooldown guard</text>
+    <text x="662" y="174" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Smart randomized jitter with idle/error backoff + manual mode</text>
 
     <text x="640" y="206" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="206" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Matches normal human agy → /usage session footprint</text>
+    <text x="662" y="206" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Matches normal human CLI usage footprint across all 3 providers</text>
   </g>
 </svg>

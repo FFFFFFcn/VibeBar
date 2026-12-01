@@ -133,6 +133,50 @@ fn classify_severity(remaining_percent: f64, matched_threshold: u32) -> AlertSev
     }
 }
 
+pub fn sort_alert_items(items: &mut [QuotaAlertItem]) {
+    items.sort_by(|a, b| {
+        let sev_rank = |s: AlertSeverity| match s {
+            AlertSeverity::Critical => 0u8,
+            AlertSeverity::Warning => 1u8,
+        };
+        sev_rank(a.severity)
+            .cmp(&sev_rank(b.severity))
+            .then_with(|| {
+                a.remaining_percent
+                    .partial_cmp(&b.remaining_percent)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+}
+
+/// Merge newly triggered alert items into an existing pending desktop toast's items so
+/// concurrent multi-provider alerts never overwrite and permanently drop one another.
+pub fn merge_alert_items(
+    existing: Vec<QuotaAlertItem>,
+    incoming: Vec<QuotaAlertItem>,
+) -> Vec<QuotaAlertItem> {
+    let mut by_key: HashMap<(String, String, QuotaWindowKind), QuotaAlertItem> = HashMap::new();
+    for item in existing {
+        let key = (
+            normalize_provider(&item.provider).to_string(),
+            item.group_name.clone(),
+            item.window,
+        );
+        by_key.insert(key, item);
+    }
+    for item in incoming {
+        let key = (
+            normalize_provider(&item.provider).to_string(),
+            item.group_name.clone(),
+            item.window,
+        );
+        by_key.insert(key, item);
+    }
+    let mut merged: Vec<QuotaAlertItem> = by_key.into_values().collect();
+    sort_alert_items(&mut merged);
+    merged
+}
+
 #[derive(Debug, Default)]
 pub struct AlertTracker {
     /// Tracks the lowest (most severe) threshold already notified for each
@@ -228,19 +272,7 @@ impl AlertTracker {
         self.notified_tier
             .retain(|k, _| k.0 != provider_id || active_keys.contains(k));
 
-        triggered.sort_by(|a, b| {
-            let sev_rank = |s: AlertSeverity| match s {
-                AlertSeverity::Critical => 0u8,
-                AlertSeverity::Warning => 1u8,
-            };
-            sev_rank(a.severity)
-                .cmp(&sev_rank(b.severity))
-                .then_with(|| {
-                    a.remaining_percent
-                        .partial_cmp(&b.remaining_percent)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-        });
+        sort_alert_items(&mut triggered);
 
         triggered
     }
@@ -485,5 +517,26 @@ mod tests {
             .is_empty());
         // Codex is still suppressed even though Claude recovered.
         assert!(tracker.evaluate(&codex_low, true, &thresholds).is_empty());
+    }
+
+    #[test]
+    fn merge_alert_items_preserves_multi_provider_alerts_and_sorts_critical_first() {
+        let mut tracker = AlertTracker::default();
+        let thresholds = vec![10, 5];
+
+        let agy_items = tracker.evaluate(&make_snapshot(8.0, 90.0), true, &thresholds);
+        let codex_items = tracker.evaluate(
+            &make_provider_snapshot(PROVIDER_CODEX, "CODEX", None, Some(3.0)),
+            true,
+            &thresholds,
+        );
+
+        let merged = merge_alert_items(agy_items, codex_items);
+        assert_eq!(merged.len(), 2);
+        // Critical Codex alert must sort ahead of Warning Antigravity alert.
+        assert_eq!(merged[0].provider, PROVIDER_CODEX);
+        assert_eq!(merged[0].severity, AlertSeverity::Critical);
+        assert_eq!(merged[1].provider, PROVIDER_ANTIGRAVITY);
+        assert_eq!(merged[1].severity, AlertSeverity::Warning);
     }
 }

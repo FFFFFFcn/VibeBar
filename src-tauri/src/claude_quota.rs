@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -385,7 +385,7 @@ impl ChildGuard {
         self.child.try_wait()
     }
 
-    fn force_kill(&mut self) {
+    fn force_kill_process_group(&self) {
         #[cfg(windows)]
         if self.pid > 0 {
             use std::os::windows::process::CommandExt;
@@ -398,13 +398,20 @@ impl ChildGuard {
                 .creation_flags(CREATE_NO_WINDOW)
                 .status();
         }
-        let _ = self.child.kill();
         #[cfg(unix)]
         if self.pid > 1 {
             unsafe {
                 libc::kill(-(self.pid as i32), libc::SIGKILL);
             }
         }
+    }
+
+    fn force_kill(&mut self) {
+        #[cfg(windows)]
+        self.force_kill_process_group();
+        let _ = self.child.kill();
+        #[cfg(unix)]
+        self.force_kill_process_group();
         let _ = self.child.wait();
     }
 }
@@ -439,11 +446,16 @@ fn build_claude_command(claude_path: &Path, sandbox_dir: &Path, args: &[&str]) -
         let mut c = if is_batch {
             let comspec = env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
             let mut inner = Command::new(comspec);
-            inner.arg("/C");
-            inner.arg(claude_path);
+            let raw_cmd = crate::pty_quota::format_windows_cmd_c_raw_arg(
+                &claude_path.to_string_lossy(),
+                args,
+            );
+            inner.args(["/D", "/S", "/C"]).raw_arg(raw_cmd);
             inner
         } else {
-            Command::new(claude_path)
+            let mut inner = Command::new(claude_path);
+            inner.args(args);
+            inner
         };
         c.creation_flags(CREATE_NO_WINDOW);
         c
@@ -455,11 +467,11 @@ fn build_claude_command(claude_path: &Path, sandbox_dir: &Path, args: &[&str]) -
         let mut c = Command::new(claude_path);
         // Run in its own process group so timeout/drop cleanup terminates any child tree cleanly.
         c.process_group(0);
+        c.args(args);
         c
     };
 
-    cmd.args(args)
-        .current_dir(sandbox_dir)
+    cmd.current_dir(sandbox_dir)
         // Always unset CLAUDECODE so nested invocation succeeds cleanly.
         .env_remove("CLAUDECODE")
         .stdin(Stdio::null())
@@ -474,24 +486,43 @@ fn build_claude_command(claude_path: &Path, sandbox_dir: &Path, args: &[&str]) -
     cmd
 }
 
-fn spawn_pipe_reader<R: Read + Send + 'static>(mut pipe: R) -> mpsc::Receiver<Vec<u8>> {
+struct PipeCapture {
+    buf: Arc<Mutex<Vec<u8>>>,
+    eof_rx: mpsc::Receiver<()>,
+}
+
+impl PipeCapture {
+    fn collect(self, timeout: Duration) -> (Vec<u8>, bool) {
+        let eof_reached = self.eof_rx.recv_timeout(timeout).is_ok();
+        let bytes = self.buf.lock().map(|g| g.clone()).unwrap_or_default();
+        (bytes, eof_reached)
+    }
+}
+
+fn spawn_pipe_reader<R: Read + Send + 'static>(mut pipe: R) -> PipeCapture {
+    let buf = Arc::new(Mutex::new(Vec::new()));
+    let buf_clone = Arc::clone(&buf);
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = pipe
-            .by_ref()
-            .take(MAX_OUTPUT_BYTES as u64)
-            .read_to_end(&mut buf);
-        // Drain any remaining bytes so the child process never blocks on a full pipe.
-        let mut discard = [0u8; 4096];
-        while let Ok(n) = pipe.read(&mut discard) {
-            if n == 0 {
-                break;
+        let mut chunk = [0u8; 4096];
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Ok(mut guard) = buf_clone.lock() {
+                        if guard.len() < MAX_OUTPUT_BYTES {
+                            let remaining = MAX_OUTPUT_BYTES - guard.len();
+                            let take = n.min(remaining);
+                            guard.extend_from_slice(&chunk[..take]);
+                        }
+                    }
+                }
+                Err(_) => break,
             }
         }
-        let _ = tx.send(buf);
+        let _ = tx.send(());
     });
-    rx
+    PipeCapture { buf, eof_rx: rx }
 }
 
 fn run_claude_command(
@@ -506,8 +537,8 @@ fn run_claude_command(
         .spawn()
         .map_err(|e| format!("Failed to launch official `claude` CLI ({label}): {e}"))?;
 
-    let stdout_rx = child.stdout.take().map(spawn_pipe_reader);
-    let stderr_rx = child.stderr.take().map(spawn_pipe_reader);
+    let stdout_cap = child.stdout.take().map(spawn_pipe_reader);
+    let stderr_cap = child.stderr.take().map(spawn_pipe_reader);
 
     let mut guard = ChildGuard::new(child);
     let deadline = Instant::now() + timeout;
@@ -520,8 +551,8 @@ fn run_claude_command(
                     guard.force_kill();
                     // Detach pipe readers on timeout so a surviving grandchild holding a pipe FD
                     // can never block this worker thread indefinitely.
-                    drop(stdout_rx);
-                    drop(stderr_rx);
+                    drop(stdout_cap);
+                    drop(stderr_cap);
                     return Err(format!(
                         "Timed out waiting for official `claude` CLI ({label}) after {}s.",
                         timeout.as_secs().max(1)
@@ -536,12 +567,19 @@ fn run_claude_command(
         }
     };
 
-    let stdout_bytes = stdout_rx
-        .and_then(|rx| rx.recv_timeout(PIPE_JOIN_TIMEOUT).ok())
-        .unwrap_or_default();
-    let stderr_bytes = stderr_rx
-        .and_then(|rx| rx.recv_timeout(PIPE_JOIN_TIMEOUT).ok())
-        .unwrap_or_default();
+    let (stdout_bytes, stdout_eof) = stdout_cap
+        .map(|c| c.collect(PIPE_JOIN_TIMEOUT))
+        .unwrap_or_else(|| (Vec::new(), true));
+    let (stderr_bytes, stderr_eof) = stderr_cap
+        .map(|c| c.collect(PIPE_JOIN_TIMEOUT))
+        .unwrap_or_else(|| (Vec::new(), true));
+
+    // If a lingering grandchild kept stdout/stderr open after `claude` exited, terminate the
+    // process group so reader threads and file descriptors are released promptly while keeping
+    // all bytes already captured from `claude`.
+    if !stdout_eof || !stderr_eof {
+        guard.force_kill_process_group();
+    }
 
     Ok(CommandOutput {
         success: status.success(),
@@ -1424,7 +1462,7 @@ pub fn fetch_live_quota(
 
     let sandbox_dir = dirs::config_dir()
         .unwrap_or_else(env::temp_dir)
-        .join("agy-usage")
+        .join("vibebar")
         .join("pty-sandbox");
     let sandbox_dir = if fs::create_dir_all(&sandbox_dir).is_ok() {
         sandbox_dir
@@ -1481,9 +1519,8 @@ pub fn fetch_live_quota(
             ));
         }
     } else if !auth_out.success {
-        let combined = format!("{} {}", auth_out.stdout, auth_out.stderr);
+        let combined = strip_ansi(&format!("{} {}", auth_out.stdout, auth_out.stderr));
         if is_logged_out_message(&combined) {
-            let _ = version_handle.join();
             return Err("Not logged in to Claude Code CLI. Run `claude auth login`.".to_string());
         }
         // If an older CLI doesn't support `auth status`, fall through gracefully to `/usage`.
@@ -1492,12 +1529,12 @@ pub fn fetch_live_quota(
             || lower.contains("not a command")
             || lower.contains("unexpected argument");
         if !unknown_subcmd {
-            let snippet = combined
+            let raw_snippet = combined
                 .lines()
                 .map(str::trim)
                 .find(|l| !l.is_empty())
                 .unwrap_or("unknown error");
-            let _ = version_handle.join();
+            let snippet: String = raw_snippet.chars().take(180).collect();
             return Err(format!("`claude auth status` failed: {snippet}"));
         }
     }
@@ -1506,7 +1543,6 @@ pub fn fetch_live_quota(
     // Note: intentionally NEVER passes `--bare`, which disables built-in CLI login session loading.
     let step_b_timeout = overall_deadline.saturating_duration_since(Instant::now());
     if step_b_timeout.is_zero() {
-        let _ = version_handle.join();
         return Err("Timed out before starting `claude /usage`.".to_string());
     }
 
@@ -1637,16 +1673,19 @@ fn scan_jsonl_file_into(
         return false;
     };
     let mut reader = BufReader::with_capacity(64 * 1024, file);
-    let mut line = String::new();
+    let mut raw_line = Vec::new();
     let mut file_has_usage = false;
 
     loop {
-        line.clear();
-        match reader.read_line(&mut line) {
+        raw_line.clear();
+        match reader.read_until(b'\n', &mut raw_line) {
             Ok(0) => break,
             Ok(_) => {}
             Err(_) => break,
         }
+        let Ok(line) = std::str::from_utf8(&raw_line) else {
+            continue;
+        };
 
         // Fast substring pre-filter skips non-assistant lines without JSON parsing.
         if !line.contains("\"assistant\"") || !line.contains("\"usage\"") {
@@ -1654,7 +1693,7 @@ fn scan_jsonl_file_into(
         }
 
         // Typed deserialization skips large `message.content` payloads with zero allocations.
-        let Ok(entry) = serde_json::from_str::<JsonlAssistantLine>(&line) else {
+        let Ok(entry) = serde_json::from_str::<JsonlAssistantLine>(line) else {
             continue;
         };
         if entry.kind.as_deref() != Some("assistant") {
@@ -1797,10 +1836,14 @@ pub fn scan_local_usage(
     cutoff_date: chrono::NaiveDate,
     cutoff_mtime: std::time::SystemTime,
 ) -> (u64, Vec<ProviderTokenRecord>) {
-    let Some(home) = dirs::home_dir() else {
+    let config_dir = env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".claude")));
+    let Some(base) = config_dir else {
         return (0, Vec::new());
     };
-    let projects_dir = home.join(".claude").join("projects");
+    let projects_dir = base.join("projects");
     scan_local_usage_in_dir(&projects_dir, cutoff_date, cutoff_mtime)
 }
 

@@ -14,6 +14,7 @@
       poolsBadge: "Local PTY",
       logHint: "~/.gemini",
       installCmd: null,
+      loginCmd: "agy",
       customPathKey: "custom_agy_path",
       inputId: "opt-agy-path",
       dotId: "cli-dot-agy",
@@ -28,6 +29,7 @@
       poolsBadge: "JSON-RPC",
       logHint: "~/.codex/sessions",
       installCmd: "npm i -g @openai/codex",
+      loginCmd: "codex login",
       customPathKey: "custom_codex_path",
       inputId: "opt-codex-path",
       dotId: "cli-dot-codex",
@@ -42,6 +44,7 @@
       poolsBadge: "Official CLI",
       logHint: "~/.claude/projects",
       installCmd: "npm i -g @anthropic-ai/claude-code",
+      loginCmd: "claude auth login",
       customPathKey: "custom_claude_path",
       inputId: "opt-claude-path",
       dotId: "cli-dot-claude",
@@ -56,7 +59,7 @@
       navModels: "Models",
       navSettings: "Settings",
       pageTitle: "Your Usage",
-      githubTitle: "GitHub · NanmiCoder/agy-usage",
+      githubTitle: "GitHub · NanmiCoder/VibeBar",
       pinTitle: "Pin on top",
       maskTitle: "Privacy mask: hide or show account email",
       refreshTitle: (cli) => `Refresh ${cli} quota & rescan local logs`,
@@ -91,9 +94,12 @@
       recheckBtn: "Re-check",
       cliNotFoundTitle: (name) => `${name} CLI not found`,
       cliNotFoundAgy:
-        "Install Antigravity CLI (agy) or configure its binary path in Settings.",
-      cliNotFoundInstall: (name) =>
-        `Install the official ${name} CLI or specify a custom binary path in Settings.`,
+        "Install official Antigravity CLI (antigravity.google) & run `agy` to sign in, or set its path in Settings.",
+      cliNotFoundInstall: (name, loginCmd) =>
+        `Install official ${name} CLI and run \`${loginCmd}\` to sign in, or set a custom path in Settings.`,
+      cliNotLoggedInTitle: (name) => `Sign in to ${name}`,
+      cliNotLoggedInDesc: (name, loginCmd) =>
+        `${name} CLI is detected, but not signed in yet. Run the command below in your terminal, then re-check:`,
       openSettingsBtn: "Open Settings",
       checkQuotaBtn: "Check Quota Now",
       checkingBtn: (cli) => `Querying ${cli}…`,
@@ -151,7 +157,7 @@
       tierBalanced: "Balanced",
       tierRelaxed: "Relaxed",
       helpRefreshRandomHtml: (tierLabel, base, idleMax) =>
-        `Random jitter (<strong>${tierLabel}</strong> ${base}) with irregular seconds. Auto-steps up to ${idleMax} when idle or on error, and resets when active.`,
+        `Random jitter (<strong>${tierLabel}</strong> ${base}) with irregular seconds. Auto-steps up to ${idleMax} when idle (further on errors), and resets when active.`,
       helpRefreshFixedHtml: (m) =>
         `Runs detected official CLIs (<code>agy</code>, <code>codex</code>, <code>claude</code>) on a fixed low-frequency interval (every ${m}m).`,
       helpRefreshManualHtml:
@@ -215,7 +221,7 @@
       navModels: "模型详情",
       navSettings: "设置",
       pageTitle: "用量与额度",
-      githubTitle: "打开 GitHub 仓库 (NanmiCoder/agy-usage)",
+      githubTitle: "打开 GitHub 仓库 (NanmiCoder/VibeBar)",
       pinTitle: "置顶悬浮",
       maskTitle: "隐私遮罩：隐藏或显示账号邮箱",
       refreshTitle: (cli) => `刷新 ${cli} 官方额度并重新扫描本地日志`,
@@ -250,9 +256,12 @@
       recheckBtn: "重新检查",
       cliNotFoundTitle: (name) => `未检测到 ${name} CLI`,
       cliNotFoundAgy:
-        "请安装官方 Antigravity CLI（agy）或在设置中指定路径。",
-      cliNotFoundInstall: (name) =>
-        `请先安装官方 ${name} CLI，或在设置中手动指定路径。`,
+        "请先安装官方 Antigravity CLI（antigravity.google）并运行 agy 登录，或在设置中指定路径。",
+      cliNotFoundInstall: (name, loginCmd) =>
+        `请先安装官方 ${name} CLI 并运行 \`${loginCmd}\` 登录，或在设置中手动指定路径。`,
+      cliNotLoggedInTitle: (name) => `尚未登录 ${name}`,
+      cliNotLoggedInDesc: (name, loginCmd) =>
+        `已检测到 ${name} CLI，但当前未登录账号。请先在终端运行下方命令完成登录，再点击重新检查：`,
       openSettingsBtn: "前往设置",
       checkQuotaBtn: "立即查询额度",
       checkingBtn: (cli) => `正在查询 ${cli}…`,
@@ -310,7 +319,7 @@
       tierBalanced: "均衡",
       tierRelaxed: "舒缓",
       helpRefreshRandomHtml: (tierLabel, base, idleMax) =>
-        `默认随机抖动（<strong>${tierLabel}</strong> ${base}，秒级分散）；额度无变化或异常时自动按梯度放缓至最高 ${idleMax}，活跃后即恢复。`,
+        `默认随机抖动（<strong>${tierLabel}</strong> ${base}，秒级分散）；额度无变化时最高放缓至 ${idleMax}（异常时进一步退避），活跃后即恢复。`,
       helpRefreshFixedHtml: (m) =>
         `按固定低频周期（每 ${m} 分钟）刷新已安装的官方 CLI（<code>agy</code>、<code>codex</code>、<code>claude</code>）。`,
       helpRefreshManualHtml:
@@ -392,6 +401,11 @@
     lang: "en",
     lastQuotaKey: "",
     saveQueue: Promise.resolve(),
+    savePatchSeq: 0,
+    pendingSettingsPatch: new Map(),
+    dirtyPathInputs: new Set(),
+    cooldownDeadlines: new Map(),
+    cooldownClearTimer: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -1101,8 +1115,11 @@
     // Case 2: CLI not installed & no cached quota
     if (!primary && !pState?.detected_path) {
       const guidance = meta.installCmd
-        ? dict.cliNotFoundInstall(meta.name)
+        ? dict.cliNotFoundInstall(meta.name, meta.loginCmd)
         : dict.cliNotFoundAgy;
+      const setupCmd = meta.installCmd
+        ? `${meta.installCmd} && ${meta.loginCmd}`
+        : meta.loginCmd;
       card.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
@@ -1117,7 +1134,7 @@
           </span>
           <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
           <p class="gauge-empty-sub">${escapeHtml(guidance)}</p>
-          ${meta.installCmd ? `<code class="install-cmd">${escapeHtml(meta.installCmd)}</code>` : ""}
+          ${setupCmd ? `<code class="install-cmd" title="${escapeHtml(setupCmd)}">${escapeHtml(setupCmd)}</code>` : ""}
           <div class="gauge-state-actions">
             <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-inline-settings">
               ${escapeHtml(dict.openSettingsBtn)}
@@ -1129,6 +1146,41 @@
       if (settingsBtn) {
         settingsBtn.addEventListener("click", () => switchView("settings"));
       }
+      return;
+    }
+
+    // Case 2b: CLI detected, no cached quota yet, and last query reported not logged in
+    const needsLogin =
+      !primary &&
+      !!pState?.detected_path &&
+      /not logged in|not signed in|sign in|auth login|codex login/i.test(
+        String(pState?.last_error || "")
+      );
+    if (needsLogin) {
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(meta.cliName)}</span>
+        </div>
+        <div class="gauge-empty">
+          <span class="gauge-state-icon" aria-hidden="true">
+            <svg viewBox="0 0 18 18" width="18" height="18" fill="none">
+              <circle cx="9" cy="6.2" r="2.7" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M4.2 14.3c.6-2.4 2.4-3.7 4.8-3.7s4.2 1.3 4.8 3.7" stroke="#FF4522" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="gauge-state-title">${escapeHtml(dict.cliNotLoggedInTitle(meta.name))}</span>
+          <p class="gauge-empty-sub">${escapeHtml(dict.cliNotLoggedInDesc(meta.name, meta.loginCmd))}</p>
+          <code class="install-cmd" title="${escapeHtml(meta.loginCmd)}">${escapeHtml(meta.loginCmd)}</code>
+          <div class="gauge-state-actions">
+            <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-inline-check" ${pState?.refreshing ? "disabled" : ""}>
+              ${escapeHtml(pState?.refreshing ? dict.checkingBtn(meta.cliName) : dict.recheckBtn)}
+            </button>
+          </div>
+        </div>
+      `;
+      const btn = $("btn-inline-check");
+      if (btn) btn.addEventListener("click", () => handleManualRefresh());
       return;
     }
 
@@ -1899,7 +1951,11 @@
         : rawModels.filter((m) => String(m.source || "").toLowerCase() === effectiveSrc);
     const models = filteredModels.slice(0, 8);
     const scopeLabel =
-      state.tokenScope === "all" ? dict.leaderboardAllScope : meta.shortName;
+      effectiveSrc !== "all"
+        ? formatSourceShortTag(effectiveSrc)
+        : state.tokenScope === "all"
+          ? dict.leaderboardAllScope
+          : meta.shortName;
 
     if (!models.length) {
       leaderCard.innerHTML = `
@@ -2053,7 +2109,11 @@
       const dot = $(meta.dotId);
       const statusEl = $(meta.statusId);
 
-      if (input && document.activeElement !== input) {
+      if (
+        input &&
+        document.activeElement !== input &&
+        !state.dirtyPathInputs.has(meta.inputId)
+      ) {
         input.value = s[meta.customPathKey] || "";
       }
       if (dot) {
@@ -2220,16 +2280,20 @@
         ? 1
         : 0;
 
+    const cooldownDeadline = state.cooldownDeadlines.get(activePid) || 0;
+    const activeCooldownSecs =
+      cooldownDeadline > Date.now()
+        ? Math.ceil((cooldownDeadline - Date.now()) / 1000)
+        : 0;
+
     if (refreshingCount > 1) {
       $("status-text").textContent = dict.statusRefreshingAll;
     } else if (pState?.refreshing) {
       $("status-text").textContent = dict.statusRefreshing(meta.cliName);
     } else if (state.tokenScanning) {
       $("status-text").textContent = dict.statusScanning;
-    } else if (pState?.cooldown_remaining_secs) {
-      $("status-text").textContent = dict.statusCooldown(
-        pState.cooldown_remaining_secs
-      );
+    } else if (activeCooldownSecs > 0) {
+      $("status-text").textContent = dict.statusCooldown(activeCooldownSecs);
     } else {
       const mode = view?.settings?.refresh_mode || "random";
       const nextStr = formatNextRefresh(view?.next_refresh_at);
@@ -2289,15 +2353,58 @@
       state.gaugeWindow,
       !!pState?.refreshing,
       pState?.detected_path || "",
+      pState?.last_error || "",
       pState?.snapshot?.fetched_at || "",
       pState?.snapshot?.plan || "",
       pState?.snapshot?.groups || null,
     ]);
   }
 
-  function renderAll(view) {
+  function overlayPendingSettings(view) {
+    if (!view || !state.pendingSettingsPatch.size) return view;
+    const mergedSettings = { ...(view.settings || {}) };
+    for (const [key, entry] of state.pendingSettingsPatch.entries()) {
+      mergedSettings[key] = entry.value;
+    }
+    return {
+      ...view,
+      settings: mergedSettings,
+    };
+  }
+
+  function syncCooldownTimers(view) {
+    const now = Date.now();
+    let soonestExpiry = 0;
+    for (const pid of PROVIDERS) {
+      const pState = getProviderState(view, pid);
+      const secs = Number(pState?.cooldown_remaining_secs || 0);
+      if (secs > 0) {
+        const deadline = now + secs * 1000;
+        state.cooldownDeadlines.set(pid, deadline);
+        if (!soonestExpiry || deadline < soonestExpiry) {
+          soonestExpiry = deadline;
+        }
+      } else {
+        state.cooldownDeadlines.delete(pid);
+      }
+    }
+    if (state.cooldownClearTimer) {
+      clearTimeout(state.cooldownClearTimer);
+      state.cooldownClearTimer = null;
+    }
+    if (soonestExpiry > now) {
+      state.cooldownClearTimer = setTimeout(() => {
+        state.cooldownClearTimer = null;
+        if (state.view) renderStatusbar(state.view);
+      }, soonestExpiry - now + 150);
+    }
+  }
+
+  function renderAll(rawView) {
+    const view = overlayPendingSettings(rawView);
     const prevActive = state.view ? getActiveProvider(state.view) : null;
     state.view = view;
+    syncCooldownTimers(view);
     const activePid = getActiveProvider(view);
     const providerSwitched = !!(prevActive && prevActive !== activePid);
     const prevLang = state.lang;
@@ -2360,25 +2467,41 @@
   function saveSettingsPatch(patch) {
     if (!state.view) return Promise.resolve();
     state.uiError = null;
+    const patchSeq = ++state.savePatchSeq;
     const prevPatchValues = {};
-    for (const key of Object.keys(patch)) {
+    for (const [key, value] of Object.entries(patch)) {
       prevPatchValues[key] = state.view.settings ? state.view.settings[key] : undefined;
+      state.pendingSettingsPatch.set(key, { value, seq: patchSeq });
     }
-    state.view = {
-      ...state.view,
-      settings: { ...(state.view.settings || {}), ...patch },
-    };
+    state.view = overlayPendingSettings(state.view);
 
     state.saveQueue = state.saveQueue
       .catch(() => {})
       .then(async () => {
         if (!state.view) return;
-        const nextSettings = { ...(state.view.settings || {}), ...patch };
+        const nextSettings = { ...(state.view.settings || {}) };
+        for (const [key, entry] of state.pendingSettingsPatch.entries()) {
+          nextSettings[key] = entry.value;
+        }
         try {
-          // Backend emits `quota-state-updated`, avoiding double full re-renders.
-          await invoke("update_settings", { settings: nextSettings });
+          const updatedView = await invoke("update_settings", { settings: nextSettings });
+          for (const key of Object.keys(patch)) {
+            const currentPending = state.pendingSettingsPatch.get(key);
+            if (currentPending && currentPending.seq === patchSeq) {
+              state.pendingSettingsPatch.delete(key);
+            }
+          }
+          if (updatedView) {
+            renderAll(updatedView);
+          }
         } catch (err) {
           state.uiError = t().saveFailed(err);
+          for (const key of Object.keys(patch)) {
+            const currentPending = state.pendingSettingsPatch.get(key);
+            if (currentPending && currentPending.seq === patchSeq) {
+              state.pendingSettingsPatch.delete(key);
+            }
+          }
           if (state.view) {
             state.view = {
               ...state.view,
@@ -2533,6 +2656,7 @@
     const agyVal = $("opt-agy-path").value.trim();
     const codexVal = $("opt-codex-path").value.trim();
     const claudeVal = $("opt-claude-path").value.trim();
+    state.dirtyPathInputs.clear();
     await saveSettingsPatch({
       custom_agy_path: agyVal || null,
       custom_codex_path: codexVal || null,
@@ -2557,8 +2681,8 @@
       try {
         await invoke("open_github_repo");
       } catch (err) {
-        $("error-text").textContent = String(err);
-        $("error-banner").classList.remove("hidden");
+        state.uiError = String(err);
+        syncChromeStatus(state.view);
       }
     });
 
@@ -2663,6 +2787,9 @@
     ["opt-agy-path", "opt-codex-path", "opt-claude-path"].forEach((id) => {
       const el = $(id);
       if (el) {
+        el.addEventListener("input", () => {
+          state.dirtyPathInputs.add(id);
+        });
         el.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
             e.preventDefault();

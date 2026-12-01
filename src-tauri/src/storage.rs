@@ -156,6 +156,12 @@ pub fn parse_settings_json(raw: &str) -> Option<AppSettings> {
 fn app_data_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
+        .join("vibebar")
+}
+
+fn legacy_agy_usage_dir() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
         .join("agy-usage")
 }
 
@@ -206,13 +212,18 @@ fn write_atomic_json(path: &Path, json: &str) -> Result<(), String> {
 }
 
 pub fn settings_file_exists() -> bool {
-    settings_path().is_file() || legacy_data_dir().join("settings.json").is_file()
+    settings_path().is_file()
+        || legacy_agy_usage_dir().join("settings.json").is_file()
+        || legacy_data_dir().join("settings.json").is_file()
 }
 
 pub fn load_settings() -> AppSettings {
     let path = settings_path();
-    let fallback = legacy_data_dir().join("settings.json");
-    let raw = fs::read_to_string(&path).or_else(|_| fs::read_to_string(&fallback));
+    let fallback_agy_usage = legacy_agy_usage_dir().join("settings.json");
+    let fallback_legacy = legacy_data_dir().join("settings.json");
+    let raw = fs::read_to_string(&path)
+        .or_else(|_| fs::read_to_string(&fallback_agy_usage))
+        .or_else(|_| fs::read_to_string(&fallback_legacy));
     raw.ok()
         .and_then(|raw| parse_settings_json(&raw))
         .unwrap_or_default()
@@ -231,14 +242,19 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_CLAUDE => PROVIDER_CLAUDE,
         _ => return None,
     };
-    let path = cache_path_for(normalized)?;
+    let file_name = cache_filename_for(normalized)?;
+    let path = app_data_dir().join(file_name);
+    let fallback_agy_usage = legacy_agy_usage_dir().join(file_name);
     let raw = if normalized == PROVIDER_ANTIGRAVITY {
-        let fallback = legacy_data_dir().join("last-quota.json");
+        let fallback_legacy = legacy_data_dir().join("last-quota.json");
         fs::read_to_string(&path)
-            .or_else(|_| fs::read_to_string(&fallback))
+            .or_else(|_| fs::read_to_string(&fallback_agy_usage))
+            .or_else(|_| fs::read_to_string(&fallback_legacy))
             .ok()?
     } else {
-        fs::read_to_string(&path).ok()?
+        fs::read_to_string(&path)
+            .or_else(|_| fs::read_to_string(&fallback_agy_usage))
+            .ok()?
     };
     let mut snap = serde_json::from_str::<QuotaSnapshot>(&raw).ok()?;
     snap.provider = normalized.to_string();

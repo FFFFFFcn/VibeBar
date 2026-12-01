@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg"
      width="1200" height="476" viewBox="0 0 1200 476"
      role="img" aria-labelledby="arch-title arch-desc">
-  <title id="arch-title">AgyUsage Technical Architecture and Zero-OAuth Trust Boundary</title>
-  <desc id="arch-desc">Three-stage architecture showing AgyUsage Desktop (Tauri v2 UI, Condvar scheduler, offline SQLite/JSON token scanner) driving a local portable-pty and VT100 55x180 terminal emulator, separated by a strict Zero-OAuth Trust Boundary from the unmodified official agy CLI binary.</desc>
+  <title id="arch-title">VibeBar Technical Architecture and Zero-OAuth Trust Boundary</title>
+  <desc id="arch-desc">Three-stage architecture showing VibeBar Desktop (Tauri v2 UI, Condvar scheduler, low-quota alerts, offline token scanner) driving local official CLI adapters (agy PTY/VT100, codex JSON-RPC, claude CLI), separated by a strict Zero-OAuth Trust Boundary from the unmodified official CLI binaries.</desc>
 
   <defs>
     <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -21,15 +21,15 @@
   <g id="header">
     <circle cx="48" cy="40" r="4.5" fill="#10b981"/>
     <text x="64" y="44" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="600" letter-spacing="0.02em">TECHNICAL ARCHITECTURE</text>
-    <text x="272" y="44" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">ZERO-OAUTH TRUST BOUNDARY · LOCAL PTY + VT100</text>
+    <text x="272" y="44" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">ZERO-OAUTH TRUST BOUNDARY · MULTI-CLI ADAPTERS</text>
     <rect x="976" y="26" width="176" height="26" rx="13" fill="#17191d" stroke="#2a2e36" stroke-width="1"/>
     <text x="1064" y="43" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">0 HTTP Crates in Cargo.toml</text>
     <line x1="40" y1="66" x2="1160" y2="66" stroke="#22252b" stroke-width="1"/>
   </g>
 
-  <!-- Zone 1: AgyUsage Desktop -->
+  <!-- Zone 1: VibeBar Desktop -->
   <g id="zone-desktop">
-    <text x="48" y="96" fill="#a1a1aa" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">01 · AGYUSAGE DESKTOP (TAURI V2)</text>
+    <text x="48" y="96" fill="#a1a1aa" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">01 · VIBEBAR DESKTOP (TAURI V2)</text>
 
     <!-- UI box -->
     <rect x="48" y="110" width="320" height="104" rx="10" fill="#17191d" stroke="#2a2e36" stroke-width="1"/>
@@ -50,9 +50,9 @@
     <text x="66" y="278" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Rust Core &amp; Offline Scanner</text>
     <text x="350" y="278" text-anchor="end" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">lib.rs · token_usage.rs</text>
     <text x="66" y="302" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Native Tray · Multi-Monitor DPI · sys-locale</text>
-    <text x="66" y="322" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Condvar Scheduler (Manual = 0 wakeups)</text>
-    <text x="66" y="342" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Read-Only SQLite/JSON Local Token Scanner</text>
-    <text x="66" y="366" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Atomic Cache (~/.config/agy-usage/)</text>
+    <text x="66" y="322" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Random Jitter Scheduler + Low-Quota Toasts</text>
+    <text x="66" y="342" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Read-Only SQLite/JSON/JSONL Token Scanner</text>
+    <text x="66" y="366" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Atomic Cache (~/.config/vibebar/)</text>
   </g>
 
   <!-- Connector Zone 1 -> Zone 2 -->
@@ -61,16 +61,16 @@
 
   <!-- Zone 2: Local PTY & VT100 Engine -->
   <g id="zone-pty">
-    <text x="426" y="96" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">02 · LOCAL PTY + VT100 ENGINE</text>
+    <text x="426" y="96" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">02 · LOCAL OFFICIAL CLI ADAPTERS</text>
 
     <!-- PTY box -->
     <rect x="426" y="110" width="330" height="122" rx="10" fill="#17191d" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2"/>
-    <text x="444" y="136" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Cross-Platform PTY Driver</text>
-    <text x="738" y="136" text-anchor="end" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">pty_quota.rs</text>
-    <text x="444" y="160" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">macOS / Linux POSIX PTY · Windows ConPTY</text>
-    <text x="444" y="180" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Runs in empty pty-sandbox · Handles DSR \x1b[6n</text>
-    <text x="444" y="200" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">RAII ChildGuard + Process-Group Clean Exit</text>
-    <text x="444" y="220" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">stdin: &quot;/usage\r&quot; → exit immediately</text>
+    <text x="444" y="136" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Antigravity · Codex · Claude Drivers</text>
+    <text x="738" y="136" text-anchor="end" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">*_quota.rs</text>
+    <text x="444" y="160" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">agy: portable-pty + vt100 (55×180) /usage</text>
+    <text x="444" y="180" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">codex: app-server --stdio JSON-RPC</text>
+    <text x="444" y="200" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">claude: auth status + -p "/usage" JSON</text>
+    <text x="444" y="220" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">RAII ChildGuard · Clean Process-Group Exit</text>
 
     <!-- Connector PTY -> VT100 -->
     <line x1="591" y1="232" x2="591" y2="253" stroke="#10b981" stroke-width="1.4"/>
@@ -103,38 +103,38 @@
   <g id="zone-official">
     <text x="832" y="96" fill="#a1a1aa" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">03 · OFFICIAL RUNTIME (UNMODIFIED)</text>
 
-    <!-- Official agy CLI box -->
+    <!-- Official CLI box -->
     <rect x="832" y="110" width="320" height="134" rx="10" fill="#141a18" stroke="#10b981" stroke-opacity="0.35" stroke-width="1"/>
-    <text x="850" y="136" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Official agy CLI Binary</text>
+    <text x="850" y="136" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Official CLI Binaries</text>
     <text x="1134" y="136" text-anchor="end" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">unmodified</text>
-    <text x="850" y="160" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Owns 100% of OS Keychain &amp; OAuth lifecycle</text>
+    <text x="850" y="160" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Own 100% of OS Keychain &amp; OAuth lifecycle</text>
     <text x="850" y="180" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Genuine official TLS fingerprint &amp; User-Agent</text>
-    <text x="850" y="200" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Renders standard TUI &quot;Models &amp; Quota&quot; screen</text>
-    <text x="850" y="226" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">~/.local/bin/agy  (or custom path)</text>
+    <text x="850" y="200" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Auto-detected from PATH / nvm / custom paths</text>
+    <text x="850" y="226" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">agy · codex · claude</text>
 
-    <!-- Connector agy -> Google -->
+    <!-- Connector CLIs -> Providers -->
     <line x1="992" y1="250" x2="992" y2="278" stroke="#71717a" stroke-width="1.4"/>
     <polygon points="992,245 988,252 996,252" fill="#71717a"/>
     <polygon points="992,283 988,276 996,276" fill="#71717a"/>
     <text x="1004" y="268" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">Official RPC</text>
 
-    <!-- Google Backend box -->
+    <!-- Official Backends box -->
     <rect x="832" y="284" width="320" height="102" rx="10" fill="#17191d" stroke="#2a2e36" stroke-width="1"/>
-    <text x="850" y="312" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Google Antigravity Service</text>
-    <text x="850" y="336" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Sees only normal official agy /usage queries</text>
-    <text x="850" y="358" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">Gemini 5h / 7d · Claude &amp; GPT 5h / 7d</text>
+    <text x="850" y="312" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="600">Google · OpenAI · Anthropic</text>
+    <text x="850" y="336" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">See only normal official CLI quota queries</text>
+    <text x="850" y="358" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">5H Rolling · 7D Weekly · Subscription Tiers</text>
   </g>
 
   <!-- Bottom invariant footer bar -->
   <g id="invariants">
     <line x1="40" y1="412" x2="1160" y2="412" stroke="#22252b" stroke-width="1"/>
     <text x="48" y="444" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">INVARIANT 1</text>
-    <text x="142" y="444" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Zero Keychain or ~/.gemini credential reads</text>
+    <text x="142" y="444" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Zero Keychain or OAuth credential reads</text>
 
     <text x="436" y="444" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">INVARIANT 2</text>
-    <text x="530" y="444" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Zero direct HTTP calls to Google endpoints</text>
+    <text x="530" y="444" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Zero direct HTTP calls to provider APIs</text>
 
     <text x="824" y="444" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">INVARIANT 3</text>
-    <text x="918" y="444" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Manual-first · Zero background polling</text>
+    <text x="918" y="444" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Smart random jitter + manual 0-wakeup mode</text>
   </g>
 </svg>

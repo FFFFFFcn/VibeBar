@@ -315,7 +315,7 @@ fn build_statusline_settings_json(capture_path: &Path) -> Option<String> {
     let capture_str = capture_path.to_str()?;
     let exe_is_app = env::current_exe().ok().and_then(|p| {
         let stem = p.file_stem()?.to_str()?.to_ascii_lowercase();
-        if stem == "agy-usage" {
+        if stem == "vibebar" || stem == "agy-usage" {
             p.to_str().map(ToOwned::to_owned)
         } else {
             None
@@ -622,6 +622,65 @@ where
     predicate(&vt.screen().contents())
 }
 
+/// Format a `cmd.exe /D /S /C` raw command line for invoking a `.cmd`/`.bat` wrapper on Windows.
+///
+/// With `/S`, `cmd.exe` always strips strictly the single outer leading and trailing `"` pair,
+/// leaving the quoted batch path and any quoted/empty arguments (such as `--setting-sources ""`)
+/// intact even when the path contains spaces or shell metacharacters (`&`, `(`, `)`, `^`, `@`).
+#[cfg(any(windows, test))]
+pub(crate) fn format_windows_cmd_c_raw_arg(batch_path: &str, args: &[&str]) -> String {
+    let mut inner = String::with_capacity(batch_path.len() + 64);
+    inner.push('"');
+    for ch in batch_path.chars() {
+        if ch != '"' && ch != '\r' && ch != '\n' {
+            inner.push(ch);
+        }
+    }
+    inner.push('"');
+
+    for arg in args {
+        inner.push(' ');
+        let needs_quotes = arg.is_empty()
+            || arg.chars().any(|c| {
+                c.is_whitespace() || matches!(c, '"' | '&' | '<' | '>' | '|' | '^' | '(' | ')' | '%' | '!')
+            });
+        if !needs_quotes {
+            inner.push_str(arg);
+        } else {
+            inner.push('"');
+            let mut backslashes = 0usize;
+            for ch in arg.chars() {
+                match ch {
+                    '\\' => {
+                        backslashes += 1;
+                        inner.push('\\');
+                    }
+                    '"' => {
+                        for _ in 0..backslashes {
+                            inner.push('\\');
+                        }
+                        backslashes = 0;
+                        inner.push_str("\\\"");
+                    }
+                    '\r' | '\n' => {
+                        backslashes = 0;
+                    }
+                    _ => {
+                        backslashes = 0;
+                        inner.push(ch);
+                    }
+                }
+            }
+            for _ in 0..backslashes {
+                inner.push('\\');
+            }
+            inner.push('"');
+        }
+    }
+
+    format!("\"{inner}\"")
+}
+
 /// RAII child guard guarantees cleanup even on early `?` returns or panics.
 struct ChildGuard {
     child: Box<dyn Child + Send + Sync>,
@@ -669,6 +728,20 @@ impl ChildGuard {
     }
 
     fn force_kill(&mut self) {
+        #[cfg(windows)]
+        if let Some(pid) = self.pid {
+            if pid > 0 {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/T", "/F"])
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .status();
+            }
+        }
         let _ = self.child.kill();
         #[cfg(unix)]
         if let Some(pid) = self.pid {
@@ -703,7 +776,7 @@ pub fn fetch_live_quota(
     let agy_display = agy_path.to_string_lossy().into_owned();
     let sandbox_dir = dirs::config_dir()
         .unwrap_or_else(env::temp_dir)
-        .join("agy-usage")
+        .join("vibebar")
         .join("pty-sandbox");
     let _ = fs::create_dir_all(&sandbox_dir);
 
@@ -1125,6 +1198,31 @@ Within each group,
         let snap: QuotaSnapshot =
             serde_json::from_str(raw).expect("legacy snapshot JSON should deserialize");
         assert_eq!(snap.provider, "antigravity");
+    }
+
+    #[test]
+    fn windows_cmd_c_raw_arg_preserves_spaces_empty_arg_and_metachars() {
+        let cmdline = format_windows_cmd_c_raw_arg(
+            r"C:\Users\John Doe (R&D)\AppData\Roaming\npm\claude.cmd",
+            &[
+                "-p",
+                "/usage",
+                "--output-format",
+                "json",
+                "--setting-sources",
+                "",
+            ],
+        );
+        // Outer quotes for `cmd.exe /D /S /C` wrap `"<path>" ... ""` (so 3 trailing quotes total).
+        assert_eq!(
+            cmdline,
+            r#"""C:\Users\John Doe (R&D)\AppData\Roaming\npm\claude.cmd" -p /usage --output-format json --setting-sources """"#
+        );
+        let stripped = &cmdline[1..cmdline.len() - 1];
+        assert_eq!(
+            stripped,
+            r#""C:\Users\John Doe (R&D)\AppData\Roaming\npm\claude.cmd" -p /usage --output-format json --setting-sources """#
+        );
     }
 
     #[test]

@@ -388,7 +388,7 @@ input {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   min-height: 48px;
   padding: 0 2px;
   flex-shrink: 0;
@@ -398,7 +398,9 @@ input {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .page-title {
@@ -413,12 +415,15 @@ input {
 .hero-tags {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .tag-pill {
   height: 23px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: var(--radius-pill);
   font-size: 11px;
   font-weight: 600;
@@ -426,6 +431,7 @@ input {
   align-items: center;
   gap: 5px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tag-light {
@@ -433,7 +439,9 @@ input {
   color: var(--ink-2);
   font-family: var(--mono);
   font-size: 10.5px;
-  max-width: 175px;
+  max-width: 136px;
+  flex-shrink: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -441,6 +449,11 @@ input {
 .tag-dark {
   background: var(--obsidian);
   color: #ffffff;
+  max-width: 124px;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tag-plan {
@@ -502,7 +515,7 @@ input {
 .inline-kpis {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-shrink: 0;
 }
 
@@ -593,7 +606,7 @@ input {
 .bento-col-left {
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 124px;
+  grid-template-rows: minmax(0, 1fr) 132px;
   gap: 9px;
 }
 
@@ -746,39 +759,46 @@ input {
 }
 
 /* Empty / API Key / Not-Installed states inside Gauge card */
+.gauge-card {
+  overflow: hidden;
+}
+
 .gauge-empty {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 7px;
+  gap: 5px;
   padding: 2px 4px;
 }
 
 .gauge-empty .gauge-svg {
-  width: 168px;
-  height: 86px;
+  width: 148px;
+  height: 72px;
+  flex-shrink: 0;
 }
 
 .gauge-empty-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--ink-2);
-  line-height: 1.42;
-  max-width: 228px;
+  line-height: 1.35;
+  max-width: 232px;
 }
 
 .gauge-state-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 13px;
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
   background: var(--surface-soft);
   border: 1px solid var(--border);
   color: var(--ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .gauge-state-title {
@@ -828,7 +848,8 @@ input {
   border-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
   justify-content: space-between;
-  padding: 12px 15px;
+  padding: 10px 14px;
+  overflow: hidden;
 }
 
 .obsidian-top {
@@ -836,13 +857,14 @@ input {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .obsidian-title {
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 600;
   letter-spacing: -0.025em;
-  line-height: 1.12;
+  line-height: 1.1;
   color: #ffffff;
 }
 
@@ -863,8 +885,9 @@ input {
 .obsidian-pools {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin: 4px 0;
+  gap: 3px;
+  margin: 2px 0;
+  min-height: 0;
 }
 
 .obsidian-pool-row {
@@ -872,7 +895,8 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: 10.5px;
+  line-height: 1.25;
 }
 
 .obsidian-pool-name {
@@ -902,6 +926,7 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .obsidian-actions {
@@ -911,8 +936,8 @@ input {
 }
 
 .obsidian-circle-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: none;
   background: #ffffff;
@@ -1415,8 +1440,8 @@ input {
 }
 
 .settings-card {
-  gap: 7px;
-  padding: 12px 15px;
+  gap: 5px;
+  padding: 10px 14px;
   min-height: 0;
   overflow-y: auto;
 }
@@ -1430,14 +1455,11 @@ input {
   border-radius: 99px;
 }
 
-.settings-card .seg-item:not(.seg-item-stack) {
-  height: 27px;
-}
-
 .settings-divider {
   height: 1px;
   background: var(--border);
   margin: 1px 0;
+  flex-shrink: 0;
 }
 
 .chip-muted {
@@ -1592,22 +1614,16 @@ input {
   color: rgba(255, 255, 255, 0.65);
 }
 
-.mono-note {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  word-break: break-all;
-  color: var(--ink-3);
-}
-
 .switch-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 11px;
+  gap: 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-lg);
   background: var(--surface-soft);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .switch-copy {
@@ -1677,13 +1693,14 @@ input {
 .cli-path-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .cli-path-item {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .cli-path-meta {
@@ -1721,8 +1738,8 @@ input {
 
 .cli-path-input {
   width: 100%;
-  height: 28px;
-  padding: 0 11px;
+  height: 24px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-strong);
   background: var(--surface-soft);
@@ -1740,38 +1757,12 @@ input {
   background: var(--surface);
 }
 
-.input-row {
-  display: flex;
-  gap: 8px;
-}
-
-.input-row input {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-soft);
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink);
-  outline: none;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.input-row input:focus {
-  border-color: var(--obsidian);
-  background: var(--surface);
-}
-
 .pill-btn-dark,
 .pill-btn-light,
 .pill-btn-danger,
 .pill-btn-accent {
-  height: 31px;
-  padding: 0 14px;
+  height: 28px;
+  padding: 0 13px;
   border-radius: var(--radius-pill);
   font-size: 11.5px;
   font-weight: 600;

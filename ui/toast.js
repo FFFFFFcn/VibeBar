@@ -7,14 +7,22 @@
   let remainingMs = AUTO_DISMISS_MS;
   let startedAt = Date.now();
   let activeSeq = null;
+  let revealingSeq = null;
   let isActive = false;
 
   const $ = (id) => document.getElementById(id);
+
+  const PROVIDER_NAMES = {
+    antigravity: "Antigravity",
+    codex: "Codex",
+    claude: "Claude Code",
+  };
 
   const TEXT = {
     en: {
       warningTitle: (th) => `Low Quota · ≤${th}%`,
       criticalTitle: (th) => `Critical Quota · ≤${th}%`,
+      testTag: "Test",
       win5h: "5H Rolling",
       winWeekly: "Weekly Pool",
       resetsIn: (t) => `Resets in ${t}`,
@@ -25,6 +33,7 @@
     zh: {
       warningTitle: (th) => `余额预警 · ≤${th}%`,
       criticalTitle: (th) => `余额告急 · ≤${th}%`,
+      testTag: "演示",
       win5h: "5小时额度",
       winWeekly: "每周额度",
       resetsIn: (t) => `${t} 后重置`,
@@ -50,6 +59,7 @@
   function deactivate() {
     isActive = false;
     activeSeq = null;
+    revealingSeq = null;
     clearTimer();
   }
 
@@ -93,8 +103,23 @@
       : dict.warningTitle(primary.threshold_percent);
     $("dt-pct").textContent = formatCompactPct(primary.remaining_percent);
 
+    const testTagEl = $("dt-test-tag");
+    if (testTagEl) {
+      testTagEl.textContent = dict.testTag;
+      testTagEl.classList.toggle("hidden", !payload.is_test);
+    }
+
     const winLabel = primary.window === "weekly" ? dict.winWeekly : dict.win5h;
-    const subParts = [primary.group_short_name || primary.group_name, winLabel];
+    const groupLabel = primary.group_short_name || primary.group_name || "";
+    const subParts = [];
+    const provName = primary.provider ? PROVIDER_NAMES[primary.provider] : null;
+    if (provName && !groupLabel.toLowerCase().includes(provName.toLowerCase())) {
+      subParts.push(provName);
+    }
+    if (groupLabel) {
+      subParts.push(groupLabel);
+    }
+    subParts.push(winLabel);
     if (primary.resets_in) {
       subParts.push(dict.resetsIn(primary.resets_in));
     }
@@ -136,9 +161,19 @@
   async function presentAlert(payload) {
     if (!renderAlert(payload)) return;
     const seq = activeSeq;
+    revealingSeq = seq;
     await waitForPaintOrTimeout(50);
-    if (!isActive || activeSeq !== seq) return;
-    await invoke("show_alert_toast_window", { seq });
+    if (!isActive || activeSeq !== seq) {
+      if (revealingSeq === seq) revealingSeq = null;
+      return;
+    }
+    try {
+      await invoke("show_alert_toast_window", { seq });
+    } catch (_) {
+      // Ignore transient IPC errors during window lifecycle transitions.
+    } finally {
+      if (revealingSeq === seq) revealingSeq = null;
+    }
   }
 
   async function init() {
@@ -146,7 +181,8 @@
     root.addEventListener("mouseenter", pauseTimer);
     root.addEventListener("mouseleave", startTimer);
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
+      // Ignore stale hidden transitions while a new toast reveal is in flight.
+      if (document.hidden && revealingSeq === null) {
         deactivate();
       }
     });
@@ -163,7 +199,11 @@
       invoke("open_main_from_toast").catch(() => {});
     });
 
-    await listen("quota-alert-toast-hide", () => {
+    await listen("quota-alert-toast-hide", (event) => {
+      const hideSeq = event?.payload?.seq;
+      if (typeof hideSeq === "number" && activeSeq !== null && hideSeq !== activeSeq) {
+        return;
+      }
       deactivate();
     });
 

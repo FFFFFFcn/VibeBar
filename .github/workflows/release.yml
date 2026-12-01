@@ -79,12 +79,12 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           VERSION=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
-          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/AgyUsage.app"
-          DMG_PATH="release-assets/AgyUsage_${VERSION}_${{ matrix.arch }}.dmg"
+          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/VibeBar.app"
+          DMG_PATH="release-assets/VibeBar_${VERSION}_${{ matrix.arch }}.dmg"
           STAGE=$(mktemp -d)
-          cp -R "$APP_PATH" "$STAGE/AgyUsage.app"
+          cp -R "$APP_PATH" "$STAGE/VibeBar.app"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "AgyUsage" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
+          hdiutil create -volname "VibeBar" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
           rm -rf "$STAGE"
           ls -lh release-assets/
 
@@ -135,20 +135,20 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
-          name: "AgyUsage ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          name: "VibeBar ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
           draft: false
           prerelease: false
           files: release-assets/*
           body: |
-            ## AgyUsage Desktop Release
+            ## VibeBar Desktop Release
 
-            Zero-OAuth Google Antigravity quota monitor & offline local token usage tracker (Rust + Tauri v2).
+            Zero-OAuth multi-CLI quota monitor & offline local token usage tracker for Antigravity, Codex, and Claude Code (Rust + Tauri v2).
 
             ### Included Builds
-            - **macOS Apple Silicon (M1/M2/M3/M4)**: `AgyUsage_*_aarch64.dmg`
-            - **macOS Intel**: `AgyUsage_*_x64.dmg`
+            - **macOS Apple Silicon (M1/M2/M3/M4)**: `VibeBar_*_aarch64.dmg`
+            - **macOS Intel**: `VibeBar_*_x64.dmg`
             - **Windows Intel/AMD (x64)**: `.msi` / `-setup.exe`
             - **Windows ARM64**: `arm64-setup.exe`
             - **Checksums**: `SHA256SUMS.txt`
 
-            > **macOS note**: Unsigned open-source builds may show a Gatekeeper prompt on first launch. Right-click `AgyUsage.app` -> Open (or run `xattr -cr /Applications/AgyUsage.app`).
+            > **macOS note**: Unsigned open-source builds may show a Gatekeeper prompt on first launch. Right-click `VibeBar.app` -> Open (or run `xattr -cr /Applications/VibeBar.app`).
