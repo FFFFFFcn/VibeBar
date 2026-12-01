@@ -1,0 +1,183 @@
+:root {
+  --obsidian: #131416;
+  --accent: #ff4522;
+  --amber: #f59e0b;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", ui-monospace, Consolas, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--obsidian);
+  color: #ffffff;
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.desktop-toast {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 13px 14px 15px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  background:
+    radial-gradient(circle at 8% 22%, rgba(245, 158, 11, 0.24), transparent 56%),
+    var(--obsidian);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+}
+
+.desktop-toast.severity-critical {
+  background:
+    radial-gradient(circle at 8% 22%, rgba(255, 69, 34, 0.3), transparent 58%),
+    var(--obsidian);
+  border-color: rgba(255, 69, 34, 0.45);
+}
+
+.dt-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.desktop-toast.severity-critical .dt-icon {
+  background: rgba(255, 69, 34, 0.22);
+  color: #ff6b4a;
+}
+
+.dt-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dt-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dt-brand {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.5);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.dt-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-pct {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.desktop-toast.severity-critical .dt-pct {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.dt-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.78);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-meta {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.48);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.dt-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.dt-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--amber);
+  transform-origin: left center;
+}
+
+.desktop-toast.severity-critical .dt-progress {
+  background: var(--accent);
+}
+
+.dt-progress.running {
+  animation: dtCountdown var(--dt-duration, 8000ms) linear forwards;
+}
+
+.desktop-toast:hover .dt-progress.running {
+  animation-play-state: paused;
+}
+
+@keyframes dtCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}

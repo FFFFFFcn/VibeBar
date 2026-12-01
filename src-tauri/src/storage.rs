@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::alerts::{sanitize_thresholds, DEFAULT_ALERT_THRESHOLDS};
 use crate::pty_quota::QuotaSnapshot;
 
 /// Allowed low-frequency auto-refresh intervals (minutes).
@@ -26,6 +27,10 @@ pub struct AppSettings {
     pub pinned: bool,
     /// Hide account email in the UI (privacy mode for screenshots/streaming).
     pub mask_account: bool,
+    /// Enable toast alerts when remaining quota drops to or below configured thresholds.
+    pub low_quota_alert_enabled: bool,
+    /// Remaining-percentage alert thresholds (descending, e.g. [10, 5]).
+    pub alert_thresholds: Vec<u32>,
 }
 
 impl Default for AppSettings {
@@ -37,6 +42,8 @@ impl Default for AppSettings {
             show_tray_title: true,
             pinned: false,
             mask_account: false,
+            low_quota_alert_enabled: true,
+            alert_thresholds: DEFAULT_ALERT_THRESHOLDS.to_vec(),
         }
     }
 }
@@ -59,6 +66,7 @@ impl AppSettings {
                 self.custom_agy_path = Some(trimmed.to_string());
             }
         }
+        self.alert_thresholds = sanitize_thresholds(self.alert_thresholds);
         self
     }
 }
@@ -136,5 +144,22 @@ pub fn load_cached_snapshot() -> Option<QuotaSnapshot> {
 pub fn save_cached_snapshot(snapshot: &QuotaSnapshot) {
     if let Ok(json) = serde_json::to_string_pretty(snapshot) {
         let _ = write_atomic_json(&cache_path(), &json);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_settings_json_defaults_low_quota_alerts() {
+        let raw = r#"{"language":"zh","refresh_interval_minutes":15}"#;
+        let parsed = serde_json::from_str::<AppSettings>(raw)
+            .unwrap()
+            .sanitize();
+        assert_eq!(parsed.language, "zh");
+        assert_eq!(parsed.refresh_interval_minutes, 15);
+        assert!(parsed.low_quota_alert_enabled);
+        assert_eq!(parsed.alert_thresholds, vec![10, 5]);
     }
 }

@@ -82,6 +82,9 @@
         <span class="error-text" id="error-text"></span>
       </div>
 
+      <!-- Floating Low-Quota Alert Toast Stack -->
+      <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
       <!-- VIEW 1: OVERVIEW BENTO DASHBOARD -->
       <main class="view-pane" id="view-overview">
         <!-- Editorial Header + Inline KPI Strip -->
@@ -146,6 +149,27 @@
               <button type="button" class="seg-item" data-interval="60">60m</button>
             </div>
             <p class="settings-note" id="help-refresh"></p>
+
+            <div class="settings-divider"></div>
+
+            <div class="card-head">
+              <div class="alert-head-left">
+                <h2 class="card-title" id="lbl-alert"></h2>
+                <span class="chip-muted" id="badge-alert"></span>
+              </div>
+              <label class="mini-switch" for="opt-alert-enabled">
+                <input type="checkbox" id="opt-alert-enabled" />
+              </label>
+            </div>
+            <div class="alert-controls-row" id="alert-controls-row">
+              <div class="threshold-chips" id="alert-thresholds" role="group">
+                <button type="button" class="threshold-chip" data-threshold="20">20%</button>
+                <button type="button" class="threshold-chip" data-threshold="10">10%</button>
+                <button type="button" class="threshold-chip" data-threshold="5">5%</button>
+              </div>
+              <button type="button" class="pill-btn-light pill-btn-sm" id="btn-test-alert"></button>
+            </div>
+            <p class="settings-note" id="help-alert"></p>
 
             <div class="trust-callout" id="trust-callout">
               <span class="trust-icon" aria-hidden="true">
