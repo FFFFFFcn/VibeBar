@@ -1,8 +1,10 @@
+mod alerts;
 mod pty_quota;
 mod refresh_policy;
 mod storage;
 mod token_usage;
 
+use alerts::{AlertTracker, QuotaAlertPayload};
 use chrono::{DateTime, Utc};
 use pty_quota::QuotaSnapshot;
 use refresh_policy::{
@@ -18,11 +20,16 @@ use token_usage::LocalTokenUsageReport;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 
 const TRAY_ID: &str = "main-tray";
+const TOAST_WINDOW_LABEL: &str = "alert-toast";
+const TOAST_WIDTH: f64 = 368.0;
+const TOAST_HEIGHT: f64 = 96.0;
 const GITHUB_REPO_URL: &str = "https://github.com/NanmiCoder/agy-usage";
 const MANUAL_DEBOUNCE_SECS: u64 = 10;
 const AUTO_COOLDOWN_SECS: u64 = 60;
@@ -64,6 +71,9 @@ struct SharedState {
     next_refresh_utc: Option<DateTime<Utc>>,
     /// Active random gradient level (0 = base, 1..=3 = stepped-up backoff).
     refresh_gradient_level: u8,
+    alert_tracker: AlertTracker,
+    toast_seq: u64,
+    pending_toast_alert: Option<QuotaAlertPayload>,
 }
 
 fn detect_system_language() -> &'static str {
@@ -278,6 +288,107 @@ fn emit_state(app: &AppHandle, state: &AppStateHandle) {
     update_tray_appearance(app, state);
 }
 
+fn position_alert_toast(window: &WebviewWindow) {
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(m) = monitor else {
+        return;
+    };
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    let win_w = (TOAST_WIDTH * scale).round() as i32;
+    #[cfg(not(target_os = "macos"))]
+    let win_h = (TOAST_HEIGHT * scale).round() as i32;
+    let margin = (16.0 * scale).round() as i32;
+
+    let min_x = area.position.x + margin;
+    let max_x = area.position.x + area.size.width as i32 - win_w - margin;
+    let x = if max_x >= min_x { max_x } else { min_x };
+
+    #[cfg(target_os = "macos")]
+    let y = area.position.y + (12.0 * scale).round() as i32;
+    #[cfg(not(target_os = "macos"))]
+    let y = (area.position.y + area.size.height as i32 - win_h - margin)
+        .max(area.position.y + margin);
+
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+fn show_desktop_toast_window(
+    app: &AppHandle,
+    state: &AppStateHandle,
+    mut payload: QuotaAlertPayload,
+) {
+    {
+        let mut guard = state.inner.0.lock().unwrap();
+        guard.toast_seq = guard.toast_seq.wrapping_add(1).max(1);
+        payload.seq = guard.toast_seq;
+        guard.pending_toast_alert = Some(payload.clone());
+    }
+
+    if let Some(existing) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        position_alert_toast(&existing);
+        // Wait for `toast.js` to render & invoke `show_alert_toast_window(seq)` to avoid stale-frame flash.
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast", &payload);
+        return;
+    }
+
+    // Lazily create a frameless, non-focusable floating toast window (revealed after first paint).
+    let builder = WebviewWindowBuilder::new(
+        app,
+        TOAST_WINDOW_LABEL,
+        WebviewUrl::App("toast.html".into()),
+    )
+    .title("AgyUsage Alert")
+    .inner_size(TOAST_WIDTH, TOAST_HEIGHT)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .focused(false)
+    .focusable(false)
+    .visible(false)
+    .shadow(true)
+    .background_color(Color(19, 20, 22, 255));
+
+    if let Ok(win) = builder.build() {
+        position_alert_toast(&win);
+        let win_clone = win.clone();
+        let app_clone = app.clone();
+        let state_clone = state.clone();
+        win.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                {
+                    let mut guard = state_clone.inner.0.lock().unwrap();
+                    guard.pending_toast_alert = None;
+                }
+                let _ = app_clone.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+                let _ = win_clone.hide();
+            }
+        });
+    }
+}
+
+fn dispatch_quota_alert(app: &AppHandle, state: &AppStateHandle, payload: QuotaAlertPayload) {
+    if payload.items.is_empty() {
+        return;
+    }
+    let main_visible = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+
+    if main_visible {
+        let _ = app.emit_to("main", "quota-alert", &payload);
+    } else {
+        show_desktop_toast_window(app, state, payload);
+    }
+}
+
 /// Core single-flight refresh runner with anti-spam cooldown protection.
 fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
     let custom_path = {
@@ -323,11 +434,11 @@ fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
             Duration::from_secs(QUERY_TIMEOUT_SECS),
         );
 
-        {
+        let alert_payload = {
             let mut guard = state.inner.0.lock().unwrap();
             guard.refreshing = false;
             guard.cooldown_remaining_secs = None;
-            match res {
+            let payload = match res {
                 Ok(snapshot) => {
                     guard.failure_streak = 0;
                     if force {
@@ -344,23 +455,43 @@ fn trigger_refresh(app: AppHandle, state: AppStateHandle, force: bool) {
                     }
 
                     storage::save_cached_snapshot(&snapshot);
+                    let enabled = guard.settings.low_quota_alert_enabled;
+                    let thresholds = guard.settings.alert_thresholds.clone();
+                    let lang = resolve_language(&guard.settings.language, detect_system_language());
+                    let items = guard.alert_tracker.evaluate(&snapshot, enabled, &thresholds);
                     guard.snapshot = Some(snapshot);
                     guard.last_error = None;
                     guard.last_live_fetch = Some(Instant::now());
                     guard.last_live_fetch_utc = Some(Utc::now());
+                    if items.is_empty() {
+                        None
+                    } else {
+                        Some(QuotaAlertPayload {
+                            seq: 0,
+                            items,
+                            language: lang.to_string(),
+                            is_test: false,
+                            triggered_at: Utc::now().to_rfc3339(),
+                        })
+                    }
                 }
                 Err(err) => {
                     guard.last_error = Some(err);
                     guard.failure_streak =
                         guard.failure_streak.saturating_add(1).min(MAX_GRADIENT_LEVEL);
+                    None
                 }
-            }
+            };
             guard.next_refresh_utc = None;
             guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
-        }
+            payload
+        };
 
         state.inner.1.notify_all();
         emit_state(&app, &state);
+        if let Some(payload) = alert_payload {
+            dispatch_quota_alert(&app, &state, payload);
+        }
     });
 }
 
@@ -446,6 +577,12 @@ fn reveal_window(window: &WebviewWindow, state: &AppStateHandle) {
         let mut guard = state.inner.0.lock().unwrap();
         guard.last_show_at = Some(Instant::now());
         guard.last_blur_hide = None;
+        guard.pending_toast_alert = None;
+    }
+    let app = window.app_handle();
+    if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = toast_win.hide();
     }
     let _ = window.show();
     let _ = window.set_focus();
@@ -642,6 +779,9 @@ fn update_settings(
         let path_changed = guard.settings.custom_agy_path != clean.custom_agy_path;
         let lang_changed = guard.settings.language != clean.language;
         let pinned_changed = guard.settings.pinned != clean.pinned;
+        let alert_changed = guard.settings.low_quota_alert_enabled
+            != clean.low_quota_alert_enabled
+            || guard.settings.alert_thresholds != clean.alert_thresholds;
 
         guard.settings = clean;
         guard.cooldown_remaining_secs = None;
@@ -655,6 +795,9 @@ fn update_settings(
             guard.refresh_gradient_level = 0;
             guard.next_refresh_utc = None;
             guard.schedule_epoch = guard.schedule_epoch.wrapping_add(1);
+        }
+        if alert_changed {
+            guard.alert_tracker.reset();
         }
         (schedule_changed, lang_changed, pinned_changed)
     };
@@ -720,6 +863,89 @@ fn open_github_repo() -> Result<(), String> {
 }
 
 #[tauri::command]
+fn test_quota_alert(app: AppHandle, state: State<'_, AppStateHandle>) {
+    let payload = {
+        let mut guard = state.inner.0.lock().unwrap();
+        let lang = resolve_language(&guard.settings.language, detect_system_language());
+        let thresholds = guard.settings.alert_thresholds.clone();
+        guard.alert_tracker.build_test_payload(&thresholds, lang)
+    };
+    dispatch_quota_alert(&app, state.inner(), payload);
+}
+
+#[tauri::command]
+fn get_pending_alert(state: State<'_, AppStateHandle>) -> Option<QuotaAlertPayload> {
+    state.inner.0.lock().unwrap().pending_toast_alert.clone()
+}
+
+#[tauri::command]
+fn show_alert_toast_window(
+    app: AppHandle,
+    state: State<'_, AppStateHandle>,
+    seq: Option<u64>,
+) {
+    let main_visible = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if main_visible {
+        return;
+    }
+
+    let is_current = {
+        let guard = state.inner.0.lock().unwrap();
+        match (&guard.pending_toast_alert, seq) {
+            (Some(pending), Some(s)) => pending.seq == s,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    };
+    if !is_current {
+        return;
+    }
+
+    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        position_alert_toast(&win);
+        if !win.is_visible().unwrap_or(false) {
+            let _ = win.show();
+        }
+    }
+}
+
+#[tauri::command]
+fn dismiss_alert_toast(app: AppHandle, state: State<'_, AppStateHandle>, seq: Option<u64>) {
+    let should_hide = {
+        let mut guard = state.inner.0.lock().unwrap();
+        match (&guard.pending_toast_alert, seq) {
+            (Some(pending), Some(s)) if pending.seq != s => false,
+            _ => {
+                guard.pending_toast_alert = None;
+                true
+            }
+        }
+    };
+    if !should_hide {
+        return;
+    }
+    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn open_main_from_toast(app: AppHandle, state: State<'_, AppStateHandle>) {
+    if let Some(win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast-hide", ());
+        let _ = win.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        reveal_window(&main_win, state.inner());
+        let _ = app.emit_to("main", "navigate-view", "models");
+    }
+}
+
+#[tauri::command]
 fn show_main_window(app: AppHandle, state: State<'_, AppStateHandle>) {
     if let Some(window) = app.get_webview_window("main") {
         if !window.is_visible().unwrap_or(false) {
@@ -770,6 +996,9 @@ pub fn run() {
         failure_streak: 0,
         next_refresh_utc: None,
         refresh_gradient_level: 0,
+        alert_tracker: AlertTracker::default(),
+        toast_seq: 0,
+        pending_toast_alert: None,
     });
 
     tauri::Builder::default()
@@ -908,6 +1137,11 @@ pub fn run() {
             refresh_quota,
             scan_token_usage,
             update_settings,
+            test_quota_alert,
+            get_pending_alert,
+            show_alert_toast_window,
+            dismiss_alert_toast,
+            open_main_from_toast,
             open_github_repo,
             show_main_window,
             hide_window,

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::alerts::{sanitize_thresholds, DEFAULT_ALERT_THRESHOLDS};
 use crate::pty_quota::QuotaSnapshot;
 use crate::refresh_policy::{
     normalize_random_tier, normalize_refresh_mode, ALLOWED_FIXED_INTERVALS,
@@ -32,6 +33,10 @@ pub struct AppSettings {
     pub pinned: bool,
     /// Hide account email in the UI (privacy mode for screenshots/streaming).
     pub mask_account: bool,
+    /// Enable toast alerts when remaining quota drops to or below configured thresholds.
+    pub low_quota_alert_enabled: bool,
+    /// Remaining-percentage alert thresholds (descending, e.g. [10, 5]).
+    pub alert_thresholds: Vec<u32>,
 }
 
 impl Default for AppSettings {
@@ -45,6 +50,8 @@ impl Default for AppSettings {
             show_tray_title: true,
             pinned: false,
             mask_account: false,
+            low_quota_alert_enabled: true,
+            alert_thresholds: DEFAULT_ALERT_THRESHOLDS.to_vec(),
         }
     }
 }
@@ -69,6 +76,7 @@ impl AppSettings {
                 self.custom_agy_path = Some(trimmed.to_string());
             }
         }
+        self.alert_thresholds = sanitize_thresholds(self.alert_thresholds);
         self
     }
 }
@@ -189,6 +197,8 @@ mod tests {
         assert_eq!(s.refresh_mode, REFRESH_MODE_RANDOM);
         assert_eq!(s.random_refresh_tier, RANDOM_TIER_BALANCED);
         assert_eq!(s.refresh_interval_minutes, 30);
+        assert!(s.low_quota_alert_enabled);
+        assert_eq!(s.alert_thresholds, vec![10, 5]);
     }
 
     #[test]
@@ -200,6 +210,8 @@ mod tests {
         assert_eq!(parsed.refresh_mode, REFRESH_MODE_RANDOM);
         assert_eq!(parsed.random_refresh_tier, RANDOM_TIER_BALANCED);
         assert_eq!(parsed.refresh_interval_minutes, 30);
+        assert!(parsed.low_quota_alert_enabled);
+        assert_eq!(parsed.alert_thresholds, vec![10, 5]);
 
         // Legacy explicit fixed interval (15/30/60) stays fixed with that interval
         let legacy_fixed = r#"{"language":"en","refresh_interval_minutes":15}"#;
@@ -224,6 +236,7 @@ mod tests {
             random_refresh_tier: "instant".to_string(),
             refresh_interval_minutes: 5,
             custom_agy_path: Some("   ".to_string()),
+            alert_thresholds: vec![0, 99],
             ..AppSettings::default()
         }
         .sanitize();
@@ -232,5 +245,6 @@ mod tests {
         assert_eq!(bad.random_refresh_tier, RANDOM_TIER_BALANCED);
         assert_eq!(bad.refresh_interval_minutes, 30);
         assert_eq!(bad.custom_agy_path, None);
+        assert_eq!(bad.alert_thresholds, vec![10, 5]);
     }
 }

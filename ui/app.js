@@ -22,6 +22,7 @@
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
       kpiHealthy: "OK",
       kpiLow: "Low",
+      kpiCritical: "Critical",
       kpiOffline: "Offline",
       gaugeTitle: "Quota Health",
       gauge5h: "5H",
@@ -83,6 +84,18 @@
         `Runs official <code>agy /usage</code> on a fixed low-frequency interval (every ${m}m).`,
       helpRefreshManualHtml:
         "Manual-only mode keeps 0 background wakeups. Runs official <code>agy /usage</code> only when you click refresh.",
+      settingsAlert: "Low-Quota Alert",
+      alertBadgeOff: "Off",
+      alertBadgeOn: (list) => list.map((v) => `≤${v}%`).join(" · "),
+      alertTestBtn: "Test Toast",
+      helpAlert:
+        "Toast alert when remaining drops below threshold; floats on desktop when hidden.",
+      toastWarningTitle: (th) => `Low Quota · ≤${th}%`,
+      toastCriticalTitle: (th) => `Critical Quota · ≤${th}%`,
+      toastTestTag: "Preview",
+      toastWindow5h: "5H",
+      toastWindowWeekly: "Weekly",
+      toastCloseTitle: "Dismiss",
       trustTitle: "Zero-OAuth Compliance Guarantee",
       trustDesc:
         "Quota uses your unmodified local agy binary. Token analytics reads ~/.gemini logs offline with zero network calls.",
@@ -140,6 +153,7 @@
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
       kpiHealthy: "充足",
       kpiLow: "偏低",
+      kpiCritical: "告急",
       kpiOffline: "纯离线",
       gaugeTitle: "核心额度",
       gauge5h: "5H",
@@ -201,6 +215,18 @@
         `按固定低频周期（每 ${m} 分钟）调用原版 <code>agy /usage</code>。`,
       helpRefreshManualHtml:
         "手动模式零后台唤醒；仅在你主动点击刷新时调用原版 <code>agy /usage</code>。",
+      settingsAlert: "余额报警",
+      alertBadgeOff: "已关闭",
+      alertBadgeOn: (list) => list.map((v) => `≤${v}%`).join(" · "),
+      alertTestBtn: "试弹",
+      helpAlert:
+        "剩余低于阈值时弹出 Toast 提醒；收起至托盘时自动桌面浮窗提醒。",
+      toastWarningTitle: (th) => `余额预警 · ≤${th}%`,
+      toastCriticalTitle: (th) => `余额告急 · ≤${th}%`,
+      toastTestTag: "演示",
+      toastWindow5h: "5小时额度",
+      toastWindowWeekly: "每周额度",
+      toastCloseTitle: "关闭提醒",
       trustTitle: "零封号风险 · 合规架构保障",
       trustDesc:
         "查额度仅驱动本机原版 agy CLI；Token 统计纯离线扫描 ~/.gemini 本地日志，零 Keychain 读取、零第三方联网。",
@@ -456,6 +482,9 @@
         defMeta.idleMax
       );
     }
+    $("lbl-alert").textContent = dict.settingsAlert;
+    $("btn-test-alert").textContent = dict.alertTestBtn;
+    $("help-alert").textContent = dict.helpAlert;
     $("trust-title").textContent = dict.trustTitle;
     $("trust-desc").textContent = dict.trustDesc;
     $("lbl-display-section").textContent = dict.settingsDisplay;
@@ -569,11 +598,28 @@
     const wkVal = wkPct != null ? formatCompactPct(wkPct) : "--";
     const tokVal = totals ? formatTokens(totals.total_tokens) : state.tokenScanning ? "…" : "--";
 
+    const alertThresholds = Array.isArray(view?.settings?.alert_thresholds)
+      ? view.settings.alert_thresholds
+      : [10, 5];
+    const maxAlertThreshold =
+      view?.settings?.low_quota_alert_enabled !== false && alertThresholds.length
+        ? Math.max(...alertThresholds)
+        : 10;
+
     const fiveBadge =
       fivePct != null
-        ? `<span class="kpi-badge ${fivePct > 35 ? "ok" : ""}">${
-            fivePct > 35 ? dict.kpiHealthy : dict.kpiLow
-          }</span>`
+        ? fivePct <= 5
+          ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiCritical)}</span>`
+          : `<span class="kpi-badge ${fivePct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
+              escapeHtml(fivePct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
+            }</span>`
+        : "";
+
+    const wkBadge =
+      wkPct != null && wkPct <= maxAlertThreshold
+        ? `<span class="kpi-badge ${wkPct <= 5 ? "critical" : ""}">${escapeHtml(
+            wkPct <= 5 ? dict.kpiCritical : dict.kpiLow
+          )}</span>`
         : "";
 
     $("inline-kpis").innerHTML = `
@@ -603,6 +649,7 @@
         <div class="kpi-meta">
           <div class="kpi-val-row">
             <span class="kpi-val">${escapeHtml(wkVal)}</span>
+            ${wkBadge}
           </div>
           <span class="kpi-label">${escapeHtml(dict.kpiWeekly)}</span>
         </div>
@@ -1363,12 +1410,154 @@
 
     $("opt-tray-title").checked = !!s.show_tray_title;
     $("opt-mask-account").checked = !!s.mask_account;
+
+    const alertEnabled = s.low_quota_alert_enabled !== false;
+    const activeThresholds = Array.isArray(s.alert_thresholds) && s.alert_thresholds.length
+      ? s.alert_thresholds.map(Number)
+      : [10, 5];
+    $("opt-alert-enabled").checked = alertEnabled;
+    $("alert-controls-row").classList.toggle("disabled", !alertEnabled);
+    const badgeEl = $("badge-alert");
+    badgeEl.textContent = alertEnabled
+      ? dict.alertBadgeOn(activeThresholds)
+      : dict.alertBadgeOff;
+    badgeEl.className = alertEnabled ? "chip-accent" : "chip-muted";
+
+    document.querySelectorAll("#alert-thresholds .threshold-chip").forEach((btn) => {
+      const th = Number(btn.dataset.threshold);
+      const active = activeThresholds.includes(th);
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.disabled = !alertEnabled;
+    });
+
     if (document.activeElement !== $("opt-agy-path")) {
       $("opt-agy-path").value = s.custom_agy_path || "";
     }
     $("detected-path-text").textContent = view.agy_detected_path
       ? dict.detectedCli(view.agy_detected_path)
       : dict.notDetectedCli;
+  }
+
+  const TOAST_DURATION_MS = 6500;
+  const MAX_VISIBLE_TOASTS = 3;
+
+  function dismissToast(el) {
+    if (!el || el.dataset.dismissed === "1") return;
+    el.dataset.dismissed = "1";
+    if (el._dismissTimer) {
+      clearTimeout(el._dismissTimer);
+      el._dismissTimer = null;
+    }
+    el.classList.add("leaving");
+    setTimeout(() => {
+      el.remove();
+    }, 190);
+  }
+
+  function pushQuotaToast(item, isTest) {
+    const stack = $("toast-stack");
+    if (!stack || !item) return;
+
+    while (stack.children.length >= MAX_VISIBLE_TOASTS) {
+      dismissToast(stack.firstElementChild);
+      if (stack.children.length >= MAX_VISIBLE_TOASTS) {
+        stack.firstElementChild.remove();
+      }
+    }
+
+    const dict = t();
+    const isCritical = item.severity === "critical";
+    const title = isCritical
+      ? dict.toastCriticalTitle(item.threshold_percent)
+      : dict.toastWarningTitle(item.threshold_percent);
+    const winLabel =
+      item.window === "weekly" ? dict.toastWindowWeekly : dict.toastWindow5h;
+    const subParts = [item.group_short_name || item.group_name, winLabel];
+    if (item.resets_in) {
+      subParts.push(dict.resetsIn(item.resets_in));
+    }
+
+    const el = document.createElement("div");
+    el.className = `toast-item ${isCritical ? "severity-critical" : "severity-warning"}`;
+    el.setAttribute("role", "status");
+    el.style.setProperty("--toast-duration", `${TOAST_DURATION_MS}ms`);
+
+    const iconSvg = isCritical
+      ? `<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v3.1M8 11.1v.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`
+      : `<svg viewBox="0 0 16 16" width="15" height="15" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.9v3.4M8 10.6v.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+
+    const testTag = isTest
+      ? `<span class="toast-test-tag">${escapeHtml(dict.toastTestTag)}</span>`
+      : "";
+
+    el.innerHTML = `
+      <span class="toast-icon" aria-hidden="true">${iconSvg}</span>
+      <div class="toast-body">
+        <div class="toast-top-row">
+          <span class="toast-title">${escapeHtml(title)}</span>
+          <span class="toast-pct-pill">${escapeHtml(formatCompactPct(item.remaining_percent))}</span>
+          ${testTag}
+        </div>
+        <span class="toast-sub">${escapeHtml(subParts.join(" · "))}</span>
+      </div>
+      <button type="button" class="toast-close" title="${escapeHtml(dict.toastCloseTitle)}" aria-label="${escapeHtml(dict.toastCloseTitle)}">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
+          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div class="toast-progress"></div>
+    `;
+
+    let remainingMs = TOAST_DURATION_MS;
+    let startedAt = Date.now();
+
+    const startTimer = () => {
+      if (el.dataset.dismissed === "1") return;
+      if (el._dismissTimer) {
+        clearTimeout(el._dismissTimer);
+        el._dismissTimer = null;
+      }
+      startedAt = Date.now();
+      el._dismissTimer = setTimeout(() => dismissToast(el), remainingMs);
+    };
+    const pauseTimer = () => {
+      if (el._dismissTimer) {
+        clearTimeout(el._dismissTimer);
+        el._dismissTimer = null;
+        remainingMs = Math.max(400, remainingMs - (Date.now() - startedAt));
+      }
+    };
+
+    el.addEventListener("mouseenter", pauseTimer);
+    el.addEventListener("mouseleave", startTimer);
+
+    const closeBtn = el.querySelector(".toast-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dismissToast(el);
+      });
+    }
+
+    el.addEventListener("click", () => {
+      dismissToast(el);
+      if (!isTest) {
+        switchView("models");
+      }
+    });
+
+    stack.appendChild(el);
+    if (!el.matches(":hover")) {
+      startTimer();
+    }
+  }
+
+  function showQuotaAlerts(payload) {
+    if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
+    payload.items.slice(0, MAX_VISIBLE_TOASTS).forEach((item, idx) => {
+      setTimeout(() => pushQuotaToast(item, !!payload.is_test), idx * 90);
+    });
   }
 
   function renderStatusbar(view) {
@@ -1612,6 +1801,39 @@
       await saveSettingsPatch({ mask_account: e.target.checked });
     });
 
+    $("opt-alert-enabled").addEventListener("change", async (e) => {
+      await saveSettingsPatch({ low_quota_alert_enabled: e.target.checked });
+    });
+
+    document.querySelectorAll("#alert-thresholds .threshold-chip").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!state.view) return;
+        const val = Number(btn.dataset.threshold);
+        const current = Array.isArray(state.view.settings.alert_thresholds)
+          ? [...state.view.settings.alert_thresholds.map(Number)]
+          : [10, 5];
+        const exists = current.includes(val);
+        let next;
+        if (exists) {
+          if (current.length <= 1) return; // Keep at least one threshold active
+          next = current.filter((v) => v !== val);
+        } else {
+          next = [...current, val];
+        }
+        next.sort((a, b) => b - a);
+        await saveSettingsPatch({ alert_thresholds: next });
+      });
+    });
+
+    $("btn-test-alert").addEventListener("click", async () => {
+      try {
+        await invoke("test_quota_alert");
+      } catch (err) {
+        $("error-text").textContent = String(err);
+        $("error-banner").classList.remove("hidden");
+      }
+    });
+
     $("btn-save-path").addEventListener("click", async () => {
       const val = $("opt-agy-path").value.trim();
       await saveSettingsPatch({ custom_agy_path: val || null });
@@ -1654,6 +1876,18 @@
     await listen("quota-state-updated", (event) => {
       if (event && event.payload) {
         renderAll(event.payload);
+      }
+    });
+
+    await listen("quota-alert", (event) => {
+      if (event && event.payload) {
+        showQuotaAlerts(event.payload);
+      }
+    });
+
+    await listen("navigate-view", (event) => {
+      if (typeof event?.payload === "string") {
+        switchView(event.payload);
       }
     });
 
