@@ -10,6 +10,7 @@ use crate::refresh_policy::{
     normalize_random_tier, normalize_refresh_mode, ALLOWED_FIXED_INTERVALS,
     DEFAULT_FIXED_INTERVAL_MINUTES, RANDOM_TIER_BALANCED, REFRESH_MODE_FIXED, REFRESH_MODE_RANDOM,
 };
+use crate::token_usage::LocalTokenUsageReport;
 
 pub const PROVIDER_ANTIGRAVITY: &str = "antigravity";
 pub const PROVIDER_CODEX: &str = "codex";
@@ -188,6 +189,19 @@ fn cache_path_for(provider: &str) -> Option<PathBuf> {
     cache_filename_for(provider).map(|name| app_data_dir().join(name))
 }
 
+fn token_cache_filename_for(provider_filter: &str) -> &'static str {
+    match provider_filter.trim().to_ascii_lowercase().as_str() {
+        PROVIDER_ANTIGRAVITY => "last-tokens-antigravity.json",
+        PROVIDER_CODEX => "last-tokens-codex.json",
+        PROVIDER_CLAUDE => "last-tokens-claude.json",
+        _ => "last-tokens-all.json",
+    }
+}
+
+fn token_cache_path_for(provider_filter: &str) -> PathBuf {
+    app_data_dir().join(token_cache_filename_for(provider_filter))
+}
+
 fn write_atomic_json(path: &Path, json: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create config dir: {e}"))?;
@@ -288,6 +302,20 @@ pub fn save_cached_snapshot(snapshot: &QuotaSnapshot) {
     save_cached_snapshot_for(provider, snapshot);
 }
 
+pub fn load_cached_token_usage_for(provider_filter: Option<&str>) -> Option<LocalTokenUsageReport> {
+    let key = provider_filter.unwrap_or("all");
+    let path = token_cache_path_for(key);
+    let raw = fs::read_to_string(&path).ok()?;
+    serde_json::from_str::<LocalTokenUsageReport>(&raw).ok()
+}
+
+pub fn save_cached_token_usage_for(provider_filter: &str, report: &LocalTokenUsageReport) {
+    let path = token_cache_path_for(provider_filter);
+    if let Ok(json) = serde_json::to_string(report) {
+        let _ = write_atomic_json(&path, &json);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +390,17 @@ mod tests {
         assert_eq!(cache_filename_for("codex"), Some("last-quota-codex.json"));
         assert_eq!(cache_filename_for("claude"), Some("last-quota-claude.json"));
         assert_eq!(cache_filename_for("unknown"), None);
+        assert_eq!(
+            token_cache_filename_for("antigravity"),
+            "last-tokens-antigravity.json"
+        );
+        assert_eq!(token_cache_filename_for("codex"), "last-tokens-codex.json");
+        assert_eq!(
+            token_cache_filename_for("claude"),
+            "last-tokens-claude.json"
+        );
+        assert_eq!(token_cache_filename_for("all"), "last-tokens-all.json");
+        assert_eq!(token_cache_filename_for("unknown"), "last-tokens-all.json");
     }
 
     #[test]

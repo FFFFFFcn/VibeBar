@@ -115,6 +115,8 @@ struct SharedState {
     last_auto_sweep_utc: Option<DateTime<Utc>>,
     last_blur_hide: Option<Instant>,
     last_show_at: Option<Instant>,
+    /// Last position set programmatically when anchoring to the tray icon.
+    last_anchored_pos: Option<PhysicalPosition<i32>>,
     /// Incremented whenever schedule settings or a completed refresh requires replanning.
     schedule_epoch: u64,
     /// Consecutive auto-refreshes with identical quota percentages (idle gradient backoff).
@@ -369,18 +371,18 @@ fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<Strin
             && provider == PROVIDER_ANTIGRAVITY
             && g.name.to_ascii_uppercase().contains("GEMINI")
         {
-            if let Some(w) = g.five_hour.as_ref().or(g.weekly.as_ref()) {
+            if let Some(w) = g.weekly.as_ref().or(g.five_hour.as_ref()) {
                 short_title = Some(format!(" {}%", w.remaining_percent.round() as i64));
             }
         }
 
-        match (g.five_hour.as_ref(), g.weekly.as_ref()) {
-            (Some(w5), Some(w7)) => parts.push(format!(
-                "{tag} 5h:{:.0}% 7d:{:.0}%",
-                w5.remaining_percent, w7.remaining_percent
+        match (g.weekly.as_ref(), g.five_hour.as_ref()) {
+            (Some(w7), Some(w5)) => parts.push(format!(
+                "{tag} 7d:{:.0}% 5h:{:.0}%",
+                w7.remaining_percent, w5.remaining_percent
             )),
-            (Some(w5), None) => parts.push(format!("{tag} 5h:{:.0}%", w5.remaining_percent)),
-            (None, Some(w7)) => parts.push(format!("{tag} 7d:{:.0}%", w7.remaining_percent)),
+            (Some(w7), None) => parts.push(format!("{tag} 7d:{:.0}%", w7.remaining_percent)),
+            (None, Some(w5)) => parts.push(format!("{tag} 5h:{:.0}%", w5.remaining_percent)),
             (None, None) => {}
         }
     }
@@ -389,7 +391,8 @@ fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<Strin
         if let Some(first_pct) = snapshot
             .groups
             .iter()
-            .find_map(|g| g.five_hour.as_ref().or(g.weekly.as_ref()))
+            .find_map(|g| g.weekly.as_ref())
+            .or_else(|| snapshot.groups.iter().find_map(|g| g.five_hour.as_ref()))
             .map(|w| w.remaining_percent.round() as i64)
         {
             short_title = Some(format!(" {first_pct}%"));
@@ -1031,7 +1034,7 @@ fn find_monitor_for_tray(
         .or_else(|| window.primary_monitor().ok().flatten())
 }
 
-fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) {
+fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) -> bool {
     let monitor = find_monitor_for_tray(window, tray_rect);
     let scale = monitor
         .as_ref()
@@ -1042,13 +1045,13 @@ fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) {
     let tray_pos = tray_rect.position.to_physical::<i32>(scale);
     let tray_size = tray_rect.size.to_physical::<u32>(scale);
 
-    // Some Linux tray backends (ksni) report an empty (0,0,0,0) rect; keep current/centered position.
+    // Some Linux tray backends (ksni) or hidden Windows overflow icons report (0,0,0,0).
     if tray_pos.x == 0 && tray_pos.y == 0 && tray_size.width == 0 && tray_size.height == 0 {
-        return;
+        return false;
     }
 
     let Ok(win_size) = window.outer_size() else {
-        return;
+        return false;
     };
     let current_scale = window.scale_factor().unwrap_or(scale);
     let ratio = if current_scale > 0.0 {
@@ -1064,23 +1067,119 @@ fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) {
     let mut y = tray_pos.y + tray_size.height as i32 + gap;
 
     if let Some(m) = monitor {
-        let m_pos = m.position();
-        let m_size = m.size();
-        let min_x = m_pos.x + gap;
-        let max_x = m_pos.x + m_size.width as i32 - win_w - gap;
+        let area = m.work_area();
+        let area_left = area.position.x;
+        let area_top = area.position.y;
+        let area_right = area.position.x + area.size.width as i32;
+        let area_bottom = area.position.y + area.size.height as i32;
+
+        let min_x = area_left + gap;
+        let max_x = area_right - win_w - gap;
         if max_x >= min_x {
             x = x.clamp(min_x, max_x);
         }
+
+        let min_y = area_top + gap;
+        let max_y = area_bottom - win_h - gap;
         // If tray sits at the bottom (Windows taskbar / bottom Linux panel), open upward.
-        let max_y = m_pos.y + m_size.height as i32 - win_h - gap;
         if y > max_y {
-            y = (tray_pos.y - win_h - gap).max(m_pos.y + gap);
+            y = (tray_pos.y - win_h - gap).min(max_y).max(min_y);
+        } else {
+            y = y.max(min_y);
         }
     }
 
     let target = PhysicalPosition::new(x, y);
     if window.outer_position().ok() != Some(target) {
         let _ = window.set_position(target);
+    }
+    true
+}
+
+/// Platform-native corner fallback when tray rect is unavailable (e.g. first launch before
+/// OS exposes tray geometry, Windows hidden overflow drawer, or Linux ksni):
+/// - macOS: top-right directly beneath the menu bar.
+/// - Windows / Linux: bottom-right directly above the taskbar.
+fn position_popover_fallback(window: &WebviewWindow) {
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(m) = monitor else {
+        return;
+    };
+    let Ok(win_size) = window.outer_size() else {
+        return;
+    };
+    let scale = m.scale_factor();
+    let current_scale = window.scale_factor().unwrap_or(scale);
+    let ratio = if current_scale > 0.0 {
+        scale / current_scale
+    } else {
+        1.0
+    };
+    let win_w = (win_size.width as f64 * ratio).round() as i32;
+    #[cfg(not(target_os = "macos"))]
+    let win_h = (win_size.height as f64 * ratio).round() as i32;
+    let margin = (10.0 * scale).round() as i32;
+    let area = m.work_area();
+
+    let min_x = area.position.x + margin;
+    let max_x = area.position.x + area.size.width as i32 - win_w - margin;
+    let x = if max_x >= min_x { max_x } else { min_x };
+
+    #[cfg(target_os = "macos")]
+    let y = area.position.y + margin;
+
+    #[cfg(not(target_os = "macos"))]
+    let y = (area.position.y + area.size.height as i32 - win_h - margin)
+        .max(area.position.y + margin);
+
+    let target = PhysicalPosition::new(x, y);
+    if window.outer_position().ok() != Some(target) {
+        let _ = window.set_position(target);
+    }
+}
+
+/// Anchor the popover window near the tray icon across all entry points (startup, tray click,
+/// tray menu, alert toast), while preserving the user's custom dragged position when pinned.
+fn anchor_popover_to_tray(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    state: &AppStateHandle,
+    explicit_rect: Option<tauri::Rect>,
+) {
+    let (pinned, last_anchored) = {
+        let guard = state.inner.0.lock().unwrap();
+        (guard.settings.pinned, guard.last_anchored_pos)
+    };
+
+    if pinned {
+        if let (Some(prev), Ok(cur)) = (last_anchored, window.outer_position()) {
+            let moved_by_user = (cur.x - prev.x).abs() > 6 || (cur.y - prev.y).abs() > 6;
+            if moved_by_user {
+                return;
+            }
+        }
+    }
+
+    let rect = explicit_rect.or_else(|| {
+        app.tray_by_id(TRAY_ID)
+            .and_then(|tray| tray.rect().ok().flatten())
+    });
+
+    let positioned = rect
+        .as_ref()
+        .map(|r| position_popover_near_tray(window, r))
+        .unwrap_or(false);
+
+    if !positioned {
+        position_popover_fallback(window);
+    }
+
+    if let Ok(pos) = window.outer_position() {
+        state.inner.0.lock().unwrap().last_anchored_pos = Some(pos);
     }
 }
 
@@ -1130,9 +1229,7 @@ fn toggle_popover(app: &AppHandle, state: &AppStateHandle, tray_rect: Option<tau
         }
     }
 
-    if let Some(rect) = tray_rect {
-        position_popover_near_tray(&window, &rect);
-    }
+    anchor_popover_to_tray(app, &window, state, tray_rect);
     reveal_window(&window, state);
 }
 
@@ -1506,9 +1603,16 @@ fn update_settings(
 }
 
 #[tauri::command]
+fn get_cached_token_usage(provider: Option<String>) -> Option<LocalTokenUsageReport> {
+    storage::load_cached_token_usage_for(provider.as_deref())
+}
+
+#[tauri::command]
 async fn get_local_token_usage(provider: Option<String>) -> Result<LocalTokenUsageReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        token_usage::scan_local_token_usage_for(provider.as_deref())
+        let report = token_usage::scan_local_token_usage_for(provider.as_deref());
+        storage::save_cached_token_usage_for(&report.provider_filter, &report);
+        report
     })
     .await
     .map_err(|e| format!("Local token scan task failed: {e}"))
@@ -1668,6 +1772,7 @@ fn open_main_from_toast(app: AppHandle, state: State<'_, AppStateHandle>) {
         }
     }
     if let Some(main_win) = app.get_webview_window("main") {
+        anchor_popover_to_tray(&app, &main_win, state.inner(), None);
         reveal_window(&main_win, state.inner());
         let _ = app.emit_to("main", "navigate-view", "models");
     } else {
@@ -1688,6 +1793,7 @@ fn open_main_from_toast(app: AppHandle, state: State<'_, AppStateHandle>) {
 fn show_main_window(app: AppHandle, state: State<'_, AppStateHandle>) {
     if let Some(window) = app.get_webview_window("main") {
         if !window.is_visible().unwrap_or(false) {
+            anchor_popover_to_tray(&app, &window, state.inner(), None);
             reveal_window(&window, state.inner());
         }
     }
@@ -1756,6 +1862,9 @@ pub fn run() {
     }
 
     let initial_pinned = initial_settings.pinned;
+    let initial_has_any_cache = initial_providers.values().any(|p| p.snapshot.is_some());
+    let initial_auto_bootstrap =
+        !initial_has_any_cache && initial_settings.refresh_mode != REFRESH_MODE_MANUAL;
 
     let shared = AppStateHandle::new(SharedState {
         providers: initial_providers,
@@ -1763,6 +1872,7 @@ pub fn run() {
         last_auto_sweep_utc: latest_cached_utc,
         last_blur_hide: None,
         last_show_at: None,
+        last_anchored_pos: None,
         schedule_epoch: 0,
         idle_streak: 0,
         failure_streak: 0,
@@ -1914,12 +2024,16 @@ pub fn run() {
 
             builder.build(app)?;
             update_tray_appearance(app.handle(), &shared);
+            if initial_auto_bootstrap {
+                let _ = trigger_refresh_all_detected(app.handle().clone(), shared.clone(), false);
+            }
             start_low_freq_scheduler(app.handle().clone(), shared.clone());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            get_cached_token_usage,
             get_local_token_usage,
             refresh_quota,
             refresh_all_quotas,
@@ -1991,8 +2105,13 @@ mod tests {
 
         let claude_snap = make_snap(PROVIDER_CLAUDE, "CLAUDE MODELS", Some(91.0), Some(84.0));
         let (claude_title, claude_tip) = format_tray_summary(&claude_snap);
-        assert_eq!(claude_title.as_deref(), Some(" 91%"));
-        assert!(claude_tip.contains("Claude 5h:91% 7d:84%"));
+        assert_eq!(claude_title.as_deref(), Some(" 84%"));
+        assert!(claude_tip.contains("Claude 7d:84% 5h:91%"));
+
+        let five_hour_only = make_snap(PROVIDER_CLAUDE, "CLAUDE MODELS", Some(77.0), None);
+        let (fh_title, fh_tip) = format_tray_summary(&five_hour_only);
+        assert_eq!(fh_title.as_deref(), Some(" 77%"));
+        assert!(fh_tip.contains("Claude 5h:77%"));
 
         let mut snaps = BTreeMap::new();
         snaps.insert(PROVIDER_ANTIGRAVITY.to_string(), None);
@@ -2000,9 +2119,9 @@ mod tests {
         snaps.insert(PROVIDER_CLAUDE.to_string(), Some(claude_snap));
 
         let (multi_title, multi_tip) = format_multi_provider_tray(PROVIDER_CLAUDE, &snaps);
-        assert_eq!(multi_title.as_deref(), Some(" 91%"));
+        assert_eq!(multi_title.as_deref(), Some(" 84%"));
         let tip = multi_tip.unwrap();
-        assert!(tip.contains("Claude 5h:91% 7d:84%"));
+        assert!(tip.contains("Claude 7d:84% 5h:91%"));
         assert!(tip.contains("Codex 7d:72%"));
     }
 

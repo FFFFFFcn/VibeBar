@@ -611,6 +611,7 @@ input {
 }
 
 .bento-card {
+  position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
@@ -1142,13 +1143,169 @@ input {
   cursor: pointer;
 }
 
-.bar-hit:hover .bar-shape {
-  opacity: 0.9;
+.bar-hit .bar-shape {
+  transition: opacity 120ms ease, filter 140ms ease;
+}
+
+.bar-hit:hover .bar-shape,
+.bar-hit.hovered .bar-shape {
+  filter: brightness(0.94);
 }
 
 .bar-hit.selected .bar-shape {
   stroke: rgba(255, 69, 34, 0.24);
   stroke-width: 3;
+}
+
+.bar-hit.selected:hover .bar-shape,
+.bar-hit.selected.hovered .bar-shape {
+  filter: brightness(1.04);
+}
+
+/* Gliding Obsidian Hover Card over Bar Chart */
+.chart-hover-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  min-width: 136px;
+  max-width: 196px;
+  padding: 8px 10px;
+  border-radius: 13px;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(255, 69, 34, 0.22), transparent 58%),
+    rgba(19, 20, 22, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.14);
+  color: #ffffff;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px) scale(0.97);
+  transition:
+    left 145ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 145ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 130ms ease,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chart-hover-card.visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.chart-hover-card.snap {
+  transition: opacity 130ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chc-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+
+.chc-pill {
+  height: 16px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.86);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chc-pill.peak {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.chc-val-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chc-val {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.chc-delta {
+  font-size: 9.5px;
+  font-weight: 600;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.56);
+  white-space: nowrap;
+}
+
+.chc-delta.up {
+  color: #ff7b5f;
+}
+
+.chc-bar-track {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 1px;
+}
+
+.chc-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+}
+
+.chc-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 9.5px;
+  color: rgba(255, 255, 255, 0.68);
+  font-variant-numeric: tabular-nums;
+}
+
+.chc-src-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.chc-src-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.chc-src-dot.dim {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 /* Bottom 4-up Mini Metric Pills (Protein / Fat / Carbs Dark Contrast Style) */
@@ -1812,7 +1969,7 @@ input {
   gap: 8px;
 }
 
-/* ==================== EMPTY / LOADING STATES ==================== */
+/* ==================== EMPTY / LOADING / SKELETON STATES ==================== */
 .inline-state-box {
   flex: 1;
   display: flex;
@@ -1841,6 +1998,402 @@ input {
   }
   50% {
     opacity: 1;
+  }
+}
+
+/* Shimmer primitives (Light & Obsidian Dark) */
+.skel {
+  display: inline-block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    #dde1ea 0%,
+    #eef0f5 44%,
+    #dde1ea 88%
+  );
+  background-size: 220% 100%;
+  animation: skelShimmer 1.35s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.skel-dark {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.2) 44%,
+    rgba(255, 255, 255, 0.08) 88%
+  );
+  background-size: 220% 100%;
+}
+
+.skel-pill {
+  border-radius: var(--radius-pill);
+}
+
+@keyframes skelShimmer {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+/* Subtle top sweep bar when cached data is visible and refreshing in background */
+.card-scan-bar {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 2px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(255, 69, 34, 0.12);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.card-scan-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: topScanSweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes topScanSweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(340%);
+  }
+}
+
+/* Scanning status pill badge */
+.chip-scanning {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.scan-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: dotPulse 1s ease-in-out infinite;
+}
+
+.prov-pct.loading {
+  min-width: 28px;
+  justify-content: center;
+  letter-spacing: 0.08em;
+  animation: pulseOpacity 1.05s ease-in-out infinite;
+}
+
+/* Hero & KPI Skeletons */
+.tag-light.is-loading {
+  gap: 5px;
+  color: var(--ink-2);
+}
+
+.kpi-val-skel {
+  width: 48px;
+  height: 18px;
+  border-radius: 6px;
+}
+
+.kpi-badge-skel {
+  width: 28px;
+  height: 14px;
+}
+
+/* Segmented Arc Gauge Radar Sweep */
+.gauge-tick-sweep {
+  opacity: 0;
+  animation: gaugeTickSweep 1.6s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 38ms);
+}
+
+@keyframes gaugeTickSweep {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  42% {
+    opacity: 0;
+  }
+}
+
+.gauge-center-loading {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.gauge-loading-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  animation: pulseOpacity 1.2s ease-in-out infinite;
+}
+
+.gauge-foot-pill.scanning {
+  background: #fff4f1;
+  border-color: rgba(255, 69, 34, 0.22);
+  color: #c93418;
+}
+
+/* Obsidian Card Skeleton & Refresh Spin */
+.obsidian-circle-btn.spinning svg {
+  animation: spin 780ms linear infinite;
+}
+
+.obsidian-skel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 14px;
+}
+
+.obsidian-ready-row {
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 10.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Hatched Track Scanning Animation */
+.hatched-track.scanning {
+  position: relative;
+  overflow: hidden;
+}
+
+.hatched-track.scanning::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.52) 48%,
+    transparent 100%
+  );
+  animation: trackSweep 1.35s ease-in-out infinite;
+}
+
+.model-leader-row.top-one .hatched-track.scanning::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 69, 34, 0.42) 48%,
+    transparent 100%
+  );
+}
+
+@keyframes trackSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Analytics Card Skeleton (Zero-Jump Matched Layout) */
+.legend-sq.pulsing {
+  animation: dotPulse 1.05s ease-in-out infinite;
+}
+
+.analytics-skel-stage {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 6px 8px 4px 2px;
+}
+
+.analytics-skel-yaxis {
+  width: 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 6px 0 22px;
+  flex-shrink: 0;
+}
+
+.analytics-skel-plot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.analytics-skel-bars {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid rgba(20, 21, 24, 0.06);
+}
+
+.analytics-skel-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+}
+
+.analytics-skel-capsule {
+  width: 100%;
+  max-width: 26px;
+  min-width: 14px;
+  border-radius: var(--radius-pill);
+  background: repeating-linear-gradient(
+    -45deg,
+    #e5e8ef 0px,
+    #e5e8ef 2px,
+    #eff1f6 2px,
+    #eff1f6 6px
+  );
+  animation: barBreath 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--bar-i, 0) * 90ms);
+}
+
+.analytics-skel-capsule.accent-hint {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 69, 34, 0.2) 0px,
+    rgba(255, 69, 34, 0.2) 2px,
+    rgba(255, 69, 34, 0.1) 2px,
+    rgba(255, 69, 34, 0.1) 6px
+  );
+}
+
+@keyframes barBreath {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scaleY(0.94);
+    transform-origin: bottom center;
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1);
+    transform-origin: bottom center;
+  }
+}
+
+.analytics-skel-labels {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 4px 6px 0;
+}
+
+.mini-pill-val-skel {
+  width: 44px;
+  height: 15px;
+  margin-top: 2px;
+  border-radius: 5px;
+}
+
+/* Models View Skeletons (Pools & Leaderboard) */
+.skel-card {
+  pointer-events: none;
+}
+
+.scan-inline-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 10.5px;
+  color: var(--ink-2);
+  flex-shrink: 0;
+}
+
+.scan-inline-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.scan-inline-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-inline-path {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-3);
+  flex-shrink: 0;
+}
+
+/* Smooth Entrance when data replaces skeleton */
+.data-fade-in {
+  animation: dataFadeIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes dataFadeIn {
+  from {
+    opacity: 0.35;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel,
+  .card-scan-bar::after,
+  .scan-dot,
+  .prov-pct.loading,
+  .gauge-tick-sweep,
+  .gauge-loading-title,
+  .hatched-track.scanning::after,
+  .analytics-skel-capsule,
+  .data-fade-in {
+    animation: none !important;
   }
 }
 

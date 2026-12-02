@@ -20,7 +20,7 @@
         "decorations": false,
         "alwaysOnTop": false,
         "skipTaskbar": true,
-        "center": true,
+        "center": false,
         "visible": false,
         "backgroundColor": "#f3f4f6"
       }

@@ -103,11 +103,20 @@
       openSettingsBtn: "Open Settings",
       checkQuotaBtn: "Check Quota Now",
       checkingBtn: (cli) => `Querying ${cli}…`,
+      checkingShort: "Checking",
+      scanningShort: "Scanning",
+      updatingShort: "Updating",
+      connectingCli: (cli) => `Connecting ${cli}…`,
+      queryingOfficialCli: (cli) => `Querying official ${cli} CLI…`,
       obsidianTitle: "Model\nPools",
       obsidianPoolsCount: (n) => (n === 1 ? "1 pool" : `${n} pools`),
       obsidianZeroOauth: "0 OAuth",
+      obsidianChecking: "Checking…",
       obsidianApiKey: "API Key",
       obsidianNotInstalled: "Not installed",
+      obsidianDetectedClis: (n) =>
+        n === 1 ? "1 official CLI ready" : `${n} official CLIs ready`,
+      obsidianReady: "Ready for first check",
       obsidianRefreshTitle: "Refresh active CLI quota",
       obsidianDetailTitle: "Inspect all model pools",
       analyticsTitle: "Token Analytics",
@@ -128,6 +137,9 @@
       chartMetricBreakdown: "Today Breakdown",
       turnsCount: (n) => `${n} turns`,
       avgPrefix: (v) => `avg ${v}`,
+      hoverPeak: "Peak",
+      hoverNoUsage: "No usage",
+      hoverVsAvg: (signed) => `${signed} vs avg`,
       tokInput: "Input",
       tokOutput: "Output",
       tokReason: "Think",
@@ -265,11 +277,19 @@
       openSettingsBtn: "前往设置",
       checkQuotaBtn: "立即查询额度",
       checkingBtn: (cli) => `正在查询 ${cli}…`,
+      checkingShort: "查询中",
+      scanningShort: "扫描中",
+      updatingShort: "更新中",
+      connectingCli: (cli) => `正在连接 ${cli}…`,
+      queryingOfficialCli: (cli) => `正在调用官方 ${cli} CLI…`,
       obsidianTitle: "模型额度池",
       obsidianPoolsCount: (n) => `${n} 个池`,
       obsidianZeroOauth: "0 OAuth",
+      obsidianChecking: "查询中",
       obsidianApiKey: "API Key",
       obsidianNotInstalled: "未安装",
+      obsidianDetectedClis: (n) => `已检测到 ${n} 个官方 CLI`,
+      obsidianReady: "等待首次查询",
       obsidianRefreshTitle: "立即刷新当前 CLI 额度",
       obsidianDetailTitle: "查看全部模型明细",
       analyticsTitle: "Token 消耗趋势",
@@ -290,6 +310,9 @@
       chartMetricBreakdown: "今日构成",
       turnsCount: (n) => `${n} 轮对话`,
       avgPrefix: (v) => `均 ${v}`,
+      hoverPeak: "峰值",
+      hoverNoUsage: "暂无消耗",
+      hoverVsAvg: (signed) => `较均值 ${signed}`,
       tokInput: "输入",
       tokOutput: "输出",
       tokReason: "思考",
@@ -382,15 +405,20 @@
   const state = {
     view: null,
     activeView: "overview", // "overview" | "models" | "settings"
-    gaugeWindow: "5h", // "5h" | "weekly"
+    gaugeWindow: "weekly", // "weekly" | "5h" (weekly prioritized by default)
     tokenScope: "current", // "current" | "all"
     tokenRange: "last_7d", // "today" | "last_7d" | "last_30d"
     tokenSource: "all", // "all" | "antigravity" | "gemini" | "codex" | "claude"
     selectedBarIdx: null,
     currentSeries: [],
+    currentSeriesMeta: null,
     tokenReport: null,
+    tokenCache: new Map(),
     tokenScanning: false,
     showTokenLoading: false,
+    tokenSkeletonShownAt: 0,
+    tokenHoldTimer: null,
+    justHydratedTokens: false,
     tokenError: null,
     uiError: null,
     tokenScanSeq: 0,
@@ -661,10 +689,19 @@
     }
     const primary = getPrimaryGroup(snap, pState.provider);
     if (!primary) return null;
-    const win = primary.five_hour || primary.weekly;
+    // Weekly remaining quota is primary across the top bar and agent pills;
+    // fall back to 5-hour window only when a provider has no weekly pool.
+    const win = primary.weekly || primary.five_hour;
     if (!win) return null;
     const pct = clampPct(win.remaining_percent);
     return { text: `${Math.round(pct)}%`, low: pct <= 35 };
+  }
+
+  function getScanPathHint() {
+    if (state.tokenScope === "all") {
+      return "~/.gemini · ~/.codex · ~/.claude";
+    }
+    return getProviderMeta(getActiveProvider()).logHint;
   }
 
   function getEffectiveTokenSource() {
@@ -814,12 +851,16 @@
       const summary = getProviderBadgeSummary(pState);
       if (summary) {
         pctEl.textContent = summary.text;
-        pctEl.classList.remove("hidden");
+        pctEl.classList.remove("hidden", "loading");
         pctEl.classList.toggle("low", summary.low);
+      } else if (refreshing) {
+        pctEl.textContent = "···";
+        pctEl.classList.remove("hidden", "low");
+        pctEl.classList.add("loading");
       } else {
         pctEl.textContent = "";
         pctEl.classList.add("hidden");
-        pctEl.classList.remove("low");
+        pctEl.classList.remove("low", "loading");
       }
 
       const meta = getProviderMeta(pid);
@@ -916,12 +957,19 @@
     const mask = !!view?.settings?.mask_account;
 
     const rawEmail = snap?.account || "";
-    const shownEmail = rawEmail
-      ? mask
-        ? maskEmail(rawEmail)
-        : rawEmail
-      : dict.accountUnchecked;
-    $("tag-account").textContent = shownEmail;
+    const accountEl = $("tag-account");
+    if (!rawEmail && pState?.refreshing) {
+      accountEl.classList.add("is-loading");
+      accountEl.innerHTML = `<span class="scan-dot"></span>${escapeHtml(dict.connectingCli(meta.cliName))}`;
+    } else {
+      accountEl.classList.remove("is-loading");
+      const shownEmail = rawEmail
+        ? mask
+          ? maskEmail(rawEmail)
+          : rawEmail
+        : dict.accountUnchecked;
+      accountEl.textContent = shownEmail;
+    }
 
     const planEl = $("tag-plan");
     const planInfo = formatPlanTier(snap?.plan, activePid);
@@ -942,11 +990,13 @@
       ? `${meta.engineBadge} · v${snap.cli_version}`
       : meta.engineBadge;
 
-    // 3 inline KPIs on the right
+    // 3 inline KPIs on the right (Weekly first, 5-Hour second, Tokens third)
     const fivePct = primary?.five_hour?.remaining_percent;
     const wkPct = primary?.weekly?.remaining_percent;
     const rangeData = getActiveRangeData();
     const totals = getSourceTotals(rangeData);
+    const quotaLoading = !!(pState?.refreshing && !primary);
+    const tokenLoading = !!(state.tokenScanning && !totals && state.showTokenLoading);
 
     const fiveVal = fivePct != null ? formatCompactPct(fivePct) : "--";
     const wkVal = wkPct != null ? formatCompactPct(wkPct) : "--";
@@ -964,50 +1014,46 @@
         ? Math.max(...alertThresholds)
         : 10;
 
-    const fiveBadge =
-      fivePct != null
-        ? fivePct <= 5
+    const wkBadge =
+      wkPct != null
+        ? wkPct <= 5
           ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiCritical)}</span>`
-          : `<span class="kpi-badge ${fivePct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
-              escapeHtml(fivePct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
+          : `<span class="kpi-badge ${wkPct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
+              escapeHtml(wkPct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
             }</span>`
         : "";
 
-    const wkBadge =
-      wkPct == null
+    const fiveBadge =
+      fivePct == null
         ? ""
-        : fivePct == null
-          ? wkPct <= 5
+        : wkPct == null
+          ? fivePct <= 5
             ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiCritical)}</span>`
-            : `<span class="kpi-badge ${wkPct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
-                escapeHtml(wkPct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
+            : `<span class="kpi-badge ${fivePct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
+                escapeHtml(fivePct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
               }</span>`
-          : wkPct <= maxAlertThreshold
-            ? `<span class="kpi-badge ${wkPct <= 5 ? "critical" : ""}">${escapeHtml(
-                wkPct <= 5 ? dict.kpiCritical : dict.kpiLow
+          : fivePct <= maxAlertThreshold
+            ? `<span class="kpi-badge ${fivePct <= 5 ? "critical" : ""}">${escapeHtml(
+                fivePct <= 5 ? dict.kpiCritical : dict.kpiLow
               )}</span>`
             : "";
 
     const fiveHourLabel =
       (dict.kpiFiveHour && dict.kpiFiveHour[activePid]) || "5-Hour";
 
-    $("inline-kpis").innerHTML = `
-      <div class="kpi-item">
-        <span class="kpi-icon" aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
-            <path d="M8 2.2A5.8 5.8 0 1 1 2.2 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <path d="M8 5v3.2l2.1 1.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <div class="kpi-meta">
-          <div class="kpi-val-row">
-            <span class="kpi-val">${escapeHtml(fiveVal)}</span>
-            ${fiveBadge}
-          </div>
-          <span class="kpi-label">${escapeHtml(fiveHourLabel)}</span>
-        </div>
-      </div>
+    const wkValRowHtml = quotaLoading
+      ? `<span class="skel kpi-val-skel"></span><span class="skel skel-pill kpi-badge-skel"></span>`
+      : `<span class="kpi-val">${escapeHtml(wkVal)}</span>${wkBadge}`;
 
+    const fiveValRowHtml = quotaLoading
+      ? `<span class="skel kpi-val-skel"></span>`
+      : `<span class="kpi-val">${escapeHtml(fiveVal)}</span>${fiveBadge}`;
+
+    const tokValRowHtml = tokenLoading
+      ? `<span class="skel kpi-val-skel"></span><span class="kpi-unit">${escapeHtml(dict.kpiOffline)}</span>`
+      : `<span class="kpi-val">${escapeHtml(tokVal)}</span><span class="kpi-unit">${escapeHtml(dict.kpiOffline)}</span>`;
+
+    $("inline-kpis").innerHTML = `
       <div class="kpi-item">
         <span class="kpi-icon" aria-hidden="true">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
@@ -1017,10 +1063,24 @@
         </span>
         <div class="kpi-meta">
           <div class="kpi-val-row">
-            <span class="kpi-val">${escapeHtml(wkVal)}</span>
-            ${wkBadge}
+            ${wkValRowHtml}
           </div>
           <span class="kpi-label">${escapeHtml(dict.kpiWeekly)}</span>
+        </div>
+      </div>
+
+      <div class="kpi-item">
+        <span class="kpi-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none">
+            <path d="M8 2.2A5.8 5.8 0 1 1 2.2 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M8 5v3.2l2.1 1.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div class="kpi-meta">
+          <div class="kpi-val-row">
+            ${fiveValRowHtml}
+          </div>
+          <span class="kpi-label">${escapeHtml(fiveHourLabel)}</span>
         </div>
       </div>
 
@@ -1032,8 +1092,7 @@
         </span>
         <div class="kpi-meta">
           <div class="kpi-val-row">
-            <span class="kpi-val">${escapeHtml(tokVal)}</span>
-            <span class="kpi-unit">${escapeHtml(dict.kpiOffline)}</span>
+            ${tokValRowHtml}
           </div>
           <span class="kpi-label">${escapeHtml(dict.kpiTokens(getRangeLabel(state.tokenRange)))}</span>
         </div>
@@ -1041,9 +1100,10 @@
     `;
   }
 
-  function buildSegmentedGaugeSvg(pct) {
+  function buildSegmentedGaugeSvg(pct, options = {}) {
+    const scanning = !!options.scanning;
     const totalTicks = 26;
-    const filledTicks = Math.round((clampPct(pct) / 100) * totalTicks);
+    const filledTicks = scanning ? 0 : Math.round((clampPct(pct) / 100) * totalTicks);
     const cx = 112;
     const cy = 108;
     const rInner = 74;
@@ -1058,14 +1118,19 @@
       const y1 = (cy - Math.sin(rad) * rInner).toFixed(2);
       const x2 = (cx + Math.cos(rad) * rOuter).toFixed(2);
       const y2 = (cy - Math.sin(rad) * rOuter).toFixed(2);
-      const active = i < filledTicks;
-      const stroke = active ? "#FF4522" : "#E4E6EC";
-      const opacity = active ? (0.82 + (i / totalTicks) * 0.18).toFixed(2) : "1";
-      ticksSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="5.3" stroke-linecap="round" />`;
+      if (scanning) {
+        ticksSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#E4E6EC" stroke-width="5.3" stroke-linecap="round" />`;
+        ticksSvg += `<line class="gauge-tick-sweep" style="--i:${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#FF4522" stroke-width="5.3" stroke-linecap="round" />`;
+      } else {
+        const active = i < filledTicks;
+        const stroke = active ? "#FF4522" : "#E4E6EC";
+        const opacity = active ? (0.82 + (i / totalTicks) * 0.18).toFixed(2) : "1";
+        ticksSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="5.3" stroke-linecap="round" />`;
+      }
     }
 
     return `
-      <svg class="gauge-svg" viewBox="0 0 224 122" aria-hidden="true">
+      <svg class="gauge-svg ${scanning ? "scanning" : ""}" viewBox="0 0 224 122" aria-hidden="true">
         ${ticksSvg}
       </svg>
     `;
@@ -1184,7 +1249,35 @@
       return;
     }
 
-    // Case 3: CLI detected, but quota has not been fetched yet
+    // Case 3: CLI detected, currently querying for the first time -> Radar sweep gauge
+    if (!primary && pState?.refreshing) {
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-scanning">
+            <span class="scan-dot"></span>
+            <span>${escapeHtml(dict.checkingShort)}</span>
+          </span>
+        </div>
+
+        <div class="gauge-stage">
+          ${buildSegmentedGaugeSvg(0, { scanning: true })}
+          <div class="gauge-center">
+            <div class="gauge-center-loading">
+              <span class="gauge-loading-title">${escapeHtml(dict.checkingShort)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="gauge-foot-pill scanning">
+          <span class="scan-dot"></span>
+          <span>${escapeHtml(dict.queryingOfficialCli(meta.cliName))}</span>
+        </div>
+      `;
+      return;
+    }
+
+    // Case 3b: CLI detected, but quota has not been fetched yet (e.g. manual mode first open)
     if (!primary) {
       card.innerHTML = `
         <div class="card-head">
@@ -1194,8 +1287,8 @@
         <div class="gauge-empty">
           ${buildSegmentedGaugeSvg(0)}
           <p class="gauge-empty-sub">${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</p>
-          <button type="button" class="pill-btn-dark" id="btn-inline-check" ${pState?.refreshing ? "disabled" : ""}>
-            ${escapeHtml(pState?.refreshing ? dict.checkingBtn(meta.cliName) : dict.checkQuotaBtn)}
+          <button type="button" class="pill-btn-accent" id="btn-inline-check">
+            ${escapeHtml(dict.checkQuotaBtn)}
           </button>
         </div>
       `;
@@ -1204,7 +1297,7 @@
       return;
     }
 
-    // Case 4: Live/cached quota available (handles dual-window & single-window cleanly)
+    // Case 4: Live/cached quota available (handles dual-window & single-window cleanly; weekly first)
     const has5h = !!primary.five_hour;
     const hasWk = !!primary.weekly;
     const effectiveWindow = getEffectiveGaugeWindow(primary);
@@ -1220,8 +1313,8 @@
     if (has5h && hasWk) {
       windowControlHtml = `
         <div class="gauge-toggle" role="radiogroup">
-          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(dict.gauge5h)}</button>
           <button type="button" class="gauge-toggle-btn ${effectiveWindow === "weekly" ? "active" : ""}" data-gw="weekly">${escapeHtml(dict.gaugeWk)}</button>
+          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(dict.gauge5h)}</button>
         </div>
       `;
     } else if (hasWk) {
@@ -1230,7 +1323,12 @@
       windowControlHtml = `<span class="chip-muted">${escapeHtml(dict.gauge5h)}</span>`;
     }
 
+    const scanBarHtml = pState?.refreshing
+      ? `<div class="card-scan-bar" aria-hidden="true"></div>`
+      : "";
+
     card.innerHTML = `
+      ${scanBarHtml}
       <div class="card-head">
         <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
         <div class="gauge-head-right">
@@ -1278,10 +1376,15 @@
     const pState = getProviderState(view, activePid);
     const snap = pState?.snapshot;
     const groups = snap?.groups || [];
+    const detectedCount = PROVIDERS.filter(
+      (pid) => !!getProviderState(view, pid)?.detected_path
+    ).length;
 
     let badgeText = dict.obsidianZeroOauth;
     if (groups.length) {
       badgeText = dict.obsidianPoolsCount(groups.length);
+    } else if (pState?.refreshing) {
+      badgeText = dict.obsidianChecking;
     } else if (isApiKeyMode(snap)) {
       badgeText = String(snap?.plan || dict.obsidianApiKey).trim() || dict.obsidianApiKey;
     } else if (!pState?.detected_path) {
@@ -1291,11 +1394,11 @@
     const poolRows = groups.slice(0, 2).map((g) => {
       const shortName = shortenPoolName(g.name, activePid);
       const vals = [];
-      if (g.five_hour) {
-        vals.push(`<span>5H ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
-      }
       if (g.weekly) {
         vals.push(`<span>W ${escapeHtml(formatCompactPct(g.weekly.remaining_percent))}</span>`);
+      }
+      if (g.five_hour) {
+        vals.push(`<span>5H ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
       }
       const valsHtml = vals.length
         ? vals.join(`<span class="obsidian-pool-dim">·</span>`)
@@ -1308,12 +1411,36 @@
       `;
     });
 
-    const fallbackLine = pState?.detected_path || meta.engineBadge;
-    const bodyHtml = poolRows.length
-      ? `<div class="obsidian-pools">${poolRows.join("")}</div>`
-      : `<div class="obsidian-pools"><div class="obsidian-pool-row"><span class="obsidian-pool-name">${escapeHtml(
-          fallbackLine
-        )}</span></div></div>`;
+    let bodyHtml;
+    if (poolRows.length) {
+      bodyHtml = `<div class="obsidian-pools">${poolRows.join("")}</div>`;
+    } else if (pState?.refreshing) {
+      bodyHtml = `
+        <div class="obsidian-pools" aria-hidden="true">
+          <div class="obsidian-skel-row">
+            <span class="skel skel-dark" style="width:46%;height:9px"></span>
+            <span class="skel skel-dark" style="width:32%;height:9px"></span>
+          </div>
+          <div class="obsidian-skel-row">
+            <span class="skel skel-dark" style="width:38%;height:9px"></span>
+            <span class="skel skel-dark" style="width:26%;height:9px"></span>
+          </div>
+        </div>
+      `;
+    } else {
+      const summaryLine = detectedCount > 0
+        ? dict.obsidianDetectedClis(detectedCount)
+        : meta.engineBadge;
+      const summaryTooltip = pState?.detected_path || meta.engineBadge;
+      bodyHtml = `
+        <div class="obsidian-pools">
+          <div class="obsidian-pool-row">
+            <span class="obsidian-pool-name" title="${escapeHtml(summaryTooltip)}">${escapeHtml(summaryLine)}</span>
+            <span class="obsidian-pool-dim">${escapeHtml(dict.obsidianReady)}</span>
+          </div>
+        </div>
+      `;
+    }
 
     const activeIdx = Math.max(0, PROVIDERS.indexOf(activePid));
     const dotsHtml = PROVIDERS.map(
@@ -1331,7 +1458,7 @@
 
       <div class="obsidian-bottom">
         <div class="obsidian-actions">
-          <button type="button" class="obsidian-circle-btn" id="btn-obs-refresh" title="${escapeHtml(dict.obsidianRefreshTitle)}">
+          <button type="button" class="obsidian-circle-btn ${pState?.refreshing ? "spinning" : ""}" id="btn-obs-refresh" title="${escapeHtml(dict.obsidianRefreshTitle)}">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
               <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.5v2.4h-2.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -1398,12 +1525,18 @@
 
     // For Today: render 4-capsule breakdown chart (Input / Cache / Output / Think)
     if (state.tokenRange === "today") {
-      return [
-        { label: dict.tokInput, detail: dict.tokInput, value: sourceTotals.input_tokens || 0 },
-        { label: dict.tokCache, detail: dict.tokCache, value: sourceTotals.cached_input_tokens || 0 },
-        { label: dict.tokOutput, detail: dict.tokOutput, value: sourceTotals.output_tokens || 0 },
-        { label: dict.tokReason, detail: dict.tokReason, value: sourceTotals.reasoning_tokens || 0 },
+      const items = [
+        { label: dict.tokInput, detail: dict.tokInput, title: dict.tokInput, value: sourceTotals.input_tokens || 0 },
+        { label: dict.tokCache, detail: dict.tokCache, title: dict.tokCache, value: sourceTotals.cached_input_tokens || 0 },
+        { label: dict.tokOutput, detail: dict.tokOutput, title: dict.tokOutput, value: sourceTotals.output_tokens || 0 },
+        { label: dict.tokReason, detail: dict.tokReason, title: dict.tokReason, value: sourceTotals.reasoning_tokens || 0 },
       ];
+      const total = items.reduce((acc, it) => acc + it.value, 0);
+      return items.map((it) => ({
+        ...it,
+        sharePct: total > 0 ? (it.value / total) * 100 : 0,
+        breakdown: [],
+      }));
     }
 
     const daily = rangeData.daily || [];
@@ -1416,36 +1549,59 @@
       return d.total_tokens || 0;
     };
 
+    const collectBreakdown = (slice) => {
+      if (src !== "all") return [];
+      const sums = [
+        { label: "Agy", value: slice.reduce((a, d) => a + (d.antigravity_tokens || 0), 0) },
+        { label: "Gemini", value: slice.reduce((a, d) => a + (d.gemini_tokens || 0), 0) },
+        { label: "Codex", value: slice.reduce((a, d) => a + (d.codex_tokens || 0), 0) },
+        { label: "Claude", value: slice.reduce((a, d) => a + (d.claude_tokens || 0), 0) },
+      ].filter((x) => x.value > 0);
+      sums.sort((a, b) => b.value - a.value);
+      return sums.length >= 2 ? sums.slice(0, 3) : [];
+    };
+
+    let series;
     if (state.tokenRange === "last_7d") {
-      return daily.map((d) => {
+      series = daily.map((d) => {
         const dt = parseMonthDayDate(d.date);
         const wd = dt ? dict.weekdays[dt.getDay()] : d.date;
         const mmdd = d.date.length === 10 ? d.date.slice(5) : d.date;
         return {
           label: wd,
           detail: mmdd,
+          title: `${wd} · ${mmdd}`,
           value: pickVal(d),
+          breakdown: collectBreakdown([d]),
         };
       });
+    } else {
+      // For 30D: bucket into 10 clean 3-day capsules
+      series = [];
+      const chunkSize = 3;
+      for (let i = 0; i < daily.length; i += chunkSize) {
+        const slice = daily.slice(i, i + chunkSize);
+        const sum = slice.reduce((acc, item) => acc + pickVal(item), 0);
+        const firstRaw = slice[0]?.date || "";
+        const lastRaw = slice[slice.length - 1]?.date || "";
+        const first = firstRaw.length === 10 ? firstRaw.slice(5) : firstRaw;
+        const last = lastRaw.length === 10 ? lastRaw.slice(5) : lastRaw;
+        const detail = first === last ? first : `${first}~${last}`;
+        series.push({
+          label: first.replace("-", "/"),
+          detail,
+          title: detail,
+          value: sum,
+          breakdown: collectBreakdown(slice),
+        });
+      }
     }
 
-    // For 30D: bucket into 10 clean 3-day capsules
-    const buckets = [];
-    const chunkSize = 3;
-    for (let i = 0; i < daily.length; i += chunkSize) {
-      const slice = daily.slice(i, i + chunkSize);
-      const sum = slice.reduce((acc, item) => acc + pickVal(item), 0);
-      const firstRaw = slice[0]?.date || "";
-      const lastRaw = slice[slice.length - 1]?.date || "";
-      const first = firstRaw.length === 10 ? firstRaw.slice(5) : firstRaw;
-      const last = lastRaw.length === 10 ? lastRaw.slice(5) : lastRaw;
-      buckets.push({
-        label: first.replace("-", "/"),
-        detail: first === last ? first : `${first}~${last}`,
-        value: sum,
-      });
-    }
-    return buckets;
+    const total = series.reduce((acc, it) => acc + it.value, 0);
+    return series.map((it) => ({
+      ...it,
+      sharePct: total > 0 ? (it.value / total) * 100 : 0,
+    }));
   }
 
   function renderHatchedCapsuleSvg(series, selectedIdx) {
@@ -1614,13 +1770,121 @@
     `;
   }
 
+  function buildAnalyticsSkeletonHtml(dict, metricLabel) {
+    const heights =
+      state.tokenRange === "today"
+        ? [52, 86, 42, 64]
+        : state.tokenRange === "last_30d"
+          ? [38, 62, 48, 84, 56, 44, 72, 92, 60, 50]
+          : [44, 68, 52, 88, 60, 40, 74];
+    const peakIdx = heights.indexOf(Math.max(...heights));
+    const barsHtml = heights
+      .map(
+        (h, i) => `
+          <div class="analytics-skel-col">
+            <div class="analytics-skel-capsule ${i === peakIdx ? "accent-hint" : ""}" style="height:${h}%;--bar-i:${i}"></div>
+          </div>
+        `
+      )
+      .join("");
+    const labelsHtml = heights
+      .map(() => `<span class="skel" style="width:18px;height:7px"></span>`)
+      .join("");
+
+    return `
+      <div class="chart-subbar">
+        <div class="chart-legend-left">
+          <span class="legend-sq pulsing"></span>
+          <span class="chart-metric-name">${escapeHtml(metricLabel)}</span>
+          <span class="skel skel-pill" style="width:54px;height:18px"></span>
+          <span class="skel skel-pill" style="width:62px;height:18px"></span>
+        </div>
+        <span class="scan-inline-path" title="${escapeHtml(dict.tokensScanning)}">${escapeHtml(getScanPathHint())}</span>
+      </div>
+
+      <div class="analytics-skel-stage" aria-hidden="true">
+        <div class="analytics-skel-yaxis">
+          <span class="skel" style="width:24px;height:8px"></span>
+          <span class="skel" style="width:20px;height:8px"></span>
+          <span class="skel" style="width:22px;height:8px"></span>
+          <span class="skel" style="width:12px;height:8px"></span>
+        </div>
+        <div class="analytics-skel-plot">
+          <div class="analytics-skel-bars">${barsHtml}</div>
+          <div class="analytics-skel-labels">${labelsHtml}</div>
+        </div>
+      </div>
+
+      <div class="mini-pills-grid">
+        <div class="mini-pill-card">
+          <span class="mini-pill-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
+              <path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <div class="mini-pill-copy">
+            <span class="mini-pill-lbl">${escapeHtml(dict.tokInput)}</span>
+            <span class="skel mini-pill-val-skel"></span>
+          </div>
+        </div>
+
+        <div class="mini-pill-card">
+          <span class="mini-pill-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
+              <path d="M8 3.5v9M4.5 9L8 12.5 11.5 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <div class="mini-pill-copy">
+            <span class="mini-pill-lbl">${escapeHtml(dict.tokOutput)}</span>
+            <span class="skel mini-pill-val-skel"></span>
+          </div>
+        </div>
+
+        <div class="mini-pill-card">
+          <span class="mini-pill-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
+              <circle cx="8" cy="7" r="3.6" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M6.4 12.6h3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <div class="mini-pill-copy">
+            <span class="mini-pill-lbl">${escapeHtml(dict.tokReason)}</span>
+            <span class="skel mini-pill-val-skel"></span>
+          </div>
+        </div>
+
+        <div class="mini-pill-card featured">
+          <span class="mini-pill-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
+              <ellipse cx="8" cy="4.8" rx="4.5" ry="2" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M3.5 4.8v6.4c0 1.1 2 2 4.5 2s4.5-.9 4.5-2V4.8" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+          </span>
+          <div class="mini-pill-copy">
+            <span class="mini-pill-lbl">${escapeHtml(dict.tokCache)}</span>
+            <span class="skel skel-dark mini-pill-val-skel"></span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderAnalyticsCard() {
     const dict = t();
     const card = $("analytics-card");
     const rangeData = getActiveRangeData();
     const totals = getSourceTotals(rangeData);
+    const metricLabel =
+      state.tokenRange === "today"
+        ? dict.chartMetricBreakdown
+        : dict.chartMetricTotal;
+
+    const scanBarHtml = state.tokenScanning
+      ? `<div class="card-scan-bar" aria-hidden="true"></div>`
+      : "";
 
     const headerHtml = `
+      ${scanBarHtml}
       <div class="card-head">
         <h2 class="card-title">${escapeHtml(dict.analyticsTitle)}</h2>
         <div class="analytics-head-controls">
@@ -1642,10 +1906,7 @@
     if (state.tokenScanning && !state.tokenReport) {
       card.innerHTML = `
         ${headerHtml}
-        <div class="inline-state-box">
-          ${state.showTokenLoading ? '<div class="pulse-bar"></div>' : ""}
-          <span>${escapeHtml(dict.tokensScanning)}</span>
-        </div>
+        ${buildAnalyticsSkeletonHtml(dict, metricLabel)}
       `;
       state.currentSeries = [];
       wireAnalyticsControls(card);
@@ -1670,21 +1931,27 @@
     series.forEach((s, idx) => {
       if (s.value >= series[peakIdx].value) peakIdx = idx;
     });
+    const nonZero = series.filter((s) => s.value > 0);
+    const avgVal = nonZero.length
+      ? nonZero.reduce((acc, item) => acc + item.value, 0) / nonZero.length
+      : 0;
+    state.currentSeriesMeta = {
+      total: series.reduce((acc, item) => acc + item.value, 0),
+      avgVal,
+      peakIdx,
+      isToday: state.tokenRange === "today",
+    };
     const selectedIdx =
       state.selectedBarIdx != null && state.selectedBarIdx < series.length
         ? state.selectedBarIdx
         : peakIdx;
     const selectedItem = series[selectedIdx] || series[0];
-
-    const metricLabel =
-      state.tokenRange === "today"
-        ? dict.chartMetricBreakdown
-        : dict.chartMetricTotal;
+    const fadeClass = state.justHydratedTokens ? "data-fade-in" : "";
 
     card.innerHTML = `
       ${headerHtml}
 
-      <div class="chart-subbar">
+      <div class="chart-subbar ${fadeClass}">
         <div class="chart-legend-left">
           <span class="legend-sq"></span>
           <span class="chart-metric-name">${escapeHtml(metricLabel)}</span>
@@ -1696,11 +1963,12 @@
         )}</span>
       </div>
 
-      <div class="chart-stage">
+      <div class="chart-stage ${fadeClass}">
         ${renderHatchedCapsuleSvg(series, selectedIdx)}
+        <div class="chart-hover-card" id="chart-hover-card" role="tooltip" aria-hidden="true"></div>
       </div>
 
-      <div class="mini-pills-grid">
+      <div class="mini-pills-grid ${fadeClass}">
         <div class="mini-pill-card">
           <span class="mini-pill-icon" aria-hidden="true">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
@@ -1756,6 +2024,60 @@
     wireAnalyticsControls(card);
   }
 
+  function buildBarHoverCardHtml(item, idx) {
+    const dict = t();
+    const meta = state.currentSeriesMeta || { avgVal: 0, peakIdx: -1, isToday: false };
+    const isPeak = idx === meta.peakIdx && item.value > 0 && !meta.isToday;
+    const shareText = item.sharePct >= 0.1
+      ? `${item.sharePct >= 10 ? item.sharePct.toFixed(0) : item.sharePct.toFixed(1)}%`
+      : item.value > 0
+        ? "<0.1%"
+        : "0%";
+
+    const pillHtml = isPeak
+      ? `<span class="chc-pill peak">${escapeHtml(dict.hoverPeak)}</span>`
+      : `<span class="chc-pill">${escapeHtml(shareText)}</span>`;
+
+    let deltaHtml = "";
+    if (item.value === 0) {
+      deltaHtml = `<span class="chc-delta">${escapeHtml(dict.hoverNoUsage)}</span>`;
+    } else if (!meta.isToday && meta.avgVal > 0) {
+      const diffPct = Math.round(((item.value - meta.avgVal) / meta.avgVal) * 100);
+      const signed = `${diffPct >= 0 ? "+" : ""}${diffPct}%`;
+      deltaHtml = `<span class="chc-delta ${diffPct >= 0 ? "up" : ""}">${escapeHtml(dict.hoverVsAvg(signed))}</span>`;
+    } else if (meta.isToday) {
+      deltaHtml = `<span class="chc-delta">${escapeHtml(shareText)}</span>`;
+    }
+
+    const shareBarHtml =
+      meta.isToday && item.value > 0
+        ? `<div class="chc-bar-track"><div class="chc-bar-fill" style="width:${Math.max(4, Math.min(100, item.sharePct)).toFixed(1)}%"></div></div>`
+        : "";
+
+    const breakdownHtml =
+      Array.isArray(item.breakdown) && item.breakdown.length >= 2
+        ? `<div class="chc-breakdown">${item.breakdown
+            .map(
+              (b, bIdx) =>
+                `<span class="chc-src-item"><span class="chc-src-dot ${bIdx > 0 ? "dim" : ""}"></span>${escapeHtml(b.label)} ${escapeHtml(formatTokens(b.value))}</span>`
+            )
+            .join("")}</div>`
+        : "";
+
+    return `
+      <div class="chc-head">
+        <span class="chc-title">${escapeHtml(item.title || item.detail)}</span>
+        ${pillHtml}
+      </div>
+      <div class="chc-val-row">
+        <span class="chc-val">${escapeHtml(formatTokens(item.value))}</span>
+        ${deltaHtml}
+      </div>
+      ${shareBarHtml}
+      ${breakdownHtml}
+    `;
+  }
+
   function wireAnalyticsControls(card) {
     card.querySelectorAll(".scope-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1788,7 +2110,76 @@
       });
     });
 
+    const stage = card.querySelector(".chart-stage");
+    const hoverCard = card.querySelector("#chart-hover-card");
+
+    const hideHoverCard = () => {
+      card.querySelectorAll(".bar-hit.hovered").forEach((n) => n.classList.remove("hovered"));
+      if (hoverCard) {
+        hoverCard.classList.remove("visible");
+        hoverCard.setAttribute("aria-hidden", "true");
+      }
+    };
+
+    const showHoverCardFor = (el) => {
+      if (!stage || !hoverCard) return;
+      const idx = Number(el.dataset.barIdx);
+      const item = state.currentSeries[idx];
+      if (!item) return;
+
+      card.querySelectorAll(".bar-hit").forEach((n) => {
+        n.classList.toggle("hovered", n === el);
+      });
+
+      hoverCard.innerHTML = buildBarHoverCardHtml(item, idx);
+
+      const stageRect = stage.getBoundingClientRect();
+      const shape = el.querySelector(".bar-shape") || el;
+      const shapeRect = shape.getBoundingClientRect();
+      const tipW = hoverCard.offsetWidth || 148;
+      const tipH = hoverCard.offsetHeight || 58;
+      const barCenterX = shapeRect.left - stageRect.left + shapeRect.width / 2;
+      const barTopY = shapeRect.top - stageRect.top;
+      const pad = 6;
+
+      let left;
+      let top;
+      if (barTopY >= tipH + 10) {
+        // Enough headroom above the bar cap -> float centered directly above it
+        left = barCenterX - tipW / 2;
+        top = barTopY - tipH - 8;
+      } else {
+        // Tall bar -> glide neatly beside its upper half so neither bar nor card is clipped
+        const barLeftX = shapeRect.left - stageRect.left;
+        const barRightX = shapeRect.right - stageRect.left;
+        const placeLeft = barCenterX > stageRect.width * 0.52;
+        left = placeLeft ? barLeftX - tipW - 10 : barRightX + 10;
+        top = Math.max(2, Math.min(stageRect.height - tipH - 22, barTopY + 4));
+      }
+
+      left = Math.max(pad, Math.min(stageRect.width - tipW - pad, left));
+      top = Math.max(2, Math.min(stageRect.height - tipH - 2, top));
+
+      const wasVisible = hoverCard.classList.contains("visible");
+      if (!wasVisible) {
+        hoverCard.classList.add("snap");
+      }
+      hoverCard.style.left = `${left.toFixed(1)}px`;
+      hoverCard.style.top = `${top.toFixed(1)}px`;
+      if (!wasVisible) {
+        void hoverCard.offsetWidth;
+        hoverCard.classList.remove("snap");
+      }
+      hoverCard.classList.add("visible");
+      hoverCard.setAttribute("aria-hidden", "false");
+    };
+
+    if (stage) {
+      stage.addEventListener("mouseleave", hideHoverCard);
+    }
+
     card.querySelectorAll(".bar-hit").forEach((el) => {
+      el.addEventListener("mouseenter", () => showHoverCardFor(el));
       el.addEventListener("click", () => {
         const nextIdx = Number(el.dataset.barIdx);
         state.selectedBarIdx = nextIdx;
@@ -1815,6 +2206,7 @@
         if (readout && chosen) {
           readout.textContent = `${chosen.detail} · ${formatTokens(chosen.value)}`;
         }
+        showHoverCardFor(el);
       });
     });
   }
@@ -1839,6 +2231,89 @@
           <span>${escapeHtml(resetText)}</span>
         </div>
       </div>
+    `;
+  }
+
+  function buildPoolsSkeletonHtml(dict, cliName) {
+    const skelBox = (titleW, subW) => `
+      <div class="pool-box skel-card" aria-hidden="true">
+        <div class="pool-box-head">
+          <span class="skel" style="width:${titleW};height:13px"></span>
+          <span class="skel skel-pill" style="width:52px;height:20px"></span>
+        </div>
+        <span class="skel" style="width:${subW};height:10px"></span>
+        <div class="hatched-bar-block">
+          <div class="hatched-bar-top">
+            <span class="skel" style="width:72px;height:11px"></span>
+            <span class="skel" style="width:46px;height:12px"></span>
+          </div>
+          <div class="hatched-track scanning"></div>
+          <div class="hatched-bar-sub">
+            <span class="skel" style="width:58px;height:9px"></span>
+            <span class="skel" style="width:74px;height:9px"></span>
+          </div>
+        </div>
+        <div class="hatched-bar-block">
+          <div class="hatched-bar-top">
+            <span class="skel" style="width:84px;height:11px"></span>
+            <span class="skel" style="width:46px;height:12px"></span>
+          </div>
+          <div class="hatched-track scanning"></div>
+          <div class="hatched-bar-sub">
+            <span class="skel" style="width:54px;height:9px"></span>
+            <span class="skel" style="width:66px;height:9px"></span>
+          </div>
+        </div>
+      </div>
+    `;
+    return `
+      <div class="scan-inline-meta">
+        <span class="scan-inline-left">
+          <span class="scan-dot"></span>
+          <span class="scan-inline-text">${escapeHtml(dict.queryingOfficialCli(cliName))}</span>
+        </span>
+      </div>
+      <div class="scroll-stack">
+        ${skelBox("44%", "62%")}
+        ${skelBox("36%", "48%")}
+      </div>
+    `;
+  }
+
+  function buildLeaderboardSkeletonHtml(dict) {
+    const widths = [
+      { top: true, name: "54%", val: "46px", subL: "118px", subR: "56px" },
+      { top: false, name: "50%", val: "42px", subL: "110px", subR: "48px" },
+      { top: false, name: "42%", val: "40px", subL: "102px", subR: "52px" },
+      { top: false, name: "46%", val: "38px", subL: "106px", subR: "46px" },
+    ];
+    const rows = widths
+      .map((w) => {
+        const cls = w.top ? "skel skel-dark" : "skel";
+        return `
+          <div class="model-leader-row skel-card ${w.top ? "top-one" : ""}" aria-hidden="true">
+            <div class="hatched-bar-top">
+              <span class="${cls}" style="width:${w.name};height:13px"></span>
+              <span class="${cls}" style="width:${w.val};height:13px"></span>
+            </div>
+            <div class="hatched-track scanning"></div>
+            <div class="hatched-bar-sub">
+              <span class="${cls}" style="width:${w.subL};height:9px"></span>
+              <span class="${cls}" style="width:${w.subR};height:9px"></span>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+    return `
+      <div class="scan-inline-meta">
+        <span class="scan-inline-left">
+          <span class="scan-dot"></span>
+          <span class="scan-inline-text">${escapeHtml(dict.tokensScanning)}</span>
+        </span>
+        <span class="scan-inline-path">${escapeHtml(getScanPathHint())}</span>
+      </div>
+      <div class="scroll-stack">${rows}</div>
     `;
   }
 
@@ -1869,7 +2344,7 @@
       `;
     } else if (!groups.length && !pState?.detected_path) {
       const guidance = meta.installCmd
-        ? dict.cliNotFoundInstall(meta.name)
+        ? dict.cliNotFoundInstall(meta.name, meta.loginCmd)
         : dict.cliNotFoundAgy;
       poolsCard.innerHTML = `
         <div class="card-head">
@@ -1885,6 +2360,18 @@
       `;
       const btn = $("btn-models-settings");
       if (btn) btn.addEventListener("click", () => switchView("settings"));
+    } else if (!groups.length && pState?.refreshing) {
+      poolsCard.innerHTML = `
+        <div class="card-scan-bar" aria-hidden="true"></div>
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+          <span class="chip-scanning">
+            <span class="scan-dot"></span>
+            <span>${escapeHtml(dict.checkingShort)}</span>
+          </span>
+        </div>
+        ${buildPoolsSkeletonHtml(dict, meta.cliName)}
+      `;
     } else if (!groups.length) {
       poolsCard.innerHTML = `
         <div class="card-head">
@@ -1893,7 +2380,7 @@
         </div>
         <div class="inline-state-box">
           <span>${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</span>
-          <button type="button" class="pill-btn-dark" id="btn-models-check">${escapeHtml(dict.checkQuotaBtn)}</button>
+          <button type="button" class="pill-btn-accent" id="btn-models-check">${escapeHtml(dict.checkQuotaBtn)}</button>
         </div>
       `;
       const btn = $("btn-models-check");
@@ -1903,7 +2390,7 @@
         .map((g, idx) => {
           const modelsList = g.models || [];
           const modelsLine = modelsList.join(" · ");
-          const has5h = !!g.five_hour;
+          const hasWk = !!g.weekly;
           return `
             <div class="pool-box">
               <div class="pool-box-head">
@@ -1915,8 +2402,8 @@
                 }
               </div>
               ${modelsLine ? `<div class="pool-models-list">${escapeHtml(modelsLine)}</div>` : ""}
-              ${renderHatchedQuotaBar(dict.fiveHourLabel, g.five_hour, idx === 0)}
-              ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, idx === 0 && !has5h)}
+              ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, idx === 0)}
+              ${renderHatchedQuotaBar(dict.fiveHourLabel, g.five_hour, idx === 0 && !hasWk)}
             </div>
           `;
         })
@@ -1928,8 +2415,12 @@
             dict.planTooltip(meta.engineBadge, planInfo.raw)
           )}">${planInfo.icon}${escapeHtml(planInfo.label)}</span>`
         : "";
+      const poolsScanBar = pState?.refreshing
+        ? `<div class="card-scan-bar" aria-hidden="true"></div>`
+        : "";
 
       poolsCard.innerHTML = `
+        ${poolsScanBar}
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
           <div class="card-head-chips">
@@ -1957,19 +2448,32 @@
           ? dict.leaderboardAllScope
           : meta.shortName;
 
-    if (!models.length) {
+    if (!models.length && state.tokenScanning) {
+      leaderCard.innerHTML = `
+        <div class="card-scan-bar" aria-hidden="true"></div>
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
+          <span class="chip-scanning">
+            <span class="scan-dot"></span>
+            <span>${escapeHtml(`${dict.scanningShort} · ${scopeLabel}`)}</span>
+          </span>
+        </div>
+        ${buildLeaderboardSkeletonHtml(dict)}
+      `;
+    } else if (!models.length) {
       leaderCard.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
           <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>
         </div>
         <div class="inline-state-box">
-          <span>${escapeHtml(state.tokenScanning ? dict.tokensScanning : dict.tokensEmpty)}</span>
+          <span>${escapeHtml(dict.tokensEmpty)}</span>
         </div>
       `;
     } else {
       const maxTok = Math.max(...models.map((m) => m.totals?.total_tokens || 0), 1);
       const showSourceTag = state.tokenScope === "all" || activePid === "antigravity";
+      const fadeClass = state.justHydratedTokens ? "data-fade-in" : "";
       const rows = models
         .map((m, idx) => {
           const mt = m.totals || {};
@@ -1999,12 +2503,20 @@
         })
         .join("");
 
+      const leaderScanBar = state.tokenScanning
+        ? `<div class="card-scan-bar" aria-hidden="true"></div>`
+        : "";
+      const leaderHeadRight = state.tokenScanning
+        ? `<span class="chip-scanning"><span class="scan-dot"></span><span>${escapeHtml(dict.updatingShort)}</span></span>`
+        : `<span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>`;
+
       leaderCard.innerHTML = `
+        ${leaderScanBar}
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>
+          ${leaderHeadRight}
         </div>
-        <div class="scroll-stack">${rows}</div>
+        <div class="scroll-stack ${fadeClass}">${rows}</div>
       `;
     }
   }
@@ -2342,15 +2854,20 @@
     renderAnalyticsCard();
     renderModelsView(state.view);
     renderStatusbar(state.view);
+    state.justHydratedTokens = false;
   }
 
   function computeQuotaRenderKey(view) {
     const activePid = getActiveProvider(view);
     const pState = getProviderState(view, activePid);
+    const detectedCount = PROVIDERS.filter(
+      (pid) => !!getProviderState(view, pid)?.detected_path
+    ).length;
     return JSON.stringify([
       state.lang,
       activePid,
       state.gaugeWindow,
+      detectedCount,
       !!pState?.refreshing,
       pState?.detected_path || "",
       pState?.last_error || "",
@@ -2412,14 +2929,18 @@
     state.pinned = !!view?.settings?.pinned;
     applyStaticStrings();
 
-    // Clear stale scoped token report BEFORE rendering so another provider's bars never flash
+    // Hydrate cached scoped token report BEFORE rendering so returning providers show instantly
     const shouldRescanTokens = providerSwitched && state.tokenScope === "current";
     if (shouldRescanTokens) {
       state.tokenSource = "all";
       state.selectedBarIdx = null;
-      state.tokenReport = null;
+      const memCached = state.tokenCache.get(activePid) || null;
+      state.tokenReport = memCached;
       state.tokenScanning = true;
-      state.showTokenLoading = false;
+      state.showTokenLoading = !memCached;
+      if (!memCached) {
+        state.tokenSkeletonShownAt = Date.now();
+      }
     }
 
     renderProviderRibbon(view);
@@ -2449,7 +2970,10 @@
     renderStatusbar(view);
 
     if (shouldRescanTokens) {
-      scanLocalTokens(activePid, { skipInitialRender: true });
+      scanLocalTokens(activePid, {
+        skipInitialRender: true,
+        immediateSkeleton: !state.tokenReport,
+      });
     }
   }
 
@@ -2516,6 +3040,8 @@
     return state.saveQueue;
   }
 
+  const SKELETON_MIN_HOLD_MS = 240;
+
   function scanLocalTokens(explicitProvider, options = {}) {
     const providerArg =
       explicitProvider ||
@@ -2523,41 +3049,96 @@
     const seq = ++state.tokenScanSeq;
     const scopeChanged = providerArg !== state.lastTokenScopeKey;
     state.lastTokenScopeKey = providerArg;
-    state.tokenScanning = true;
-    state.showTokenLoading = false;
-    state.tokenError = null;
 
-    // Clear stale report and immediately render scanning state when switching provider/scope
+    if (state.tokenHoldTimer) {
+      clearTimeout(state.tokenHoldTimer);
+      state.tokenHoldTimer = null;
+    }
+
+    const memCached = state.tokenCache.get(providerArg) || null;
     if (scopeChanged) {
-      state.tokenReport = null;
+      state.tokenReport = memCached;
       state.selectedBarIdx = null;
-      if (!options.skipInitialRender && state.view) {
-        renderTokenSections();
-      }
+    }
+
+    state.tokenScanning = true;
+    state.tokenError = null;
+    state.justHydratedTokens = false;
+
+    const hadReport = !!state.tokenReport;
+    state.showTokenLoading = !hadReport && !!options.immediateSkeleton;
+    if (state.showTokenLoading && !state.tokenSkeletonShownAt) {
+      state.tokenSkeletonShownAt = Date.now();
+    }
+
+    if (!options.skipInitialRender && state.view) {
+      renderTokenSections();
+    }
+
+    // Fast local disk cache hydration when switching to an unvisited provider/scope
+    if (!hadReport && !options.skipDiskCacheLookup) {
+      invoke("get_cached_token_usage", { provider: providerArg })
+        .then((diskCached) => {
+          if (state.tokenScanSeq !== seq || !diskCached) return;
+          state.tokenCache.set(providerArg, diskCached);
+          if (!state.tokenReport) {
+            state.tokenReport = diskCached;
+            state.showTokenLoading = false;
+            state.tokenSkeletonShownAt = 0;
+            renderTokenSections();
+          }
+        })
+        .catch(() => {});
     }
 
     const loadingTimer = setTimeout(() => {
-      if (state.tokenScanSeq === seq && state.tokenScanning) {
+      if (state.tokenScanSeq === seq && state.tokenScanning && !state.tokenReport) {
         state.showTokenLoading = true;
+        if (!state.tokenSkeletonShownAt) {
+          state.tokenSkeletonShownAt = Date.now();
+        }
         renderTokenSections();
       }
-    }, 180);
+    }, 120);
 
     return invoke("get_local_token_usage", { provider: providerArg })
       .then((report) => {
         if (state.tokenScanSeq !== seq) return;
-        state.tokenReport = report;
-        state.selectedBarIdx = null;
+        const wasSkeleton = !state.tokenReport && state.showTokenLoading;
+        state.tokenCache.set(providerArg, report);
+
+        const commit = () => {
+          if (state.tokenScanSeq !== seq) return;
+          state.tokenReport = report;
+          state.selectedBarIdx = null;
+          state.tokenScanning = false;
+          state.showTokenLoading = false;
+          state.tokenSkeletonShownAt = 0;
+          state.justHydratedTokens = wasSkeleton;
+          renderTokenSections();
+        };
+
+        clearTimeout(loadingTimer);
+        if (wasSkeleton && state.tokenSkeletonShownAt > 0) {
+          const elapsed = Date.now() - state.tokenSkeletonShownAt;
+          const remaining = SKELETON_MIN_HOLD_MS - elapsed;
+          if (remaining > 20) {
+            state.tokenHoldTimer = setTimeout(() => {
+              state.tokenHoldTimer = null;
+              commit();
+            }, remaining);
+            return;
+          }
+        }
+        commit();
       })
       .catch((err) => {
-        if (state.tokenScanSeq !== seq) return;
-        state.tokenError = String(err);
-      })
-      .finally(() => {
         clearTimeout(loadingTimer);
         if (state.tokenScanSeq !== seq) return;
+        state.tokenError = String(err);
         state.tokenScanning = false;
         state.showTokenLoading = false;
+        state.tokenSkeletonShownAt = 0;
         renderTokenSections();
       });
   }
@@ -2859,15 +3440,43 @@
     // Fetch initial state first so we respect smart startup default active_provider
     const initial = await invoke("get_state");
     state.view = initial;
-    const scanPromise = scanLocalTokens(getActiveProvider(initial));
-    await Promise.race([
-      scanPromise,
-      new Promise((resolve) => setTimeout(resolve, 220)),
-    ]);
+    const initialProvider = getActiveProvider(initial);
+
+    // Instant disk-cache hydration (~1ms) so cold restarts open straight into real charts
+    try {
+      const cachedTokens = await invoke("get_cached_token_usage", {
+        provider: initialProvider,
+      });
+      if (cachedTokens) {
+        state.tokenCache.set(initialProvider, cachedTokens);
+        state.tokenReport = cachedTokens;
+      }
+    } catch (_) {
+      // Cache miss or fresh install: skeleton will render cleanly while scanning
+    }
+
+    // Kick off live offline token rescan in background without blocking window reveal
+    scanLocalTokens(initialProvider, {
+      skipInitialRender: true,
+      skipDiskCacheLookup: true,
+      immediateSkeleton: !state.tokenReport,
+    });
 
     renderAll(initial);
-    await waitForPaintOrTimeout(60);
+    await waitForPaintOrTimeout(48);
     await invoke("show_main_window");
+
+    // Pre-warm other providers' cached token JSON from disk in the background so tab switches are instant
+    for (const pid of [...PROVIDERS, "all"]) {
+      if (pid === initialProvider || state.tokenCache.has(pid)) continue;
+      invoke("get_cached_token_usage", { provider: pid })
+        .then((cached) => {
+          if (cached && !state.tokenCache.has(pid)) {
+            state.tokenCache.set(pid, cached);
+          }
+        })
+        .catch(() => {});
+    }
 
     setInterval(() => {
       if (state.view) renderStatusbar(state.view);
