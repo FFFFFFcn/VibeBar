@@ -1,49 +1,65 @@
 <svg xmlns="http://www.w3.org/2000/svg"
-     width="1200" height="278" viewBox="0 0 1200 278"
+     width="1200" height="300" viewBox="0 0 1200 300"
      role="img" aria-labelledby="cmp-title cmp-desc">
   <title id="cmp-title">Direct OAuth Quota Polling vs VibeBar Official CLI Approach</title>
   <desc id="cmp-desc">Side-by-side comparison contrasting risky third-party OAuth token extraction and direct private API polling against VibeBar running unmodified official agy, codex, and claude CLIs locally.</desc>
 
-  <rect x="0" y="0" width="1200" height="278" rx="18" fill="#111214"/>
-  <rect x="0.75" y="0.75" width="1198.5" height="276.5" rx="17.25" fill="none" stroke="#272a30" stroke-width="1.5"/>
+  <!-- Outer Swiss Alabaster canvas (self-contained on both GitHub Light and Dark themes) -->
+  <rect x="0" y="0" width="1200" height="300" rx="22" fill="#F3F4F6"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="298.5" rx="21.25" fill="none" stroke="#E2E5EB" stroke-width="1.5"/>
 
-  <!-- Left panel: Risky Direct OAuth -->
+  <!-- Left panel: Risky Direct OAuth (Light surface card with restrained vermilion warning cues) -->
   <g id="panel-risk">
-    <rect x="36" y="30" width="548" height="218" rx="12" fill="#181416" stroke="#dc4c46" stroke-opacity="0.4" stroke-width="1"/>
-    <circle cx="62" cy="60" r="5" fill="#dc4c46"/>
-    <text x="78" y="64" fill="#f87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.06em">DIRECT OAUTH API TRACKERS · HIGH BAN RISK</text>
-    <line x1="56" y1="80" x2="564" y2="80" stroke="#2c2023" stroke-width="1"/>
+    <rect x="28" y="26" width="558" height="248" rx="18" fill="#FFFFFF" stroke="#E7D6D3" stroke-width="1.2"/>
+    <rect x="48" y="48" width="234" height="24" rx="12" fill="#FFF1EE"/>
+    <circle cx="62" cy="60" r="4" fill="#DC2626"/>
+    <text x="74" y="64" fill="#B42318" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.04em">DIRECT OAUTH TRACKERS</text>
+    <text x="564" y="64" text-anchor="end" fill="#DC2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">HIGH BAN RISK</text>
 
-    <text x="60" y="110" fill="#f87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✕</text>
-    <text x="82" y="110" fill="#d4d4d8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Reads OS Keychain / ~/.gemini personal OAuth tokens</text>
+    <line x1="48" y1="86" x2="566" y2="86" stroke="#ECEEF2" stroke-width="1"/>
 
-    <text x="60" y="142" fill="#f87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✕</text>
-    <text x="82" y="142" fill="#d4d4d8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Embeds extracted official OAuth client_id &amp; client_secret</text>
+    <text x="52" y="118" fill="#DC2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✕</text>
+    <text x="76" y="118" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Reads OS Keychain or personal OAuth token files</text>
 
-    <text x="60" y="174" fill="#f87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✕</text>
-    <text x="82" y="174" fill="#d4d4d8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Polls v1internal endpoints every 2m with spoofed User-Agent</text>
+    <text x="52" y="154" fill="#DC2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✕</text>
+    <text x="76" y="154" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Embeds extracted official OAuth client_id &amp; secrets</text>
 
-    <text x="60" y="206" fill="#f87171" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✕</text>
-    <text x="82" y="206" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Crosses Antigravity ToS Clause 6 (third-party OAuth reuse)</text>
+    <text x="52" y="190" fill="#DC2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✕</text>
+    <text x="76" y="190" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Polls private endpoints directly with spoofed User-Agent</text>
+
+    <text x="52" y="226" fill="#DC2626" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✕</text>
+    <text x="76" y="226" fill="#5B616E" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Crosses provider ToS via third-party OAuth token reuse</text>
   </g>
 
-  <!-- Right panel: VibeBar Official CLI -->
+  <!-- Right panel: VibeBar Official CLIs (Obsidian Bento contrast card) -->
   <g id="panel-safe">
-    <rect x="616" y="30" width="548" height="218" rx="12" fill="#131917" stroke="#10b981" stroke-opacity="0.45" stroke-width="1"/>
-    <circle cx="642" cy="60" r="5" fill="#10b981"/>
-    <text x="658" y="64" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.06em">VIBEBAR · OFFICIAL CLIS · ACCOUNT-SAFE</text>
-    <line x1="636" y1="80" x2="1144" y2="80" stroke="#1e2e28" stroke-width="1"/>
+    <defs>
+      <radialGradient id="obs-glow" cx="92%" cy="10%" r="55%">
+        <stop offset="0%" stop-color="#FF4522" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#131416" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect x="614" y="26" width="558" height="248" rx="18" fill="#131416"/>
+    <rect x="614" y="26" width="558" height="248" rx="18" fill="url(#obs-glow)"/>
+    <rect x="614.6" y="26.6" width="556.8" height="246.8" rx="17.4" fill="none" stroke="#2A2D34" stroke-width="1.2"/>
 
-    <text x="640" y="110" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="110" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Zero Keychain, OAuth token, or embedded secret access</text>
+    <rect x="634" y="48" width="224" height="24" rx="12" fill="#1E2026"/>
+    <circle cx="648" cy="60" r="4" fill="#4ADE80"/>
+    <text x="660" y="64" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.04em">VIBEBAR · OFFICIAL CLIS</text>
+    <text x="1150" y="64" text-anchor="end" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">ACCOUNT-SAFE</text>
 
-    <text x="640" y="142" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="142" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Zero HTTP crates — spawns unmodified agy, codex &amp; claude CLIs</text>
+    <line x1="634" y1="86" x2="1152" y2="86" stroke="#252830" stroke-width="1"/>
 
-    <text x="640" y="174" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="174" fill="#f4f4f5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Smart randomized jitter with idle/error backoff + manual mode</text>
+    <text x="638" y="118" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
+    <text x="662" y="118" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Zero Keychain, OAuth token, or embedded secret access</text>
 
-    <text x="640" y="206" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700">✓</text>
-    <text x="662" y="206" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5">Matches normal human CLI usage footprint across all 3 providers</text>
+    <text x="638" y="154" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
+    <text x="662" y="154" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">0 HTTP crates — spawns unmodified agy, codex &amp; claude</text>
+
+    <text x="638" y="190" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
+    <text x="662" y="190" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Smart randomized jitter with idle/error backoff + manual</text>
+
+    <text x="638" y="226" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
+    <text x="662" y="226" fill="#B4B9C4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Pure offline log scanner for tokens &amp; cache hit rate</text>
   </g>
 </svg>
