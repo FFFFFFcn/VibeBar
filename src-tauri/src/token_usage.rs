@@ -47,6 +47,16 @@ pub struct DailyUsagePoint {
     pub gemini_tokens: u64,
     pub codex_tokens: u64,
     pub claude_tokens: u64,
+    #[serde(default)]
+    pub totals: TokenTotals,
+    #[serde(default)]
+    pub antigravity: TokenTotals,
+    #[serde(default)]
+    pub gemini: TokenTotals,
+    #[serde(default)]
+    pub codex: TokenTotals,
+    #[serde(default)]
+    pub claude: TokenTotals,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -557,11 +567,19 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
     let mut codex = TokenTotals::default();
     let mut claude = TokenTotals::default();
     let mut by_model: HashMap<(String, String), TokenTotals> = HashMap::new();
-    let mut by_day: BTreeMap<NaiveDate, [u64; 4]> = BTreeMap::new();
+    let mut by_day: BTreeMap<NaiveDate, [TokenTotals; 4]> = BTreeMap::new();
 
     for d in 0..days {
         let day = start_date + ChronoDuration::days(d);
-        by_day.insert(day, [0, 0, 0, 0]);
+        by_day.insert(
+            day,
+            [
+                TokenTotals::default(),
+                TokenTotals::default(),
+                TokenTotals::default(),
+                TokenTotals::default(),
+            ],
+        );
     }
 
     for ev in events {
@@ -583,10 +601,10 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
 
         if let Some(entry) = by_day.get_mut(&ev.local_date) {
             match ev.source {
-                "antigravity" => entry[0] = entry[0].saturating_add(ev.totals.total_tokens),
-                "gemini" => entry[1] = entry[1].saturating_add(ev.totals.total_tokens),
-                "codex" => entry[2] = entry[2].saturating_add(ev.totals.total_tokens),
-                "claude" => entry[3] = entry[3].saturating_add(ev.totals.total_tokens),
+                "antigravity" => entry[0].add(&ev.totals),
+                "gemini" => entry[1].add(&ev.totals),
+                "codex" => entry[2].add(&ev.totals),
+                "claude" => entry[3].add(&ev.totals),
                 _ => {}
             }
         }
@@ -625,16 +643,25 @@ fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64) -> RangeU
 
     let daily = by_day
         .into_iter()
-        .map(|(d, [agy_tok, gem_tok, codex_tok, claude_tok])| DailyUsagePoint {
-            date: d.format("%m-%d").to_string(),
-            total_tokens: agy_tok
-                .saturating_add(gem_tok)
-                .saturating_add(codex_tok)
-                .saturating_add(claude_tok),
-            antigravity_tokens: agy_tok,
-            gemini_tokens: gem_tok,
-            codex_tokens: codex_tok,
-            claude_tokens: claude_tok,
+        .map(|(d, [agy_tot, gem_tot, codex_tot, claude_tot])| {
+            let mut day_totals = TokenTotals::default();
+            day_totals.add(&agy_tot);
+            day_totals.add(&gem_tot);
+            day_totals.add(&codex_tot);
+            day_totals.add(&claude_tot);
+            DailyUsagePoint {
+                date: d.format("%m-%d").to_string(),
+                total_tokens: day_totals.total_tokens,
+                antigravity_tokens: agy_tot.total_tokens,
+                gemini_tokens: gem_tot.total_tokens,
+                codex_tokens: codex_tot.total_tokens,
+                claude_tokens: claude_tot.total_tokens,
+                totals: day_totals,
+                antigravity: agy_tot,
+                gemini: gem_tot,
+                codex: codex_tot,
+                claude: claude_tot,
+            }
         })
         .collect();
 
@@ -904,6 +931,13 @@ mod tests {
         assert_eq!(r1.daily[0].codex_tokens, 3300);
         assert_eq!(r1.daily[0].claude_tokens, 2400);
         assert_eq!(r1.daily[0].total_tokens, 5700);
+        assert_eq!(r1.daily[0].totals.input_tokens, 1500);
+        assert_eq!(r1.daily[0].totals.cached_input_tokens, 3500);
+        assert_eq!(r1.daily[0].totals.output_tokens, 700);
+        assert_eq!(r1.daily[0].totals.reasoning_tokens, 250);
+        assert_eq!(r1.daily[0].totals.turns, 3);
+        assert_eq!(r1.daily[0].codex.cached_input_tokens, 2000);
+        assert_eq!(r1.daily[0].claude.cached_input_tokens, 1500);
         assert_eq!(r1.models.len(), 2);
         assert_eq!(r1.models[0].source, "codex");
     }

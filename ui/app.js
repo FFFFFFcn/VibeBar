@@ -58,10 +58,14 @@
       navOverview: "Overview",
       navModels: "Models",
       navSettings: "Settings",
+      sidebarProviders: "CLI Providers",
+      sidebarWeeklySub: "Weekly left",
+      sidebarFiveHourSub: "5H left",
+      sidebarUncheckedSub: "Not checked",
+      sidebarNotInstalledSub: "Not installed",
       pageTitle: "Your Usage",
       githubTitle: "GitHub · NanmiCoder/VibeBar",
       pinTitle: "Pin on top",
-      maskTitle: "Privacy mask: hide or show account email",
       refreshTitle: (cli) => `Refresh ${cli} quota & rescan local logs`,
       refreshAllLabel: "Refresh All",
       refreshAllTitle: "Refresh all detected CLIs in parallel & rescan local logs",
@@ -113,12 +117,15 @@
       obsidianZeroOauth: "0 OAuth",
       obsidianChecking: "Checking…",
       obsidianApiKey: "API Key",
+      obsidianApiKeySub: "Offline logs active",
       obsidianNotInstalled: "Not installed",
+      obsidianNotInstalledSub: "Set up in Settings",
       obsidianDetectedClis: (n) =>
         n === 1 ? "1 official CLI ready" : `${n} official CLIs ready`,
       obsidianReady: "Ready for first check",
-      obsidianRefreshTitle: "Refresh active CLI quota",
       obsidianDetailTitle: "Inspect all model pools",
+      obsidianDetailsLink: "Details",
+      maskAccountClickHint: "Click to toggle privacy mask",
       analyticsTitle: "Token Analytics",
       scopeCurrent: "Current",
       scopeAll: "All",
@@ -140,6 +147,9 @@
       hoverPeak: "Peak",
       hoverNoUsage: "No usage",
       hoverVsAvg: (signed) => `${signed} vs avg`,
+      hoverCacheHit: "Cache Hit",
+      hoverPerTurn: (v) => `${v}/turn`,
+      leaderboardHitRate: (pct) => `${pct} hit`,
       tokInput: "Input",
       tokOutput: "Output",
       tokReason: "Think",
@@ -232,10 +242,14 @@
       navOverview: "概览",
       navModels: "模型详情",
       navSettings: "设置",
+      sidebarProviders: "CLI 厂商",
+      sidebarWeeklySub: "本周剩余",
+      sidebarFiveHourSub: "5小时剩余",
+      sidebarUncheckedSub: "待查询",
+      sidebarNotInstalledSub: "未安装",
       pageTitle: "用量与额度",
       githubTitle: "打开 GitHub 仓库 (NanmiCoder/VibeBar)",
       pinTitle: "置顶悬浮",
-      maskTitle: "隐私遮罩：隐藏或显示账号邮箱",
       refreshTitle: (cli) => `刷新 ${cli} 官方额度并重新扫描本地日志`,
       refreshAllLabel: "全部刷新",
       refreshAllTitle: "并行刷新所有已安装的官方 CLI 并重扫本地日志",
@@ -264,7 +278,7 @@
         `仅调用本机原版 ${cli} CLI。零 OAuth 读取，零直接发起网络请求。`,
       apiKeyTitle: "API Key 模式",
       apiKeyDesc:
-        "无订阅额度窗口；下方本地离线 Token 统计继续正常运行。",
+        "无订阅额度窗口；右侧本地离线 Token 统计继续正常运行。",
       recheckBtn: "重新检查",
       cliNotFoundTitle: (name) => `未检测到 ${name} CLI`,
       cliNotFoundAgy:
@@ -287,11 +301,14 @@
       obsidianZeroOauth: "0 OAuth",
       obsidianChecking: "查询中",
       obsidianApiKey: "API Key",
+      obsidianApiKeySub: "离线统计运行中",
       obsidianNotInstalled: "未安装",
+      obsidianNotInstalledSub: "可在设置中配置",
       obsidianDetectedClis: (n) => `已检测到 ${n} 个官方 CLI`,
       obsidianReady: "等待首次查询",
-      obsidianRefreshTitle: "立即刷新当前 CLI 额度",
       obsidianDetailTitle: "查看全部模型明细",
+      obsidianDetailsLink: "查看明细",
+      maskAccountClickHint: "点击隐藏或显示真实邮箱",
       analyticsTitle: "Token 消耗趋势",
       scopeCurrent: "当前",
       scopeAll: "全部",
@@ -313,6 +330,9 @@
       hoverPeak: "峰值",
       hoverNoUsage: "暂无消耗",
       hoverVsAvg: (signed) => `较均值 ${signed}`,
+      hoverCacheHit: "缓存命中率",
+      hoverPerTurn: (v) => `均 ${v}/轮`,
+      leaderboardHitRate: (pct) => `命中 ${pct}`,
       tokInput: "输入",
       tokOutput: "输出",
       tokReason: "思考",
@@ -405,6 +425,7 @@
   const state = {
     view: null,
     activeView: "overview", // "overview" | "models" | "settings"
+    lastContentView: "overview", // "overview" | "models"
     gaugeWindow: "weekly", // "weekly" | "5h" (weekly prioritized by default)
     tokenScope: "current", // "current" | "all"
     tokenRange: "last_7d", // "today" | "last_7d" | "last_30d"
@@ -428,6 +449,18 @@
     pinned: false,
     lang: "en",
     lastQuotaKey: "",
+    lastPoolsRenderKey: "",
+    lastLeaderRenderKey: "",
+    lastGaugePct: null,
+    gaugeAnimFrame: null,
+    gaugeTickFrame: null,
+    prevGaugeThumbRect: null,
+    prevRangeThumbRect: null,
+    animateNextBars: true,
+    animateNextModels: true,
+    receivedLiveStateEvent: false,
+    sidebarThumbInitialized: false,
+    pillNavThumbInitialized: false,
     saveQueue: Promise.resolve(),
     savePatchSeq: 0,
     pendingSettingsPatch: new Map(),
@@ -458,6 +491,22 @@
     const n = clampPct(v);
     if (n === 100 || n === 0) return `${n.toFixed(0)}%`;
     return `${n.toFixed(1)}%`;
+  }
+
+  function computeCacheHitRate(totals) {
+    if (!totals) return null;
+    const input = Number(totals.input_tokens) || 0;
+    const cached = Number(totals.cached_input_tokens) || 0;
+    const promptTotal = input + cached;
+    if (promptTotal <= 0) return null;
+    return clampPct((cached / promptTotal) * 100);
+  }
+
+  function formatCacheHitPct(rate) {
+    if (rate == null) return "";
+    if (rate <= 0) return "0%";
+    if (rate >= 99.95) return "100%";
+    return `${rate.toFixed(1)}%`;
   }
 
   function trimTrailingZero(str) {
@@ -685,16 +734,22 @@
     const snap = pState?.snapshot;
     if (!snap) return null;
     if (isApiKeyMode(snap)) {
-      return { text: "API", low: false };
+      return { text: "API", pct: null, low: false, isApi: true };
     }
     const primary = getPrimaryGroup(snap, pState.provider);
     if (!primary) return null;
-    // Weekly remaining quota is primary across the top bar and agent pills;
+    // Weekly remaining quota is primary across the top bar and sidebar agent cards;
     // fall back to 5-hour window only when a provider has no weekly pool.
     const win = primary.weekly || primary.five_hour;
     if (!win) return null;
     const pct = clampPct(win.remaining_percent);
-    return { text: `${Math.round(pct)}%`, low: pct <= 35 };
+    return {
+      text: `${Math.round(pct)}%`,
+      pct,
+      low: pct <= 35,
+      isApi: false,
+      windowKind: primary.weekly ? "weekly" : "5h",
+    };
   }
 
   function getScanPathHint() {
@@ -770,16 +825,34 @@
     $("nav-overview-label").textContent = dict.navOverview;
     $("nav-models-label").textContent = dict.navModels;
     $("nav-settings-label").textContent = dict.navSettings;
+    const sidebarLbl = $("sidebar-providers-label");
+    if (sidebarLbl) sidebarLbl.textContent = dict.sidebarProviders;
     $("hero-page-title").textContent = dict.pageTitle;
 
-    $("btn-github").title = dict.githubTitle;
-    $("btn-pin").title = dict.pinTitle;
-    $("btn-mask").title = dict.maskTitle;
-    $("btn-refresh").title = dict.refreshTitle(activeMeta.cliName);
-    $("btn-hide").title = dict.hideTitle;
+    const ghBtn = $("btn-github");
+    if (ghBtn) {
+      ghBtn.title = dict.githubTitle;
+      ghBtn.setAttribute("aria-label", dict.githubTitle);
+    }
+    const pinBtn = $("btn-pin");
+    pinBtn.title = dict.pinTitle;
+    pinBtn.setAttribute("aria-label", dict.pinTitle);
+    const accBtn = $("tag-account");
+    if (accBtn && !accBtn.disabled) {
+      accBtn.title = dict.maskAccountClickHint;
+      accBtn.setAttribute("aria-label", dict.maskAccountClickHint);
+    }
+    const refreshBtn = $("btn-refresh");
+    refreshBtn.title = dict.refreshTitle(activeMeta.cliName);
+    refreshBtn.setAttribute("aria-label", dict.refreshTitle(activeMeta.cliName));
+    const hideBtn = $("btn-hide");
+    hideBtn.title = dict.hideTitle;
+    hideBtn.setAttribute("aria-label", dict.hideTitle);
 
     $("refresh-all-label").textContent = dict.refreshAllLabel;
-    $("btn-refresh-all").title = dict.refreshAllTitle;
+    const refreshAllBtn = $("btn-refresh-all");
+    refreshAllBtn.title = dict.refreshAllTitle;
+    refreshAllBtn.setAttribute("aria-label", dict.refreshAllTitle);
 
     $("lbl-language").textContent = dict.settingsLanguage;
     $("btn-lang-auto").textContent = dict.langAuto;
@@ -821,23 +894,173 @@
     $("btn-quit").textContent = dict.quitBtn;
   }
 
+  const prefersReducedMotion = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function syncHorizontalThumb(container, activeEl, thumbEl, prevRect, immediate) {
+    if (!container || !thumbEl) return;
+    if (!activeEl) {
+      thumbEl.classList.remove("visible");
+      return;
+    }
+    const targetLeft = activeEl.offsetLeft;
+    const targetTop = activeEl.offsetTop;
+    const targetWidth = activeEl.offsetWidth;
+    const targetHeight = activeEl.offsetHeight;
+    if (!targetWidth || !targetHeight) return;
+
+    const snap =
+      immediate ||
+      (!thumbEl.classList.contains("visible") && !prevRect) ||
+      prefersReducedMotion();
+    if (prevRect && !snap) {
+      thumbEl.classList.add("no-anim");
+      thumbEl.style.width = `${prevRect.width}px`;
+      thumbEl.style.height = `${prevRect.height}px`;
+      thumbEl.style.transform = `translate3d(${prevRect.left}px, ${prevRect.top}px, 0)`;
+      thumbEl.classList.add("visible");
+      void thumbEl.offsetWidth;
+      thumbEl.classList.remove("no-anim");
+    } else if (snap) {
+      thumbEl.classList.add("no-anim");
+    }
+
+    thumbEl.style.width = `${targetWidth}px`;
+    thumbEl.style.height = `${targetHeight}px`;
+    thumbEl.style.transform = `translate3d(${targetLeft}px, ${targetTop}px, 0)`;
+    thumbEl.classList.add("visible");
+
+    if (snap) {
+      void thumbEl.offsetWidth;
+      thumbEl.classList.remove("no-anim");
+    }
+  }
+
+  function syncOverviewThumbs(immediate = true) {
+    const overview = $("view-overview");
+    if (!overview || overview.classList.contains("hidden")) return;
+
+    const gaugeToggle = $("gauge-card")?.querySelector(".gauge-toggle");
+    if (gaugeToggle) {
+      syncHorizontalThumb(
+        gaugeToggle,
+        gaugeToggle.querySelector(".gauge-toggle-btn.active"),
+        gaugeToggle.querySelector(".seg-thumb"),
+        null,
+        immediate
+      );
+    }
+
+    const rangePills = $("analytics-card")?.querySelector(".range-pills");
+    if (rangePills) {
+      syncHorizontalThumb(
+        rangePills,
+        rangePills.querySelector(".range-btn.active"),
+        rangePills.querySelector(".seg-thumb"),
+        null,
+        immediate
+      );
+    }
+  }
+
+  function syncSidebarThumb(immediate = false) {
+    const container = $("provider-pills");
+    const thumb = $("sidebar-active-thumb");
+    if (!container || !thumb) return;
+    const activeItem = container.querySelector(".provider-nav-item.active");
+    if (!activeItem) {
+      thumb.classList.remove("visible");
+      return;
+    }
+    const top = activeItem.offsetTop;
+    const height = activeItem.offsetHeight;
+    if (!height) return;
+
+    const snap = immediate || !state.sidebarThumbInitialized || prefersReducedMotion();
+    if (snap) thumb.classList.add("no-anim");
+    thumb.style.height = `${height}px`;
+    thumb.style.transform = `translate3d(0, ${top}px, 0)`;
+    thumb.classList.add("visible");
+    if (snap) {
+      void thumb.offsetWidth;
+      thumb.classList.remove("no-anim");
+    }
+    state.sidebarThumbInitialized = true;
+  }
+
+  function syncPillNavThumb(immediate = false) {
+    const nav = $("pill-nav");
+    const thumb = $("pill-nav-thumb");
+    if (!nav || !thumb) return;
+    const activeBtn = nav.querySelector(".nav-pill.active");
+    syncHorizontalThumb(
+      nav,
+      activeBtn,
+      thumb,
+      null,
+      immediate || !state.pillNavThumbInitialized
+    );
+    if (activeBtn) {
+      state.pillNavThumbInitialized = true;
+    }
+  }
+
+  function animateGaugeCountUp(numEl, fromPct, toPct) {
+    if (!numEl) return;
+    if (state.gaugeAnimFrame) {
+      cancelAnimationFrame(state.gaugeAnimFrame);
+      state.gaugeAnimFrame = null;
+    }
+    if (
+      prefersReducedMotion() ||
+      fromPct == null ||
+      Math.abs(toPct - fromPct) < 0.05
+    ) {
+      numEl.textContent = formatCompactPct(toPct);
+      return;
+    }
+    const duration = 300;
+    const started = performance.now();
+    const step = (now) => {
+      const progress = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const val = fromPct + (toPct - fromPct) * eased;
+      numEl.textContent = formatCompactPct(val);
+      if (progress < 1) {
+        state.gaugeAnimFrame = requestAnimationFrame(step);
+      } else {
+        state.gaugeAnimFrame = null;
+        numEl.textContent = formatCompactPct(toPct);
+      }
+    };
+    state.gaugeAnimFrame = requestAnimationFrame(step);
+  }
+
   function renderProviderRibbon(view) {
+    const dict = t();
     const active = getActiveProvider(view);
     const anyRefreshing = isAnyProviderRefreshing(view);
+    const inSettings = state.activeView === "settings";
 
     PROVIDERS.forEach((pid) => {
       const btn = $(`prov-${pid}`);
       const dot = $(`prov-dot-${pid}`);
       const pctEl = $(`prov-pct-${pid}`);
+      const subEl = $(`prov-sub-${pid}`);
+      const barEl = $(`prov-bar-${pid}`);
       if (!btn || !dot || !pctEl) return;
 
       const pState = getProviderState(view, pid);
-      const isActive = pid === active;
+      const isSelected = pid === active;
+      const isActiveCard = isSelected && !inSettings;
       const detected = !!pState.detected_path;
       const refreshing = !!pState.refreshing;
 
-      btn.classList.toggle("active", isActive);
-      btn.setAttribute("aria-selected", String(isActive));
+      btn.classList.toggle("active", isActiveCard);
+      btn.classList.toggle("is-selected-muted", isSelected && inSettings);
+      btn.setAttribute("aria-selected", String(isActiveCard));
 
       dot.className = "prov-dot";
       if (refreshing) {
@@ -863,16 +1086,53 @@
         pctEl.classList.remove("low", "loading");
       }
 
+      if (subEl) {
+        const planInfo = formatPlanTier(pState?.snapshot?.plan, pid);
+        if (refreshing && !summary) {
+          subEl.textContent = `${dict.checkingShort}…`;
+        } else if (planInfo) {
+          subEl.textContent = planInfo.label;
+        } else if (!detected) {
+          subEl.textContent = dict.sidebarNotInstalledSub;
+        } else if (summary) {
+          subEl.textContent =
+            summary.windowKind === "5h"
+              ? dict.sidebarFiveHourSub
+              : dict.sidebarWeeklySub;
+        } else {
+          subEl.textContent = dict.sidebarUncheckedSub;
+        }
+      }
+
+      if (barEl) {
+        const track = barEl.parentElement;
+        if (summary && summary.pct != null) {
+          barEl.style.width = `${summary.pct.toFixed(1)}%`;
+          barEl.classList.toggle("low", summary.low);
+          if (track) track.classList.remove("scanning");
+        } else if (refreshing) {
+          barEl.style.width = "0%";
+          barEl.classList.remove("low");
+          if (track) track.classList.add("scanning");
+        } else {
+          barEl.style.width = "0%";
+          barEl.classList.remove("low");
+          if (track) track.classList.remove("scanning");
+        }
+      }
+
       const meta = getProviderMeta(pid);
       btn.title = pState.detected_path
         ? `${meta.name} (${pState.detected_path})`
-        : `${meta.name} · ${t().cliNotDetected}`;
+        : `${meta.name} · ${dict.cliNotDetected}`;
     });
 
     const refreshAllBtn = $("btn-refresh-all");
     if (refreshAllBtn) {
       refreshAllBtn.classList.toggle("spinning", anyRefreshing);
     }
+
+    syncSidebarThumb();
   }
 
   function formatPlanTier(rawPlan, providerId) {
@@ -960,22 +1220,33 @@
     const accountEl = $("tag-account");
     if (!rawEmail && pState?.refreshing) {
       accountEl.classList.add("is-loading");
-      accountEl.innerHTML = `<span class="scan-dot"></span>${escapeHtml(dict.connectingCli(meta.cliName))}`;
+      accountEl.disabled = true;
+      accountEl.setAttribute("aria-pressed", "false");
+      accountEl.title = "";
+      accountEl.setAttribute("aria-label", dict.connectingCli(meta.cliName));
+      accountEl.innerHTML = `<span class="scan-dot"></span><span class="tag-text">${escapeHtml(dict.connectingCli(meta.cliName))}</span>`;
     } else {
       accountEl.classList.remove("is-loading");
+      accountEl.disabled = !rawEmail;
+      accountEl.setAttribute("aria-pressed", String(rawEmail ? mask : false));
+      accountEl.title = rawEmail ? dict.maskAccountClickHint : "";
+      accountEl.setAttribute(
+        "aria-label",
+        rawEmail ? dict.maskAccountClickHint : dict.accountUnchecked
+      );
       const shownEmail = rawEmail
         ? mask
           ? maskEmail(rawEmail)
           : rawEmail
         : dict.accountUnchecked;
-      accountEl.textContent = shownEmail;
+      accountEl.innerHTML = `<span class="tag-text">${escapeHtml(shownEmail)}</span>`;
     }
 
     const planEl = $("tag-plan");
     const planInfo = formatPlanTier(snap?.plan, activePid);
     if (planInfo) {
       planEl.className = `tag-pill tag-plan ${planInfo.tierClass}`;
-      planEl.innerHTML = `${planInfo.icon}${escapeHtml(planInfo.label)}`;
+      planEl.innerHTML = `${planInfo.icon}<span class="tag-text">${escapeHtml(planInfo.label)}</span>`;
       planEl.title = dict.planTooltip(meta.engineBadge, planInfo.raw);
     } else {
       planEl.className = "tag-pill tag-plan hidden";
@@ -985,7 +1256,7 @@
 
     const healthy = !pState?.last_error && !pState?.refreshing && !!pState?.detected_path;
     const engineEl = $("tag-engine");
-    engineEl.innerHTML = `<span class="tag-dot ${healthy ? "healthy" : ""}"></span>${escapeHtml(meta.engineBadge)}`;
+    engineEl.innerHTML = `<span class="tag-dot ${healthy ? "healthy" : ""}"></span><span class="tag-text">${escapeHtml(meta.engineBadge)}</span>`;
     engineEl.title = snap?.cli_version
       ? `${meta.engineBadge} · v${snap.cli_version}`
       : meta.engineBadge;
@@ -1125,7 +1396,7 @@
         const active = i < filledTicks;
         const stroke = active ? "#FF4522" : "#E4E6EC";
         const opacity = active ? (0.82 + (i / totalTicks) * 0.18).toFixed(2) : "1";
-        ticksSvg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="5.3" stroke-linecap="round" />`;
+        ticksSvg += `<line class="gauge-tick-live" data-tick-idx="${i}" style="--i:${i}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-opacity="${opacity}" stroke-width="5.3" stroke-linecap="round" />`;
       }
     }
 
@@ -1137,6 +1408,15 @@
   }
 
   function renderGaugeCard(view) {
+    if (state.gaugeAnimFrame) {
+      cancelAnimationFrame(state.gaugeAnimFrame);
+      state.gaugeAnimFrame = null;
+    }
+    if (state.gaugeTickFrame) {
+      cancelAnimationFrame(state.gaugeTickFrame);
+      state.gaugeTickFrame = null;
+    }
+
     const dict = t();
     const activePid = getActiveProvider(view);
     const meta = getProviderMeta(activePid);
@@ -1147,6 +1427,7 @@
 
     // Case 1: API Key / cloud API billing mode (groups empty, non-subscription plan)
     if (isApiKeyMode(snap)) {
+      state.lastGaugePct = null;
       const apiPlanLabel = String(snap?.plan || "API Key").trim() || "API Key";
       const apiTitle = /api\s*key/i.test(apiPlanLabel)
         ? dict.apiKeyTitle
@@ -1179,6 +1460,7 @@
 
     // Case 2: CLI not installed & no cached quota
     if (!primary && !pState?.detected_path) {
+      state.lastGaugePct = null;
       const guidance = meta.installCmd
         ? dict.cliNotFoundInstall(meta.name, meta.loginCmd)
         : dict.cliNotFoundAgy;
@@ -1222,6 +1504,7 @@
         String(pState?.last_error || "")
       );
     if (needsLogin) {
+      state.lastGaugePct = null;
       card.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
@@ -1251,6 +1534,7 @@
 
     // Case 3: CLI detected, currently querying for the first time -> Radar sweep gauge
     if (!primary && pState?.refreshing) {
+      state.lastGaugePct = null;
       card.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
@@ -1279,6 +1563,7 @@
 
     // Case 3b: CLI detected, but quota has not been fetched yet (e.g. manual mode first open)
     if (!primary) {
+      state.lastGaugePct = null;
       card.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
@@ -1309,10 +1594,15 @@
     const pct = win ? clampPct(win.remaining_percent) : 0;
     const resetText = formatWindowResetText(win);
 
+    const prevPct = state.lastGaugePct;
+    const shouldAnimateGauge =
+      prevPct != null && Math.abs(pct - prevPct) >= 0.05 && !prefersReducedMotion();
+
     let windowControlHtml = "";
     if (has5h && hasWk) {
       windowControlHtml = `
         <div class="gauge-toggle" role="radiogroup">
+          <span class="seg-thumb" aria-hidden="true"></span>
           <button type="button" class="gauge-toggle-btn ${effectiveWindow === "weekly" ? "active" : ""}" data-gw="weekly">${escapeHtml(dict.gaugeWk)}</button>
           <button type="button" class="gauge-toggle-btn ${effectiveWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(dict.gauge5h)}</button>
         </div>
@@ -1333,18 +1623,13 @@
         <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
         <div class="gauge-head-right">
           ${windowControlHtml}
-          <button type="button" class="gauge-arrow-btn" id="btn-gauge-models" title="${escapeHtml(dict.obsidianDetailTitle)}">
-            <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
-              <path d="M5 11L11 5M6.2 5H11v4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
         </div>
       </div>
 
       <div class="gauge-stage">
-        ${buildSegmentedGaugeSvg(pct)}
+        ${buildSegmentedGaugeSvg(shouldAnimateGauge ? prevPct : pct)}
         <div class="gauge-center">
-          <span class="gauge-num">${escapeHtml(formatCompactPct(pct))}</span><span class="gauge-unit">${escapeHtml(dict.gaugeLeft)}</span>
+          <span class="gauge-num">${escapeHtml(formatCompactPct(shouldAnimateGauge ? prevPct : pct))}</span><span class="gauge-unit">${escapeHtml(dict.gaugeLeft)}</span>
         </div>
       </div>
 
@@ -1357,16 +1642,59 @@
       </div>
     `;
 
+    // Sync spring sliding thumb on [Weekly | 5H] toggle
+    const gaugeToggle = card.querySelector(".gauge-toggle");
+    if (gaugeToggle) {
+      const thumb = gaugeToggle.querySelector(".seg-thumb");
+      const activeBtn = gaugeToggle.querySelector(".gauge-toggle-btn.active");
+      syncHorizontalThumb(
+        gaugeToggle,
+        activeBtn,
+        thumb,
+        state.prevGaugeThumbRect,
+        !state.prevGaugeThumbRect
+      );
+      state.prevGaugeThumbRect = null;
+    }
+
+    // CountUp roll + staggered tick ripple when percentage changes
+    if (shouldAnimateGauge) {
+      const numEl = card.querySelector(".gauge-num");
+      animateGaugeCountUp(numEl, prevPct, pct);
+      const targetFilled = Math.round((clampPct(pct) / 100) * 26);
+      void card.offsetWidth;
+      state.gaugeTickFrame = requestAnimationFrame(() => {
+        state.gaugeTickFrame = null;
+        card.querySelectorAll(".gauge-tick-live").forEach((line) => {
+          const i = Number(line.dataset.tickIdx);
+          const active = i < targetFilled;
+          line.setAttribute("stroke", active ? "#FF4522" : "#E4E6EC");
+          line.setAttribute(
+            "stroke-opacity",
+            active ? (0.82 + (i / 26) * 0.18).toFixed(2) : "1"
+          );
+        });
+      });
+    }
+    state.lastGaugePct = pct;
+
     card.querySelectorAll(".gauge-toggle-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (btn.dataset.gw === state.gaugeWindow) return;
+        const curActive = gaugeToggle?.querySelector(".gauge-toggle-btn.active");
+        if (curActive) {
+          state.prevGaugeThumbRect = {
+            left: curActive.offsetLeft,
+            top: curActive.offsetTop,
+            width: curActive.offsetWidth,
+            height: curActive.offsetHeight,
+          };
+        }
         state.gaugeWindow = btn.dataset.gw;
+        state.lastQuotaKey = computeQuotaRenderKey(state.view);
         renderGaugeCard(state.view);
       });
     });
-    const arrowBtn = $("btn-gauge-models");
-    if (arrowBtn) {
-      arrowBtn.addEventListener("click", () => switchView("models"));
-    }
   }
 
   function renderObsidianCard(view) {
@@ -1432,11 +1760,16 @@
         ? dict.obsidianDetectedClis(detectedCount)
         : meta.engineBadge;
       const summaryTooltip = pState?.detected_path || meta.engineBadge;
+      const rightNote = isApiKeyMode(snap)
+        ? dict.obsidianApiKeySub
+        : !pState?.detected_path
+          ? dict.obsidianNotInstalledSub
+          : dict.obsidianReady;
       bodyHtml = `
         <div class="obsidian-pools">
           <div class="obsidian-pool-row">
             <span class="obsidian-pool-name" title="${escapeHtml(summaryTooltip)}">${escapeHtml(summaryLine)}</span>
-            <span class="obsidian-pool-dim">${escapeHtml(dict.obsidianReady)}</span>
+            <span class="obsidian-pool-dim">${escapeHtml(rightNote)}</span>
           </div>
         </div>
       `;
@@ -1448,7 +1781,10 @@
         `<span class="obsidian-dot ${idx === activeIdx ? "active" : ""}"></span>`
     ).join("");
 
-    $("obsidian-card").innerHTML = `
+    const obsCard = $("obsidian-card");
+    obsCard.title = dict.obsidianDetailTitle;
+    obsCard.setAttribute("aria-label", dict.obsidianDetailTitle);
+    obsCard.innerHTML = `
       <div class="obsidian-top">
         <div class="obsidian-title">${escapeHtml(dict.obsidianTitle).replace("\n", "<br/>")}</div>
         <span class="obsidian-outline-pill">${escapeHtml(badgeText)}</span>
@@ -1457,28 +1793,17 @@
       ${bodyHtml}
 
       <div class="obsidian-bottom">
-        <div class="obsidian-actions">
-          <button type="button" class="obsidian-circle-btn ${pState?.refreshing ? "spinning" : ""}" id="btn-obs-refresh" title="${escapeHtml(dict.obsidianRefreshTitle)}">
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
-              <path d="M13.2 8A5.2 5.2 0 1 1 11.7 4.3M13.2 2.5v2.4h-2.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <button type="button" class="obsidian-circle-btn" id="btn-obs-models" title="${escapeHtml(dict.obsidianDetailTitle)}">
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="none">
-              <path d="M4.8 11.2L11.2 4.8M6.2 4.8h5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-        </div>
+        <span class="obsidian-detail-hint">
+          <span>${escapeHtml(dict.obsidianDetailsLink)}</span>
+          <svg viewBox="0 0 16 16" width="11" height="11" fill="none" aria-hidden="true">
+            <path d="M4.8 11.2L11.2 4.8M6.2 4.8h5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
         <div class="obsidian-dots" aria-hidden="true">
           ${dotsHtml}
         </div>
       </div>
     `;
-
-    const obsRefresh = $("btn-obs-refresh");
-    if (obsRefresh) obsRefresh.addEventListener("click", () => handleManualRefresh());
-    const obsModels = $("btn-obs-models");
-    if (obsModels) obsModels.addEventListener("click", () => switchView("models"));
   }
 
   function parseMonthDayDate(dateStr) {
@@ -1525,16 +1850,19 @@
 
     // For Today: render 4-capsule breakdown chart (Input / Cache / Output / Think)
     if (state.tokenRange === "today") {
+      const todayHitPct = computeCacheHitRate(sourceTotals);
       const items = [
-        { label: dict.tokInput, detail: dict.tokInput, title: dict.tokInput, value: sourceTotals.input_tokens || 0 },
-        { label: dict.tokCache, detail: dict.tokCache, title: dict.tokCache, value: sourceTotals.cached_input_tokens || 0 },
-        { label: dict.tokOutput, detail: dict.tokOutput, title: dict.tokOutput, value: sourceTotals.output_tokens || 0 },
-        { label: dict.tokReason, detail: dict.tokReason, title: dict.tokReason, value: sourceTotals.reasoning_tokens || 0 },
+        { label: dict.tokInput, detail: dict.tokInput, title: dict.tokInput, value: sourceTotals.input_tokens || 0, showHit: true },
+        { label: dict.tokCache, detail: dict.tokCache, title: dict.tokCache, value: sourceTotals.cached_input_tokens || 0, showHit: true },
+        { label: dict.tokOutput, detail: dict.tokOutput, title: dict.tokOutput, value: sourceTotals.output_tokens || 0, showHit: false },
+        { label: dict.tokReason, detail: dict.tokReason, title: dict.tokReason, value: sourceTotals.reasoning_tokens || 0, showHit: false },
       ];
       const total = items.reduce((acc, it) => acc + it.value, 0);
       return items.map((it) => ({
         ...it,
         sharePct: total > 0 ? (it.value / total) * 100 : 0,
+        cacheHitPct: it.showHit ? todayHitPct : null,
+        stats: null,
         breakdown: [],
       }));
     }
@@ -1547,6 +1875,47 @@
       if (src === "codex") return d.codex_tokens || 0;
       if (src === "claude") return d.claude_tokens || 0;
       return d.total_tokens || 0;
+    };
+
+    const pickDayTotals = (d) => {
+      if (!d) return null;
+      if (src === "antigravity") return d.antigravity || null;
+      if (src === "gemini") return d.gemini || null;
+      if (src === "codex") return d.codex || null;
+      if (src === "claude") return d.claude || null;
+      return d.totals || null;
+    };
+
+    const sumSliceTotals = (slice) => {
+      const acc = {
+        input_tokens: 0,
+        cached_input_tokens: 0,
+        output_tokens: 0,
+        reasoning_tokens: 0,
+        total_tokens: 0,
+        turns: 0,
+      };
+      let hasDetailed = false;
+      for (const d of slice) {
+        const dt = pickDayTotals(d);
+        if (!dt) continue;
+        if (
+          dt.input_tokens ||
+          dt.cached_input_tokens ||
+          dt.output_tokens ||
+          dt.reasoning_tokens ||
+          dt.turns
+        ) {
+          hasDetailed = true;
+        }
+        acc.input_tokens += Number(dt.input_tokens) || 0;
+        acc.cached_input_tokens += Number(dt.cached_input_tokens) || 0;
+        acc.output_tokens += Number(dt.output_tokens) || 0;
+        acc.reasoning_tokens += Number(dt.reasoning_tokens) || 0;
+        acc.total_tokens += Number(dt.total_tokens) || 0;
+        acc.turns += Number(dt.turns) || 0;
+      }
+      return hasDetailed ? acc : null;
     };
 
     const collectBreakdown = (slice) => {
@@ -1567,11 +1936,14 @@
         const dt = parseMonthDayDate(d.date);
         const wd = dt ? dict.weekdays[dt.getDay()] : d.date;
         const mmdd = d.date.length === 10 ? d.date.slice(5) : d.date;
+        const stats = sumSliceTotals([d]);
         return {
           label: wd,
           detail: mmdd,
           title: `${wd} · ${mmdd}`,
           value: pickVal(d),
+          stats,
+          cacheHitPct: computeCacheHitRate(stats),
           breakdown: collectBreakdown([d]),
         };
       });
@@ -1587,11 +1959,14 @@
         const first = firstRaw.length === 10 ? firstRaw.slice(5) : firstRaw;
         const last = lastRaw.length === 10 ? lastRaw.slice(5) : lastRaw;
         const detail = first === last ? first : `${first}~${last}`;
+        const stats = sumSliceTotals(slice);
         series.push({
           label: first.replace("-", "/"),
           detail,
           title: detail,
           value: sum,
+          stats,
+          cacheHitPct: computeCacheHitRate(stats),
           breakdown: collectBreakdown(slice),
         });
       }
@@ -1604,7 +1979,7 @@
     }));
   }
 
-  function renderHatchedCapsuleSvg(series, selectedIdx) {
+  function renderHatchedCapsuleSvg(series, selectedIdx, animateBars = false) {
     const dict = t();
     const W = 432;
     const H = 172;
@@ -1658,7 +2033,7 @@
       barsSvg += `
         <g class="bar-hit ${isSelected ? "selected" : ""}" data-bar-idx="${i}">
           <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent" />
-          <rect class="bar-shape" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="${rx}" ry="${rx}" fill="${fill}" />
+          <rect class="bar-shape ${animateBars ? "bar-rise" : ""}" style="--bar-idx:${i}" x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="${rx}" ry="${rx}" fill="${fill}" />
           <text class="bar-label" x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="${fontSize}" font-weight="${labelWeight}" fill="${labelColor}">${escapeHtml(item.label)}</text>
         </g>
       `;
@@ -1751,7 +2126,6 @@
     }
 
     const meta = getProviderMeta(activePid);
-    const label = activePid === "codex" ? dict.srcCodex : dict.srcClaudeFull;
     const sessCount =
       activePid === "codex"
         ? state.tokenReport?.codex_sessions || 0
@@ -1761,11 +2135,8 @@
       : meta.logHint;
 
     return `
-      <div class="source-tabs" role="tablist">
-        <button type="button" class="source-pill active" data-src="all" title="${escapeHtml(makeTooltip(label, "all"))}">
-          ${escapeHtml(label)}
-        </button>
-        <span class="source-hint-chip" title="${escapeHtml(hintText)}">${escapeHtml(hintText)}</span>
+      <div class="source-quiet-line" title="${escapeHtml(hintText)}">
+        <span>${escapeHtml(hintText)}</span>
       </div>
     `;
   }
@@ -1886,13 +2257,16 @@
     const headerHtml = `
       ${scanBarHtml}
       <div class="card-head">
-        <h2 class="card-title">${escapeHtml(dict.analyticsTitle)}</h2>
-        <div class="analytics-head-controls">
-          <div class="scope-pills" role="radiogroup">
-            <button type="button" class="scope-btn ${state.tokenScope === "current" ? "active" : ""}" data-scope="current">${escapeHtml(dict.scopeCurrent)}</button>
-            <button type="button" class="scope-btn ${state.tokenScope === "all" ? "active" : ""}" data-scope="all">${escapeHtml(dict.scopeAll)}</button>
+        <div class="analytics-head-left">
+          <h2 class="card-title">${escapeHtml(dict.analyticsTitle)}</h2>
+          <div class="scope-inline-switch" role="radiogroup">
+            <button type="button" class="scope-link-btn ${state.tokenScope === "current" ? "active" : ""}" data-scope="current">${escapeHtml(dict.scopeCurrent)}</button>
+            <button type="button" class="scope-link-btn ${state.tokenScope === "all" ? "active" : ""}" data-scope="all">${escapeHtml(dict.scopeAll)}</button>
           </div>
+        </div>
+        <div class="analytics-head-controls">
           <div class="range-pills" role="radiogroup">
+            <span class="seg-thumb light" aria-hidden="true"></span>
             <button type="button" class="range-btn ${state.tokenRange === "today" ? "active" : ""}" data-range="today">${escapeHtml(dict.rangeToday)}</button>
             <button type="button" class="range-btn ${state.tokenRange === "last_7d" ? "active" : ""}" data-range="last_7d">${escapeHtml(dict.range7d)}</button>
             <button type="button" class="range-btn ${state.tokenRange === "last_30d" ? "active" : ""}" data-range="last_30d">${escapeHtml(dict.range30d)}</button>
@@ -1964,7 +2338,7 @@
       </div>
 
       <div class="chart-stage ${fadeClass}">
-        ${renderHatchedCapsuleSvg(series, selectedIdx)}
+        ${renderHatchedCapsuleSvg(series, selectedIdx, state.animateNextBars || state.justHydratedTokens)}
         <div class="chart-hover-card" id="chart-hover-card" role="tooltip" aria-hidden="true"></div>
       </div>
 
@@ -2021,6 +2395,7 @@
       </div>
     `;
 
+    state.animateNextBars = false;
     wireAnalyticsControls(card);
   }
 
@@ -2045,14 +2420,56 @@
       const diffPct = Math.round(((item.value - meta.avgVal) / meta.avgVal) * 100);
       const signed = `${diffPct >= 0 ? "+" : ""}${diffPct}%`;
       deltaHtml = `<span class="chc-delta ${diffPct >= 0 ? "up" : ""}">${escapeHtml(dict.hoverVsAvg(signed))}</span>`;
-    } else if (meta.isToday) {
-      deltaHtml = `<span class="chc-delta">${escapeHtml(shareText)}</span>`;
     }
 
     const shareBarHtml =
       meta.isToday && item.value > 0
         ? `<div class="chc-bar-track"><div class="chc-bar-fill" style="width:${Math.max(4, Math.min(100, item.sharePct)).toFixed(1)}%"></div></div>`
         : "";
+
+    let cacheHitHtml = "";
+    if (item.value > 0 && item.cacheHitPct != null) {
+      const hitTone =
+        item.cacheHitPct >= 70
+          ? "hit-high"
+          : item.cacheHitPct >= 35
+            ? "hit-mid"
+            : "";
+      const hitBarW = Math.max(3, Math.min(100, item.cacheHitPct)).toFixed(1);
+      cacheHitHtml = `
+        <div class="chc-cache-block">
+          <div class="chc-cache-row">
+            <span class="chc-cache-lbl">${escapeHtml(dict.hoverCacheHit)}</span>
+            <span class="chc-cache-val ${hitTone}">${escapeHtml(formatCacheHitPct(item.cacheHitPct))}</span>
+          </div>
+          <div class="chc-bar-track"><div class="chc-bar-fill ${hitTone}" style="width:${hitBarW}%"></div></div>
+        </div>
+      `;
+    }
+
+    let statsHtml = "";
+    if (!meta.isToday && item.stats && item.value > 0) {
+      const st = item.stats;
+      const outTotal = (st.output_tokens || 0) + (st.reasoning_tokens || 0);
+      const lineA = `
+        <div class="chc-stat-row">
+          <span>${escapeHtml(dict.tokInput)} <strong>${escapeHtml(formatTokens(st.input_tokens))}</strong></span>
+          <span>${escapeHtml(dict.tokOutput)} <strong>${escapeHtml(formatTokens(outTotal))}</strong></span>
+        </div>
+      `;
+      const avgPerTurn =
+        st.turns > 0 ? dict.hoverPerTurn(formatTokens(Math.round(item.value / st.turns))) : "";
+      const lineB =
+        st.turns > 0
+          ? `
+        <div class="chc-stat-row">
+          <span>${escapeHtml(dict.turnsCount(st.turns))}</span>
+          <span>${escapeHtml(avgPerTurn)}</span>
+        </div>
+      `
+          : "";
+      statsHtml = `<div class="chc-stats">${lineA}${lineB}</div>`;
+    }
 
     const breakdownHtml =
       Array.isArray(item.breakdown) && item.breakdown.length >= 2
@@ -2074,26 +2491,64 @@
         ${deltaHtml}
       </div>
       ${shareBarHtml}
+      ${cacheHitHtml}
+      ${statsHtml}
       ${breakdownHtml}
     `;
   }
 
   function wireAnalyticsControls(card) {
-    card.querySelectorAll(".scope-btn").forEach((btn) => {
+    const rangePills = card.querySelector(".range-pills");
+    if (rangePills) {
+      const thumb = rangePills.querySelector(".seg-thumb");
+      const activeBtn = rangePills.querySelector(".range-btn.active");
+      syncHorizontalThumb(
+        rangePills,
+        activeBtn,
+        thumb,
+        state.prevRangeThumbRect,
+        !state.prevRangeThumbRect
+      );
+      state.prevRangeThumbRect = null;
+    }
+
+    card.querySelectorAll(".bar-shape.bar-rise").forEach((bar) => {
+      bar.addEventListener(
+        "animationend",
+        () => bar.classList.remove("bar-rise"),
+        { once: true }
+      );
+    });
+
+    card.querySelectorAll(".scope-link-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextScope = btn.dataset.scope;
         if (nextScope === state.tokenScope) return;
         state.tokenScope = nextScope;
         state.tokenSource = "all";
         state.selectedBarIdx = null;
+        state.animateNextBars = true;
+        state.animateNextModels = true;
         scanLocalTokens();
       });
     });
 
     card.querySelectorAll(".range-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (btn.dataset.range === state.tokenRange) return;
+        const curActive = rangePills?.querySelector(".range-btn.active");
+        if (curActive) {
+          state.prevRangeThumbRect = {
+            left: curActive.offsetLeft,
+            top: curActive.offsetTop,
+            width: curActive.offsetWidth,
+            height: curActive.offsetHeight,
+          };
+        }
         state.tokenRange = btn.dataset.range;
         state.selectedBarIdx = null;
+        state.animateNextBars = true;
+        state.animateNextModels = true;
         renderHeroRibbon(state.view);
         renderAnalyticsCard();
         renderModelsView(state.view);
@@ -2102,8 +2557,11 @@
 
     card.querySelectorAll(".source-pill").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (btn.dataset.src === state.tokenSource) return;
         state.tokenSource = btn.dataset.src;
         state.selectedBarIdx = null;
+        state.animateNextBars = true;
+        state.animateNextModels = true;
         renderHeroRibbon(state.view);
         renderAnalyticsCard();
         renderModelsView(state.view);
@@ -2121,6 +2579,25 @@
       }
     };
 
+    const getRestingBarRect = (shape) => {
+      const svg = shape?.ownerSVGElement;
+      if (svg && typeof svg.getScreenCTM === "function") {
+        const ctm = svg.getScreenCTM();
+        const x = Number(shape.getAttribute("x"));
+        const y = Number(shape.getAttribute("y"));
+        const w = Number(shape.getAttribute("width"));
+        const h = Number(shape.getAttribute("height"));
+        if (ctm && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h)) {
+          const left = ctm.a * x + ctm.e;
+          const top = ctm.d * y + ctm.f;
+          const width = ctm.a * w;
+          const height = ctm.d * h;
+          return { left, top, right: left + width, bottom: top + height, width, height };
+        }
+      }
+      return shape.getBoundingClientRect();
+    };
+
     const showHoverCardFor = (el) => {
       if (!stage || !hoverCard) return;
       const idx = Number(el.dataset.barIdx);
@@ -2135,7 +2612,7 @@
 
       const stageRect = stage.getBoundingClientRect();
       const shape = el.querySelector(".bar-shape") || el;
-      const shapeRect = shape.getBoundingClientRect();
+      const shapeRect = getRestingBarRect(shape);
       const tipW = hoverCard.offsetWidth || 148;
       const tipH = hoverCard.offsetHeight || 58;
       const barCenterX = shapeRect.left - stageRect.left + shapeRect.width / 2;
@@ -2176,6 +2653,11 @@
 
     if (stage) {
       stage.addEventListener("mouseleave", hideHoverCard);
+      stage.addEventListener("pointermove", (e) => {
+        if (!e.target.closest(".bar-hit")) {
+          hideHoverCard();
+        }
+      });
     }
 
     card.querySelectorAll(".bar-hit").forEach((el) => {
@@ -2317,7 +2799,7 @@
     `;
   }
 
-  function renderModelsView(view) {
+  function renderModelsView(view, options = {}) {
     const dict = t();
     const activePid = getActiveProvider(view);
     const meta = getProviderMeta(activePid);
@@ -2325,111 +2807,138 @@
     const snap = pState?.snapshot;
     const poolsCard = $("pools-card");
     const leaderCard = $("leaderboard-card");
+    const forceAnim = !!options.forceAnimate;
+    const shouldStagger =
+      (forceAnim || state.animateNextModels) && !prefersReducedMotion();
 
     const groups = snap?.groups || [];
-    if (isApiKeyMode(snap)) {
-      const apiPlanLabel = String(snap?.plan || "API Key").trim() || "API Key";
-      const apiTitle = /api\s*key/i.test(apiPlanLabel)
-        ? dict.apiKeyTitle
-        : apiPlanLabel;
-      poolsCard.innerHTML = `
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(apiPlanLabel)}</span>
-        </div>
-        <div class="inline-state-box">
-          <span class="gauge-state-title">${escapeHtml(apiTitle)}</span>
-          <span>${escapeHtml(dict.apiKeyDesc)}</span>
-        </div>
-      `;
-    } else if (!groups.length && !pState?.detected_path) {
-      const guidance = meta.installCmd
-        ? dict.cliNotFoundInstall(meta.name, meta.loginCmd)
-        : dict.cliNotFoundAgy;
-      poolsCard.innerHTML = `
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(meta.cliName)}</span>
-        </div>
-        <div class="inline-state-box">
-          <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
-          <span>${escapeHtml(guidance)}</span>
-          ${meta.installCmd ? `<code class="install-cmd">${escapeHtml(meta.installCmd)}</code>` : ""}
-          <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-models-settings">${escapeHtml(dict.openSettingsBtn)}</button>
-        </div>
-      `;
-      const btn = $("btn-models-settings");
-      if (btn) btn.addEventListener("click", () => switchView("settings"));
-    } else if (!groups.length && pState?.refreshing) {
-      poolsCard.innerHTML = `
-        <div class="card-scan-bar" aria-hidden="true"></div>
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
-          <span class="chip-scanning">
-            <span class="scan-dot"></span>
-            <span>${escapeHtml(dict.checkingShort)}</span>
-          </span>
-        </div>
-        ${buildPoolsSkeletonHtml(dict, meta.cliName)}
-      `;
-    } else if (!groups.length) {
-      poolsCard.innerHTML = `
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(meta.poolsBadge)}</span>
-        </div>
-        <div class="inline-state-box">
-          <span>${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</span>
-          <button type="button" class="pill-btn-accent" id="btn-models-check">${escapeHtml(dict.checkQuotaBtn)}</button>
-        </div>
-      `;
-      const btn = $("btn-models-check");
-      if (btn) btn.addEventListener("click", () => handleManualRefresh());
-    } else {
-      const boxes = groups
-        .map((g, idx) => {
-          const modelsList = g.models || [];
-          const modelsLine = modelsList.join(" · ");
-          const hasWk = !!g.weekly;
-          return `
-            <div class="pool-box">
-              <div class="pool-box-head">
-                <span class="pool-box-title">${escapeHtml(g.name)}</span>
-                ${
-                  modelsList.length
-                    ? `<span class="chip-muted">${escapeHtml(dict.modelsCount(modelsList.length))}</span>`
-                    : ""
-                }
-              </div>
-              ${modelsLine ? `<div class="pool-models-list">${escapeHtml(modelsLine)}</div>` : ""}
-              ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, idx === 0)}
-              ${renderHatchedQuotaBar(dict.fiveHourLabel, g.five_hour, idx === 0 && !hasWk)}
-            </div>
-          `;
-        })
-        .join("");
+    const poolsRenderKey = JSON.stringify([
+      state.lang,
+      activePid,
+      !!pState?.refreshing,
+      pState?.detected_path || "",
+      snap?.plan || "",
+      snap?.fetched_at || "",
+      groups,
+    ]);
 
-      const planInfo = formatPlanTier(snap?.plan, activePid);
-      const planChipHtml = planInfo
-        ? `<span class="tag-pill tag-plan ${planInfo.tierClass}" title="${escapeHtml(
-            dict.planTooltip(meta.engineBadge, planInfo.raw)
-          )}">${planInfo.icon}${escapeHtml(planInfo.label)}</span>`
-        : "";
-      const poolsScanBar = pState?.refreshing
-        ? `<div class="card-scan-bar" aria-hidden="true"></div>`
-        : "";
+    if (forceAnim || poolsRenderKey !== state.lastPoolsRenderKey) {
+      const prevScrollTop =
+        poolsCard.dataset.provider === activePid
+          ? poolsCard.querySelector(".scroll-stack")?.scrollTop || 0
+          : 0;
+      state.lastPoolsRenderKey = poolsRenderKey;
+      poolsCard.dataset.provider = activePid;
 
-      poolsCard.innerHTML = `
-        ${poolsScanBar}
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
-          <div class="card-head-chips">
-            ${planChipHtml}
+      if (isApiKeyMode(snap)) {
+        const apiPlanLabel = String(snap?.plan || "API Key").trim() || "API Key";
+        const apiTitle = /api\s*key/i.test(apiPlanLabel)
+          ? dict.apiKeyTitle
+          : apiPlanLabel;
+        poolsCard.innerHTML = `
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+            <span class="chip-muted">${escapeHtml(apiPlanLabel)}</span>
+          </div>
+          <div class="inline-state-box">
+            <span class="gauge-state-title">${escapeHtml(apiTitle)}</span>
+            <span>${escapeHtml(dict.apiKeyDesc)}</span>
+          </div>
+        `;
+      } else if (!groups.length && !pState?.detected_path) {
+        const guidance = meta.installCmd
+          ? dict.cliNotFoundInstall(meta.name, meta.loginCmd)
+          : dict.cliNotFoundAgy;
+        poolsCard.innerHTML = `
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+            <span class="chip-muted">${escapeHtml(meta.cliName)}</span>
+          </div>
+          <div class="inline-state-box">
+            <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
+            <span>${escapeHtml(guidance)}</span>
+            ${meta.installCmd ? `<code class="install-cmd">${escapeHtml(meta.installCmd)}</code>` : ""}
+            <button type="button" class="pill-btn-dark pill-btn-sm" id="btn-models-settings">${escapeHtml(dict.openSettingsBtn)}</button>
+          </div>
+        `;
+        const btn = $("btn-models-settings");
+        if (btn) btn.addEventListener("click", () => switchView("settings"));
+      } else if (!groups.length && pState?.refreshing) {
+        poolsCard.innerHTML = `
+          <div class="card-scan-bar" aria-hidden="true"></div>
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+            <span class="chip-scanning">
+              <span class="scan-dot"></span>
+              <span>${escapeHtml(dict.checkingShort)}</span>
+            </span>
+          </div>
+          ${buildPoolsSkeletonHtml(dict, meta.cliName)}
+        `;
+      } else if (!groups.length) {
+        poolsCard.innerHTML = `
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
             <span class="chip-muted">${escapeHtml(meta.poolsBadge)}</span>
           </div>
-        </div>
-        <div class="scroll-stack">${boxes}</div>
-      `;
+          <div class="inline-state-box">
+            <span>${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</span>
+            <button type="button" class="pill-btn-accent" id="btn-models-check">${escapeHtml(dict.checkQuotaBtn)}</button>
+          </div>
+        `;
+        const btn = $("btn-models-check");
+        if (btn) btn.addEventListener("click", () => handleManualRefresh());
+      } else {
+        const staggerCls = shouldStagger ? "stagger-in" : "";
+        const boxes = groups
+          .map((g, idx) => {
+            const modelsList = g.models || [];
+            const modelsLine = modelsList.join(" · ");
+            const hasWk = !!g.weekly;
+            return `
+              <div class="pool-box ${staggerCls}" style="--stagger:${idx}">
+                <div class="pool-box-head">
+                  <span class="pool-box-title">${escapeHtml(g.name)}</span>
+                  ${
+                    modelsList.length
+                      ? `<span class="chip-muted">${escapeHtml(dict.modelsCount(modelsList.length))}</span>`
+                      : ""
+                  }
+                </div>
+                ${modelsLine ? `<div class="pool-models-list">${escapeHtml(modelsLine)}</div>` : ""}
+                ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, idx === 0)}
+                ${renderHatchedQuotaBar(dict.fiveHourLabel, g.five_hour, idx === 0 && !hasWk)}
+              </div>
+            `;
+          })
+          .join("");
+
+        const planInfo = formatPlanTier(snap?.plan, activePid);
+        const planChipHtml = planInfo
+          ? `<span class="tag-pill tag-plan ${planInfo.tierClass}" title="${escapeHtml(
+              dict.planTooltip(meta.engineBadge, planInfo.raw)
+            )}">${planInfo.icon}<span class="tag-text">${escapeHtml(planInfo.label)}</span></span>`
+          : "";
+        const poolsScanBar = pState?.refreshing
+          ? `<div class="card-scan-bar" aria-hidden="true"></div>`
+          : "";
+
+        poolsCard.innerHTML = `
+          ${poolsScanBar}
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.poolsCardTitle)}</h2>
+            <div class="card-head-chips">
+              ${planChipHtml}
+              <span class="chip-muted">${escapeHtml(meta.poolsBadge)}</span>
+            </div>
+          </div>
+          <div class="scroll-stack">${boxes}</div>
+        `;
+        const stack = poolsCard.querySelector(".scroll-stack");
+        if (stack && prevScrollTop > 0) {
+          stack.scrollTop = prevScrollTop;
+        }
+      }
     }
 
     // Right card: Top Models Leaderboard
@@ -2448,76 +2957,109 @@
           ? dict.leaderboardAllScope
           : meta.shortName;
 
-    if (!models.length && state.tokenScanning) {
-      leaderCard.innerHTML = `
-        <div class="card-scan-bar" aria-hidden="true"></div>
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
-          <span class="chip-scanning">
-            <span class="scan-dot"></span>
-            <span>${escapeHtml(`${dict.scanningShort} · ${scopeLabel}`)}</span>
-          </span>
-        </div>
-        ${buildLeaderboardSkeletonHtml(dict)}
-      `;
-    } else if (!models.length) {
-      leaderCard.innerHTML = `
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
-          <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>
-        </div>
-        <div class="inline-state-box">
-          <span>${escapeHtml(dict.tokensEmpty)}</span>
-        </div>
-      `;
-    } else {
-      const maxTok = Math.max(...models.map((m) => m.totals?.total_tokens || 0), 1);
-      const showSourceTag = state.tokenScope === "all" || activePid === "antigravity";
-      const fadeClass = state.justHydratedTokens ? "data-fade-in" : "";
-      const rows = models
-        .map((m, idx) => {
-          const mt = m.totals || {};
-          const pct = Math.max(4, ((mt.total_tokens || 0) / maxTok) * 100);
-          const isTop = idx === 0;
-          const srcTag = showSourceTag && m.source
-            ? `<span class="model-src-tag">${escapeHtml(formatSourceShortTag(m.source))}</span>`
-            : "";
-          return `
-            <div class="model-leader-row ${isTop ? "top-one" : ""}">
-              <div class="hatched-bar-top">
-                <div class="model-name-wrap">
-                  <span class="model-name-mono">${escapeHtml(m.model)}</span>
-                  ${srcTag}
+    const leaderContextKey = `${activePid}|${state.tokenScope}|${state.tokenRange}|${effectiveSrc}`;
+    const leaderRenderKey = JSON.stringify([
+      state.lang,
+      leaderContextKey,
+      !!state.tokenScanning,
+      !!state.tokenReport,
+      state.tokenReport?.scanned_at || "",
+      models,
+    ]);
+
+    if (forceAnim || leaderRenderKey !== state.lastLeaderRenderKey) {
+      const prevScrollTop =
+        leaderCard.dataset.contextKey === leaderContextKey
+          ? leaderCard.querySelector(".scroll-stack")?.scrollTop || 0
+          : 0;
+      state.lastLeaderRenderKey = leaderRenderKey;
+      leaderCard.dataset.contextKey = leaderContextKey;
+
+      if (!models.length && state.tokenScanning && !state.tokenReport) {
+        leaderCard.innerHTML = `
+          <div class="card-scan-bar" aria-hidden="true"></div>
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
+            <span class="chip-scanning">
+              <span class="scan-dot"></span>
+              <span>${escapeHtml(`${dict.scanningShort} · ${scopeLabel}`)}</span>
+            </span>
+          </div>
+          ${buildLeaderboardSkeletonHtml(dict)}
+        `;
+      } else if (!models.length) {
+        leaderCard.innerHTML = `
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
+            <span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>
+          </div>
+          <div class="inline-state-box">
+            <span>${escapeHtml(dict.tokensEmpty)}</span>
+          </div>
+        `;
+      } else {
+        const maxTok = Math.max(...models.map((m) => m.totals?.total_tokens || 0), 1);
+        const showSourceTag = state.tokenScope === "all" || activePid === "antigravity";
+        const fadeClass = state.justHydratedTokens ? "data-fade-in" : "";
+        const staggerCls = shouldStagger ? "stagger-in" : "";
+        const rows = models
+          .map((m, idx) => {
+            const mt = m.totals || {};
+            const pct = Math.max(4, ((mt.total_tokens || 0) / maxTok) * 100);
+            const isTop = idx === 0;
+            const srcTag = showSourceTag && m.source
+              ? `<span class="model-src-tag">${escapeHtml(formatSourceShortTag(m.source))}</span>`
+              : "";
+            const hitPct = computeCacheHitRate(mt);
+            const hitPart =
+              hitPct != null
+                ? ` · ${dict.leaderboardHitRate(formatCacheHitPct(hitPct))}`
+                : "";
+            return `
+              <div class="model-leader-row ${staggerCls} ${isTop ? "top-one" : ""}" style="--stagger:${idx}" ${isTop ? 'data-spotlight="dark"' : ""}>
+                <div class="hatched-bar-top">
+                  <div class="model-name-wrap">
+                    <span class="model-name-mono">${escapeHtml(m.model)}</span>
+                    ${srcTag}
+                  </div>
+                  <span class="hatched-bar-val">${escapeHtml(formatTokens(mt.total_tokens))}</span>
                 </div>
-                <span class="hatched-bar-val">${escapeHtml(formatTokens(mt.total_tokens))}</span>
+                <div class="hatched-track">
+                  <div class="hatched-fill ${isTop ? "accent" : ""}" style="width:${pct.toFixed(1)}%"></div>
+                </div>
+                <div class="hatched-bar-sub">
+                  <span>${escapeHtml(dict.tokInput)} ${escapeHtml(formatTokens(mt.input_tokens))} · ${escapeHtml(dict.tokCache)} ${escapeHtml(formatTokens(mt.cached_input_tokens))}${escapeHtml(hitPart)}</span>
+                  <span>${escapeHtml(dict.turnsCount(mt.turns || 0))}</span>
+                </div>
               </div>
-              <div class="hatched-track">
-                <div class="hatched-fill ${isTop ? "accent" : ""}" style="width:${pct.toFixed(1)}%"></div>
-              </div>
-              <div class="hatched-bar-sub">
-                <span>${escapeHtml(dict.tokInput)} ${escapeHtml(formatTokens(mt.input_tokens))} · ${escapeHtml(dict.tokCache)} ${escapeHtml(formatTokens(mt.cached_input_tokens))}</span>
-                <span>${escapeHtml(dict.turnsCount(mt.turns || 0))}</span>
-              </div>
-            </div>
-          `;
-        })
-        .join("");
+            `;
+          })
+          .join("");
 
-      const leaderScanBar = state.tokenScanning
-        ? `<div class="card-scan-bar" aria-hidden="true"></div>`
-        : "";
-      const leaderHeadRight = state.tokenScanning
-        ? `<span class="chip-scanning"><span class="scan-dot"></span><span>${escapeHtml(dict.updatingShort)}</span></span>`
-        : `<span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>`;
+        const leaderScanBar = state.tokenScanning
+          ? `<div class="card-scan-bar" aria-hidden="true"></div>`
+          : "";
+        const leaderHeadRight = state.tokenScanning
+          ? `<span class="chip-scanning"><span class="scan-dot"></span><span>${escapeHtml(dict.updatingShort)}</span></span>`
+          : `<span class="chip-muted">${escapeHtml(dict.leaderboardBadge(getRangeLabel(state.tokenRange), scopeLabel))}</span>`;
 
-      leaderCard.innerHTML = `
-        ${leaderScanBar}
-        <div class="card-head">
-          <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
-          ${leaderHeadRight}
-        </div>
-        <div class="scroll-stack ${fadeClass}">${rows}</div>
-      `;
+        leaderCard.innerHTML = `
+          ${leaderScanBar}
+          <div class="card-head">
+            <h2 class="card-title">${escapeHtml(dict.leaderboardTitle)}</h2>
+            ${leaderHeadRight}
+          </div>
+          <div class="scroll-stack ${fadeClass}">${rows}</div>
+        `;
+        const stack = leaderCard.querySelector(".scroll-stack");
+        if (stack && prevScrollTop > 0) {
+          stack.scrollTop = prevScrollTop;
+        }
+      }
+    }
+
+    if (state.activeView === "models") {
+      state.animateNextModels = false;
     }
   }
 
@@ -2932,22 +3474,30 @@
     // Hydrate cached scoped token report BEFORE rendering so returning providers show instantly
     const shouldRescanTokens = providerSwitched && state.tokenScope === "current";
     if (shouldRescanTokens) {
+      state.animateNextBars = true;
+    }
+    if (providerSwitched) {
+      state.animateNextModels = true;
+    }
+    if (shouldRescanTokens) {
       state.tokenSource = "all";
       state.selectedBarIdx = null;
       const memCached = state.tokenCache.get(activePid) || null;
       state.tokenReport = memCached;
       state.tokenScanning = true;
       state.showTokenLoading = !memCached;
-      if (!memCached) {
-        state.tokenSkeletonShownAt = Date.now();
-      }
+      state.tokenSkeletonShownAt = memCached ? 0 : Date.now();
     }
 
     renderProviderRibbon(view);
+    syncPillNavThumb();
     syncChromeStatus(view);
     $("btn-pin").classList.toggle("active", state.pinned);
     $("btn-pin").setAttribute("aria-pressed", String(state.pinned));
-    $("btn-mask").classList.toggle("active", !!view?.settings?.mask_account);
+    const accountBtn = $("tag-account");
+    if (accountBtn) {
+      accountBtn.classList.toggle("masked", !!view?.settings?.mask_account);
+    }
 
     renderHeroRibbon(view);
 
@@ -2965,6 +3515,9 @@
     ) {
       renderAnalyticsCard();
     }
+    if (prevLang !== state.lang && state.activeView === "overview") {
+      syncOverviewThumbs(true);
+    }
     renderModelsView(view);
     renderSettings(view);
     renderStatusbar(view);
@@ -2978,14 +3531,35 @@
   }
 
   function switchView(nextView) {
+    const prevView = state.activeView;
     state.activeView = nextView;
+    if (nextView === "overview" || nextView === "models") {
+      state.lastContentView = nextView;
+    }
+    document
+      .querySelectorAll("[data-spotlight].spot-active")
+      .forEach((el) => el.classList.remove("spot-active"));
     document.querySelectorAll("#pill-nav .nav-pill").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.view === nextView);
+      const isActive = btn.dataset.view === nextView;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
     });
-    $("provider-ribbon").classList.toggle("hidden", nextView === "settings");
+    const settingsBtn = $("nav-settings");
+    if (settingsBtn) {
+      settingsBtn.classList.toggle("active", nextView === "settings");
+    }
     $("view-overview").classList.toggle("hidden", nextView !== "overview");
     $("view-models").classList.toggle("hidden", nextView !== "models");
     $("view-settings").classList.toggle("hidden", nextView !== "settings");
+    syncPillNavThumb();
+    if (state.view) {
+      renderProviderRibbon(state.view);
+    }
+    if (nextView === "overview") {
+      syncOverviewThumbs(true);
+    } else if (nextView === "models" && prevView !== "models" && state.view) {
+      renderModelsView(state.view, { forceAnimate: true });
+    }
   }
 
   function saveSettingsPatch(patch) {
@@ -3015,7 +3589,14 @@
               state.pendingSettingsPatch.delete(key);
             }
           }
-          if (updatedView) {
+          if (
+            updatedView &&
+            !(
+              state.pendingProviderTarget &&
+              updatedView.active_provider &&
+              updatedView.active_provider !== state.pendingProviderTarget
+            )
+          ) {
             renderAll(updatedView);
           }
         } catch (err) {
@@ -3049,6 +3630,7 @@
     const seq = ++state.tokenScanSeq;
     const scopeChanged = providerArg !== state.lastTokenScopeKey;
     state.lastTokenScopeKey = providerArg;
+    let liveResolved = false;
 
     if (state.tokenHoldTimer) {
       clearTimeout(state.tokenHoldTimer);
@@ -3067,7 +3649,9 @@
 
     const hadReport = !!state.tokenReport;
     state.showTokenLoading = !hadReport && !!options.immediateSkeleton;
-    if (state.showTokenLoading && !state.tokenSkeletonShownAt) {
+    if (hadReport) {
+      state.tokenSkeletonShownAt = 0;
+    } else if (state.showTokenLoading && !state.tokenSkeletonShownAt) {
       state.tokenSkeletonShownAt = Date.now();
     }
 
@@ -3079,7 +3663,7 @@
     if (!hadReport && !options.skipDiskCacheLookup) {
       invoke("get_cached_token_usage", { provider: providerArg })
         .then((diskCached) => {
-          if (state.tokenScanSeq !== seq || !diskCached) return;
+          if (liveResolved || state.tokenScanSeq !== seq || !diskCached) return;
           state.tokenCache.set(providerArg, diskCached);
           if (!state.tokenReport) {
             state.tokenReport = diskCached;
@@ -3103,6 +3687,7 @@
 
     return invoke("get_local_token_usage", { provider: providerArg })
       .then((report) => {
+        liveResolved = true;
         if (state.tokenScanSeq !== seq) return;
         const wasSkeleton = !state.tokenReport && state.showTokenLoading;
         state.tokenCache.set(providerArg, report);
@@ -3133,6 +3718,7 @@
         commit();
       })
       .catch((err) => {
+        liveResolved = true;
         clearTimeout(loadingTimer);
         if (state.tokenScanSeq !== seq) return;
         state.tokenError = String(err);
@@ -3250,10 +3836,18 @@
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
 
-    document.querySelectorAll("#provider-pills .provider-pill").forEach((btn) => {
-      btn.addEventListener("click", () =>
-        handleSelectProvider(btn.dataset.provider)
-      );
+    const settingsNav = $("nav-settings");
+    if (settingsNav) {
+      settingsNav.addEventListener("click", () => switchView("settings"));
+    }
+
+    document.querySelectorAll("#provider-pills .provider-nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.activeView === "settings") {
+          switchView(state.lastContentView || "overview");
+        }
+        handleSelectProvider(btn.dataset.provider);
+      });
     });
 
     $("btn-refresh-all").addEventListener("click", () => handleRefreshAll());
@@ -3278,10 +3872,48 @@
       await saveSettingsPatch({ pinned: !state.view.settings.pinned });
     });
 
-    $("btn-mask").addEventListener("click", async () => {
-      if (!state.view) return;
-      await saveSettingsPatch({ mask_account: !state.view.settings.mask_account });
-    });
+    const accountTag = $("tag-account");
+    if (accountTag) {
+      accountTag.addEventListener("click", async () => {
+        if (!state.view) return;
+        await saveSettingsPatch({ mask_account: !state.view.settings.mask_account });
+      });
+    }
+
+    const obsidianCard = $("obsidian-card");
+    if (obsidianCard) {
+      obsidianCard.addEventListener("click", () => switchView("models"));
+      obsidianCard.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          switchView("models");
+        }
+      });
+    }
+
+    // Delegated React-Bits-style SpotlightCard cursor sheen
+    let activeSpotEl = null;
+    const appShell = $("app");
+    if (appShell) {
+      appShell.addEventListener("pointermove", (e) => {
+        const target = e.target.closest("[data-spotlight]");
+        if (activeSpotEl && activeSpotEl !== target) {
+          activeSpotEl.classList.remove("spot-active");
+        }
+        activeSpotEl = target;
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        target.style.setProperty("--mx", `${(e.clientX - rect.left).toFixed(1)}px`);
+        target.style.setProperty("--my", `${(e.clientY - rect.top).toFixed(1)}px`);
+        target.classList.add("spot-active");
+      });
+      appShell.addEventListener("pointerleave", () => {
+        if (activeSpotEl) {
+          activeSpotEl.classList.remove("spot-active");
+          activeSpotEl = null;
+        }
+      });
+    }
 
     document.querySelectorAll("#language-segmented .seg-item").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -3380,15 +4012,20 @@
       }
     });
 
-    $("btn-back").addEventListener("click", () => switchView("overview"));
+    $("btn-back").addEventListener("click", () =>
+      switchView(state.lastContentView || "overview")
+    );
 
     $("btn-quit").addEventListener("click", async () => {
       await invoke("quit_app");
     });
 
     window.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
       if (e.key === "Escape") {
-        if (state.activeView !== "overview") {
+        if (state.activeView === "settings") {
+          switchView(state.lastContentView || "overview");
+        } else if (state.activeView !== "overview") {
           switchView("overview");
         } else {
           invoke("hide_window");
@@ -3413,6 +4050,7 @@
 
     await listen("quota-state-updated", (event) => {
       if (event && event.payload) {
+        state.receivedLiveStateEvent = true;
         // Ignore superseded provider-switch events while a newer switch is in flight
         if (
           state.pendingProviderTarget &&
@@ -3439,8 +4077,10 @@
 
     // Fetch initial state first so we respect smart startup default active_provider
     const initial = await invoke("get_state");
-    state.view = initial;
-    const initialProvider = getActiveProvider(initial);
+    if (!state.receivedLiveStateEvent) {
+      state.view = initial;
+    }
+    const initialProvider = getActiveProvider(state.view || initial);
 
     // Instant disk-cache hydration (~1ms) so cold restarts open straight into real charts
     try {
@@ -3462,8 +4102,11 @@
       immediateSkeleton: !state.tokenReport,
     });
 
-    renderAll(initial);
+    renderAll(state.receivedLiveStateEvent && state.view ? state.view : initial);
     await waitForPaintOrTimeout(48);
+    syncSidebarThumb(true);
+    syncPillNavThumb(true);
+    syncOverviewThumbs(true);
     await invoke("show_main_window");
 
     // Pre-warm other providers' cached token JSON from disk in the background so tab switches are instant

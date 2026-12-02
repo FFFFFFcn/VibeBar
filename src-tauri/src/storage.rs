@@ -306,7 +306,14 @@ pub fn load_cached_token_usage_for(provider_filter: Option<&str>) -> Option<Loca
     let key = provider_filter.unwrap_or("all");
     let path = token_cache_path_for(key);
     let raw = fs::read_to_string(&path).ok()?;
-    serde_json::from_str::<LocalTokenUsageReport>(&raw).ok()
+    let report = serde_json::from_str::<LocalTokenUsageReport>(&raw).ok()?;
+    // Reject cross-midnight stale caches so a previous calendar day is never labeled "Today".
+    let today_str = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
+    let cached_today = report.today.daily.first().map(|d| d.date.as_str());
+    if cached_today != Some(today_str.as_str()) {
+        return None;
+    }
+    Some(report)
 }
 
 pub fn save_cached_token_usage_for(provider_filter: &str, report: &LocalTokenUsageReport) {

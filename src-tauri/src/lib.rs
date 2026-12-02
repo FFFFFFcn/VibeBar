@@ -359,23 +359,44 @@ fn compact_group_tag(provider: &str, group_name: &str) -> String {
     }
 }
 
+fn select_primary_group<'a>(
+    provider: &str,
+    groups: &'a [pty_quota::QuotaGroup],
+) -> Option<&'a pty_quota::QuotaGroup> {
+    if groups.is_empty() {
+        return None;
+    }
+    match provider {
+        PROVIDER_ANTIGRAVITY => groups
+            .iter()
+            .find(|g| g.name.to_ascii_uppercase().contains("GEMINI"))
+            .or_else(|| groups.first()),
+        PROVIDER_CODEX => groups
+            .iter()
+            .find(|g| g.name.to_ascii_uppercase().contains("CODEX"))
+            .or_else(|| groups.first()),
+        PROVIDER_CLAUDE => groups
+            .iter()
+            .find(|g| {
+                let u = g.name.to_ascii_uppercase();
+                u.contains("ALL MODELS") || u == "CLAUDE MODELS" || u == "CLAUDE"
+            })
+            .or_else(|| {
+                groups
+                    .iter()
+                    .find(|g| g.name.to_ascii_uppercase().contains("CLAUDE"))
+            })
+            .or_else(|| groups.first()),
+        _ => groups.first(),
+    }
+}
+
 fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<String>) {
     let provider = storage::normalize_provider(&snapshot.provider);
     let mut parts: Vec<String> = Vec::new();
-    let mut short_title: Option<String> = None;
 
     for g in &snapshot.groups {
         let tag = compact_group_tag(provider, &g.name);
-
-        if short_title.is_none()
-            && provider == PROVIDER_ANTIGRAVITY
-            && g.name.to_ascii_uppercase().contains("GEMINI")
-        {
-            if let Some(w) = g.weekly.as_ref().or(g.five_hour.as_ref()) {
-                short_title = Some(format!(" {}%", w.remaining_percent.round() as i64));
-            }
-        }
-
         match (g.weekly.as_ref(), g.five_hour.as_ref()) {
             (Some(w7), Some(w5)) => parts.push(format!(
                 "{tag} 7d:{:.0}% 5h:{:.0}%",
@@ -387,18 +408,18 @@ fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<Strin
         }
     }
 
-    if short_title.is_none() {
-        if let Some(first_pct) = snapshot
-            .groups
-            .iter()
-            .find_map(|g| g.weekly.as_ref())
-            .or_else(|| snapshot.groups.iter().find_map(|g| g.five_hour.as_ref()))
-            .map(|w| w.remaining_percent.round() as i64)
-        {
-            short_title = Some(format!(" {first_pct}%"));
-        }
-    }
+    // Match the UI's primary-group selection so the menu bar always agrees with Sidebar & Gauge.
+    let primary_pct = select_primary_group(provider, &snapshot.groups)
+        .and_then(|g| g.weekly.as_ref().or(g.five_hour.as_ref()))
+        .or_else(|| {
+            snapshot
+                .groups
+                .iter()
+                .find_map(|g| g.weekly.as_ref().or(g.five_hour.as_ref()))
+        })
+        .map(|w| w.remaining_percent.round() as i64);
 
+    let short_title = primary_pct.map(|pct| format!(" {pct}%"));
     (short_title, parts)
 }
 
@@ -964,6 +985,7 @@ fn trigger_refresh_all_detected(app: AppHandle, state: AppStateHandle, force: bo
 
     if !force && !detected.is_empty() {
         let mut guard = state.inner.0.lock().unwrap();
+        guard.last_auto_sweep_utc = Some(Utc::now());
         guard.auto_sweep = AutoSweepTracker {
             active: true,
             launching: true,
@@ -1034,7 +1056,10 @@ fn find_monitor_for_tray(
         .or_else(|| window.primary_monitor().ok().flatten())
 }
 
-fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) -> bool {
+fn position_popover_near_tray(
+    window: &WebviewWindow,
+    tray_rect: &tauri::Rect,
+) -> Option<PhysicalPosition<i32>> {
     let monitor = find_monitor_for_tray(window, tray_rect);
     let scale = monitor
         .as_ref()
@@ -1045,13 +1070,13 @@ fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) -
     let tray_pos = tray_rect.position.to_physical::<i32>(scale);
     let tray_size = tray_rect.size.to_physical::<u32>(scale);
 
-    // Some Linux tray backends (ksni) or hidden Windows overflow icons report (0,0,0,0).
-    if tray_pos.x == 0 && tray_pos.y == 0 && tray_size.width == 0 && tray_size.height == 0 {
-        return false;
+    // Reject degenerate tray geometry (e.g. Linux ksni or hidden Windows overflow drawer).
+    if tray_size.width == 0 || tray_size.height == 0 {
+        return None;
     }
 
     let Ok(win_size) = window.outer_size() else {
-        return false;
+        return None;
     };
     let current_scale = window.scale_factor().unwrap_or(scale);
     let ratio = if current_scale > 0.0 {
@@ -1077,6 +1102,8 @@ fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) -
         let max_x = area_right - win_w - gap;
         if max_x >= min_x {
             x = x.clamp(min_x, max_x);
+        } else {
+            x = min_x;
         }
 
         let min_y = area_top + gap;
@@ -1093,26 +1120,21 @@ fn position_popover_near_tray(window: &WebviewWindow, tray_rect: &tauri::Rect) -
     if window.outer_position().ok() != Some(target) {
         let _ = window.set_position(target);
     }
-    true
+    Some(target)
 }
 
 /// Platform-native corner fallback when tray rect is unavailable (e.g. first launch before
 /// OS exposes tray geometry, Windows hidden overflow drawer, or Linux ksni):
 /// - macOS: top-right directly beneath the menu bar.
 /// - Windows / Linux: bottom-right directly above the taskbar.
-fn position_popover_fallback(window: &WebviewWindow) {
+fn position_popover_fallback(window: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
     let monitor = window
         .primary_monitor()
         .ok()
         .flatten()
-        .or_else(|| window.current_monitor().ok().flatten());
-    let Some(m) = monitor else {
-        return;
-    };
-    let Ok(win_size) = window.outer_size() else {
-        return;
-    };
-    let scale = m.scale_factor();
+        .or_else(|| window.current_monitor().ok().flatten())?;
+    let win_size = window.outer_size().ok()?;
+    let scale = monitor.scale_factor();
     let current_scale = window.scale_factor().unwrap_or(scale);
     let ratio = if current_scale > 0.0 {
         scale / current_scale
@@ -1123,7 +1145,7 @@ fn position_popover_fallback(window: &WebviewWindow) {
     #[cfg(not(target_os = "macos"))]
     let win_h = (win_size.height as f64 * ratio).round() as i32;
     let margin = (10.0 * scale).round() as i32;
-    let area = m.work_area();
+    let area = monitor.work_area();
 
     let min_x = area.position.x + margin;
     let max_x = area.position.x + area.size.width as i32 - win_w - margin;
@@ -1140,10 +1162,38 @@ fn position_popover_fallback(window: &WebviewWindow) {
     if window.outer_position().ok() != Some(target) {
         let _ = window.set_position(target);
     }
+    Some(target)
+}
+
+fn is_window_visible_on_any_monitor(
+    window: &WebviewWindow,
+    pos: PhysicalPosition<i32>,
+) -> bool {
+    let Ok(win_size) = window.outer_size() else {
+        return false;
+    };
+    let Ok(monitors) = window.available_monitors() else {
+        return true;
+    };
+    let w_left = pos.x;
+    let w_top = pos.y;
+    let w_right = pos.x + win_size.width as i32;
+    let w_bottom = pos.y + win_size.height as i32;
+    monitors.into_iter().any(|m| {
+        let area = m.work_area();
+        let a_left = area.position.x;
+        let a_top = area.position.y;
+        let a_right = area.position.x + area.size.width as i32;
+        let a_bottom = area.position.y + area.size.height as i32;
+        let overlap_x = (w_right.min(a_right) - w_left.max(a_left)).max(0);
+        let overlap_y = (w_bottom.min(a_bottom) - w_top.max(a_top)).max(0);
+        overlap_x >= 120 && overlap_y >= 80
+    })
 }
 
 /// Anchor the popover window near the tray icon across all entry points (startup, tray click,
-/// tray menu, alert toast), while preserving the user's custom dragged position when pinned.
+/// tray menu, alert toast), while preserving the user's custom dragged position when pinned
+/// (as long as it remains visible on a connected monitor).
 fn anchor_popover_to_tray(
     app: &AppHandle,
     window: &WebviewWindow,
@@ -1158,7 +1208,7 @@ fn anchor_popover_to_tray(
     if pinned {
         if let (Some(prev), Ok(cur)) = (last_anchored, window.outer_position()) {
             let moved_by_user = (cur.x - prev.x).abs() > 6 || (cur.y - prev.y).abs() > 6;
-            if moved_by_user {
+            if moved_by_user && is_window_visible_on_any_monitor(window, cur) {
                 return;
             }
         }
@@ -1169,16 +1219,12 @@ fn anchor_popover_to_tray(
             .and_then(|tray| tray.rect().ok().flatten())
     });
 
-    let positioned = rect
+    let target = rect
         .as_ref()
-        .map(|r| position_popover_near_tray(window, r))
-        .unwrap_or(false);
+        .and_then(|r| position_popover_near_tray(window, r))
+        .or_else(|| position_popover_fallback(window));
 
-    if !positioned {
-        position_popover_fallback(window);
-    }
-
-    if let Ok(pos) = window.outer_position() {
+    if let Some(pos) = target.or_else(|| window.outer_position().ok()) {
         state.inner.0.lock().unwrap().last_anchored_pos = Some(pos);
     }
 }
@@ -1834,19 +1880,12 @@ pub fn run() {
     }
 
     let mut initial_providers = BTreeMap::new();
-    let mut latest_cached_utc: Option<DateTime<Utc>> = None;
     for &provider_id in ALL_PROVIDERS {
         let cached = storage::load_cached_snapshot_for(provider_id);
         let cached_utc = cached
             .as_ref()
             .and_then(|s| DateTime::parse_from_rfc3339(&s.fetched_at).ok())
             .map(|dt| dt.with_timezone(&Utc));
-        if let Some(ts) = cached_utc {
-            latest_cached_utc = Some(match latest_cached_utc {
-                Some(prev) if prev > ts => prev,
-                _ => ts,
-            });
-        }
         initial_providers.insert(
             provider_id.to_string(),
             ProviderRuntimeState {
@@ -1869,7 +1908,8 @@ pub fn run() {
     let shared = AppStateHandle::new(SharedState {
         providers: initial_providers,
         settings: initial_settings,
-        last_auto_sweep_utc: latest_cached_utc,
+        // Leave None so `resolve_scheduler_anchor` naturally picks the stalest cached provider.
+        last_auto_sweep_utc: None,
         last_blur_hide: None,
         last_show_at: None,
         last_anchored_pos: None,

@@ -22,9 +22,9 @@
     en: {
       warningTitle: (th) => `Low Quota · ≤${th}%`,
       criticalTitle: (th) => `Critical Quota · ≤${th}%`,
-      testTag: "Test",
-      win5h: "5H Rolling",
-      winWeekly: "Weekly Pool",
+      testTag: "Preview",
+      win5h: "5H",
+      winWeekly: "Weekly",
       resetsIn: (t) => `Resets in ${t}`,
       moreSuffix: (n) => `+${n} more pool${n > 1 ? "s" : ""} low`,
       clickHint: "Click to inspect quota details",

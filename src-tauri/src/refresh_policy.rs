@@ -169,18 +169,19 @@ pub fn lowest_five_hour_remaining(snapshot: Option<&QuotaSnapshot>) -> Option<f6
 }
 
 /// Return the lowest remaining quota percentage across all cached provider snapshots
-/// (preferring 5-hour windows, falling back to weekly windows for weekly-only providers).
+/// (considering both weekly and 5-hour windows so critically low weekly pools also adapt).
 pub fn lowest_remaining_across_providers<'a>(
     snapshots: impl Iterator<Item = &'a QuotaSnapshot>,
 ) -> Option<f64> {
     snapshots
         .flat_map(|snap| snap.groups.iter())
-        .filter_map(|g| {
-            g.five_hour
-                .as_ref()
-                .or(g.weekly.as_ref())
-                .map(|w| w.remaining_percent)
+        .flat_map(|g| {
+            [
+                g.weekly.as_ref().map(|w| w.remaining_percent),
+                g.five_hour.as_ref().map(|w| w.remaining_percent),
+            ]
         })
+        .flatten()
         .reduce(f64::min)
 }
 
