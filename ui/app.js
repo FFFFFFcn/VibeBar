@@ -11,7 +11,9 @@
       shortName: "Agy",
       cliName: "agy",
       engineBadge: "Official agy CLI",
+      engineBadgeZh: "官方 agy CLI",
       poolsBadge: "Local PTY",
+      poolsBadgeZh: "本地 PTY",
       logHint: "~/.gemini",
       installCmd: null,
       loginCmd: "agy",
@@ -26,7 +28,9 @@
       shortName: "Codex",
       cliName: "codex",
       engineBadge: "Codex app-server",
+      engineBadgeZh: "Codex 官方协议",
       poolsBadge: "JSON-RPC",
+      poolsBadgeZh: "JSON-RPC",
       logHint: "~/.codex/sessions",
       installCmd: "npm i -g @openai/codex",
       loginCmd: "codex login",
@@ -41,7 +45,9 @@
       shortName: "Claude",
       cliName: "claude",
       engineBadge: "Official claude CLI",
+      engineBadgeZh: "官方 claude CLI",
       poolsBadge: "Official CLI",
+      poolsBadgeZh: "官方 CLI",
       logHint: "~/.claude/projects",
       installCmd: "npm i -g @anthropic-ai/claude-code",
       loginCmd: "claude auth login",
@@ -298,7 +304,7 @@
       queryingOfficialCli: (cli) => `正在调用官方 ${cli} CLI…`,
       obsidianTitle: "模型额度池",
       obsidianPoolsCount: (n) => `${n} 个池`,
-      obsidianZeroOauth: "0 OAuth",
+      obsidianZeroOauth: "零 OAuth",
       obsidianChecking: "查询中",
       obsidianApiKey: "API Key",
       obsidianApiKeySub: "离线统计运行中",
@@ -619,7 +625,13 @@
     const resetsIn = String(win?.resets_in || "").trim();
     if (resetsIn) return dict.resetsIn(resetsIn);
     const statusText = String(win?.status_text || "").trim();
-    if (statusText) return statusText;
+    if (statusText) {
+      if (state.lang === "zh") {
+        const m = /^(\d+(?:\.\d+)?)%\s*used$/i.exec(statusText);
+        if (m) return dict.usedPrefix(m[1]);
+      }
+      return statusText;
+    }
     return dict.quotaAvailable;
   }
 
@@ -645,7 +657,15 @@
   }
 
   function getProviderMeta(providerId) {
-    return PROVIDER_META[providerId] || PROVIDER_META.antigravity;
+    const base = PROVIDER_META[providerId] || PROVIDER_META.antigravity;
+    if (state.lang === "zh") {
+      return {
+        ...base,
+        engineBadge: base.engineBadgeZh || base.engineBadge,
+        poolsBadge: base.poolsBadgeZh || base.poolsBadge,
+      };
+    }
+    return base;
   }
 
   function getProviderState(view, providerId) {
@@ -1567,7 +1587,7 @@
       card.innerHTML = `
         <div class="card-head">
           <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
-          <span class="chip-muted">0 OAuth</span>
+          <span class="chip-muted">${escapeHtml(dict.obsidianZeroOauth)}</span>
         </div>
         <div class="gauge-empty">
           ${buildSegmentedGaugeSvg(0)}

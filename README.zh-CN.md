@@ -82,7 +82,7 @@ claude auth login
 ## 为什么零 OAuth 更安全？
 
 <p align="center">
-  <img src="./assets/readme/comparison.svg" width="100%" alt="第三方 OAuth 直连查额度工具与 VibeBar 官方 CLI 方案的风控对比图">
+  <img src="./assets/readme/comparison.zh-CN.svg" width="100%" alt="第三方 OAuth 直连查额度工具与 VibeBar 官方 CLI 方案的风控对比图">
 </p>
 
 许多第三方额度监控工具会读取系统钥匙串或本地目录中的个人 OAuth 凭证，并在代码中嵌入官方 `client_id` / `client_secret` 直接高频轮询厂商内部接口——这存在极高的封号与违反服务条款风险。
@@ -94,7 +94,7 @@ claude auth login
 ## 技术原理架构
 
 <p align="center">
-  <img src="./assets/readme/architecture.svg" width="100%" alt="VibeBar 三段式技术原理架构图：Tauri v2 桌面核心与离线缓存命中扫描器、多平台官方 CLI 适配器、零 OAuth 信任边界与原版官方 CLI">
+  <img src="./assets/readme/architecture.zh-CN.svg" width="100%" alt="VibeBar 三段式技术原理架构图：Tauri v2 桌面核心与离线缓存命中扫描器、多平台官方 CLI 适配器、零 OAuth 信任边界与原版官方 CLI">
 </p>
 
 1. **Tauri v2 桌面核心（`lib.rs`、`refresh_policy.rs`、`alerts.rs`、`storage.rs`）**
