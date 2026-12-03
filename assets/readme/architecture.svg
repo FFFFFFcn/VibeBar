@@ -2,7 +2,7 @@
      width="1200" height="464" viewBox="0 0 1200 464"
      role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">VibeBar Technical Architecture and Zero-OAuth Trust Boundary</title>
-  <desc id="arch-desc">Three-stage Swiss Bento architecture showing VibeBar Desktop (Tauri v2 UI with provider sidebar and 180-degree vermilion gauge, Rust core, and offline cache-hit scanner), local official CLI adapters (agy PTY/VT100, codex stdio JSON-RPC, claude CLI), a strict Zero-OAuth Trust Wall, and unmodified official CLI binaries.</desc>
+  <desc id="arch-desc">Three-stage Swiss Bento architecture showing VibeBar Desktop (Tauri v2 UI with 6-provider sidebar, 180-degree vermilion gauge, Share Studio, Rust core, and unified incremental token index), local official CLI adapters (agy, codex, claude, grok, kimi, mmx), a strict Zero-OAuth Trust Wall, and unmodified official CLI binaries.</desc>
 
   <defs>
     <radialGradient id="arch-obs-glow" cx="88%" cy="10%" r="58%">
@@ -21,9 +21,9 @@
     <text x="58" y="43" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700" letter-spacing="0.01em">TECHNICAL ARCHITECTURE</text>
     <text x="278" y="43" fill="#6B7280" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">ZERO-OAUTH TRUST BOUNDARY · MULTI-CLI ADAPTERS</text>
 
-    <rect x="944" y="25" width="224" height="28" rx="14" fill="#131416"/>
-    <circle cx="961" cy="39" r="3.5" fill="#4ADE80"/>
-    <text x="973" y="43" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">0 HTTP Crates in Cargo.toml</text>
+    <rect x="928" y="25" width="240" height="28" rx="14" fill="#131416"/>
+    <circle cx="945" cy="39" r="3.5" fill="#4ADE80"/>
+    <text x="957" y="43" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600">0 AI API Calls · 0 OAuth Reads</text>
     <line x1="32" y1="68" x2="1168" y2="68" stroke="#E2E5EB" stroke-width="1"/>
   </g>
 
@@ -35,9 +35,9 @@
     <rect x="36" y="110" width="332" height="122" rx="16" fill="#FFFFFF" stroke="#E2E5EB" stroke-width="1.2"/>
     <text x="54" y="136" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13.5" font-weight="700">Swiss Bento Tray UI</text>
     <text x="350" y="136" text-anchor="end" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">ui/ · EN/ZH</text>
-    <text x="54" y="160" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Provider Sidebar + 180° Segmented Arc</text>
-    <text x="54" y="180" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Hover Cards w/ Prompt Cache Hit Rate</text>
-    <text x="54" y="200" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Weekly-First Priority · Privacy Mask</text>
+    <text x="54" y="160" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">6-Agent Sidebar (Hideable) + 180° Arc</text>
+    <text x="54" y="180" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Cache-Hit Hover Cards + Share Studio</text>
+    <text x="54" y="200" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Menu Bar Tokens · Signed Auto-Update</text>
     <text x="54" y="220" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">Zero-bundler HTML/CSS/JS · Tauri v2 IPC</text>
 
     <!-- Vertical IPC connector -->
@@ -48,13 +48,13 @@
 
     <!-- Core card -->
     <rect x="36" y="272" width="332" height="148" rx="16" fill="#FFFFFF" stroke="#E2E5EB" stroke-width="1.2"/>
-    <text x="54" y="298" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">Rust Core &amp; Scanner</text>
-    <text x="350" y="298" text-anchor="end" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">lib.rs · token_usage.rs</text>
-    <text x="54" y="322" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Tray Anchor · Multi-Monitor DPI · sys-locale</text>
+    <text x="54" y="298" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">Rust Core &amp; Indexer</text>
+    <text x="350" y="298" text-anchor="end" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">lib.rs · token_index.rs</text>
+    <text x="54" y="322" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Tray Anchor · Multi-Monitor DPI · EN/ZH</text>
     <text x="54" y="342" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Random Jitter Scheduler + Floating Toasts</text>
-    <text x="54" y="362" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Read-Only SQLite / JSON / JSONL Scanner</text>
-    <text x="54" y="382" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Daily Input / Cache / Output / Turns Totals</text>
-    <text x="54" y="406" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">Atomic Disk Cache (~/.config/vibebar/)</text>
+    <text x="54" y="362" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">File-Level Incremental Index (zstd · 4w)</text>
+    <text x="54" y="382" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Single-Flight + 150s TTL + SWR Cache</text>
+    <text x="54" y="406" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">0-Write Idle · ~/.config/vibebar/</text>
   </g>
 
   <!-- Connector Zone 1 -> Zone 2 -->
@@ -69,9 +69,9 @@
     <rect x="424" y="110" width="336" height="136" rx="16" fill="#FFFFFF" stroke="#FF4522" stroke-opacity="0.35" stroke-width="1.3"/>
     <text x="442" y="136" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">Official CLI Drivers</text>
     <text x="742" y="136" text-anchor="end" fill="#FF4522" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">*_quota.rs</text>
-    <text x="442" y="162" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">agy: portable-pty + vt100 (55×180) /usage</text>
-    <text x="442" y="182" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">codex: app-server --stdio JSON-RPC</text>
-    <text x="442" y="202" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">claude: auth status + -p "/usage" JSON</text>
+    <text x="442" y="160" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">agy &amp; kimi: portable-pty + vt100 /usage</text>
+    <text x="442" y="180" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">codex &amp; grok: stdio JSON-RPC / ACP</text>
+    <text x="442" y="200" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">claude &amp; mmx: official CLI JSON output</text>
     <text x="442" y="228" fill="#FF4522" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">RAII ChildGuard · Clean Process-Group Exit</text>
 
     <!-- Connector Drivers -> Normalization -->
@@ -113,24 +113,36 @@
     <text x="860" y="140" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" font-weight="700">User's Local Official Binaries</text>
     <text x="860" y="160" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Auth &amp; network stay 100% inside each CLI</text>
 
-    <!-- Binary chips -->
-    <rect x="860" y="178" width="284" height="42" rx="11" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
-    <circle cx="878" cy="199" r="4" fill="#4ADE80"/>
-    <text x="892" y="196" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">agy</text>
-    <text x="928" y="196" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Google Antigravity CLI</text>
-    <text x="892" y="211" fill="#6B7280" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Official Google sign-in · ~/.gemini</text>
+    <!-- Binary chips (2x3 compact grid for all 6 CLIs) -->
+    <rect x="860" y="176" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="874" cy="193" r="3.5" fill="#4ADE80"/>
+    <text x="884" y="196" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">agy</text>
+    <text x="872" y="211" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5">Antigravity · ~/.gemini</text>
 
-    <rect x="860" y="228" width="284" height="42" rx="11" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
-    <circle cx="878" cy="249" r="4" fill="#4ADE80"/>
-    <text x="892" y="246" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">codex</text>
-    <text x="942" y="246" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">OpenAI Codex CLI</text>
-    <text x="892" y="261" fill="#6B7280" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Official codex login · ~/.codex</text>
+    <rect x="1006" y="176" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="1020" cy="193" r="3.5" fill="#4ADE80"/>
+    <text x="1030" y="196" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">codex</text>
+    <text x="1018" y="211" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5">OpenAI · ~/.codex</text>
 
-    <rect x="860" y="278" width="284" height="42" rx="11" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
-    <circle cx="878" cy="299" r="4" fill="#4ADE80"/>
-    <text x="892" y="296" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">claude</text>
-    <text x="948" y="296" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Anthropic Claude Code</text>
-    <text x="892" y="311" fill="#6B7280" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Official claude auth · ~/.claude</text>
+    <rect x="860" y="226" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="874" cy="243" r="3.5" fill="#4ADE80"/>
+    <text x="884" y="246" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">claude</text>
+    <text x="872" y="261" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5">Claude · ~/.claude</text>
+
+    <rect x="1006" y="226" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="1020" cy="243" r="3.5" fill="#4ADE80"/>
+    <text x="1030" y="246" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">grok</text>
+    <text x="1018" y="261" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5">xAI Grok · ~/.grok</text>
+
+    <rect x="860" y="276" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="874" cy="293" r="3.5" fill="#4ADE80"/>
+    <text x="884" y="296" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">kimi</text>
+    <text x="872" y="311" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5">Kimi · ~/.kimi-code</text>
+
+    <rect x="1006" y="276" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="1020" cy="293" r="3.5" fill="#4ADE80"/>
+    <text x="1030" y="296" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">mmx</text>
+    <text x="1018" y="311" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="9.5">MiniMax · ~/.minimax</text>
 
     <line x1="860" y1="336" x2="1144" y2="336" stroke="#262932" stroke-width="1"/>
     <text x="860" y="358" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">✓ Keychain &amp; OAuth stay official-only</text>
