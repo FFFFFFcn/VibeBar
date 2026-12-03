@@ -1,0 +1,9 @@
+{
+  "name": "VibeBar Orbs",
+  "short_name": "VibeBar",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0D0D0E",
+  "theme_color": "#0D0D0E"
+}

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="VibeBar" />
+  <title>VibeBar · Kinetic Pixel Orbs</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body>
+  <div class="screen-backglow" aria-hidden="true"></div>
+  <canvas id="webgl"></canvas>
+
+  <!-- Hidden floating preview controls (only via ?controls=1 or long-press bottom dock) -->
+  <div class="control-pill" id="controlPill">
+    <button id="btnLive" class="active">实时</button>
+    <button id="btnDemo">演示</button>
+    <button id="btnAuto">自动轮播</button>
+    <span class="pill-sep"></span>
+    <button id="btnSound" class="active">音效</button>
+    <button id="btnTheme">深 / 浅</button>
+    <button id="btnOffline">断线</button>
+  </div>
+
+  <main class="stage" id="stage">
+    <!-- Pure Dual Hero Sculpture Stage: Sculpture -> Dot-Matrix Pulse -> [Dot-Matrix Elapsed] + [Title] -->
+    <section class="diptych">
+      <article class="entity state-idle" data-agent="antigravity" id="entity-antigravity">
+        <div class="orb-anchor" id="anchor-antigravity"></div>
+        <div class="placard">
+          <canvas class="session-matrix" id="matrix-antigravity" width="224" height="32"></canvas>
+          <div class="title-row">
+            <canvas class="elapsed-matrix" id="elapsed-antigravity" width="60" height="17"></canvas>
+            <div class="session-title"></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="entity state-idle" data-agent="codex" id="entity-codex">
+        <div class="orb-anchor" id="anchor-codex"></div>
+        <div class="placard">
+          <canvas class="session-matrix" id="matrix-codex" width="224" height="32"></canvas>
+          <div class="title-row">
+            <canvas class="elapsed-matrix" id="elapsed-codex" width="60" height="17"></canvas>
+            <div class="session-title"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Pure 5x5 Procedural Pixel-Glyph Dock (no redundant text headline) -->
+    <footer class="footer-anchor" id="footerAnchor">
+      <div class="glyph-dock" id="glyphDock">
+        <div class="glyph-rail" id="glyphRail"></div>
+        <button class="glyph-btn active" data-st="idle" title="Idle · 待命"><canvas width="20" height="20"></canvas></button>
+        <button class="glyph-btn" data-st="thinking" title="Thinking · 思考"><canvas width="20" height="20"></canvas></button>
+        <button class="glyph-btn" data-st="working" title="Working · 干活"><canvas width="20" height="20"></canvas></button>
+        <button class="glyph-btn" data-st="done" title="Done · 完成"><canvas width="20" height="20"></canvas></button>
+        <button class="glyph-btn" data-st="error" title="Exhausted · 额度耗尽"><canvas width="24" height="24"></canvas></button>
+      </div>
+      <button class="sound-toggle" id="soundToggle" title="音效开关（iPad 轻触一次即启用自动播报）" aria-label="Sound Toggle">
+        <canvas width="24" height="24"></canvas>
+      </button>
+    </footer>
+  </main>
+
+  <!-- Electronic display optical layers (procedural grain + sub-pixel aperture grille + glass vignette) -->
+  <div class="screen-aperture" aria-hidden="true"></div>
+  <div class="screen-grain" id="screenGrain" aria-hidden="true"></div>
+  <div class="screen-vignette" aria-hidden="true"></div>
+
+  <script src="/vendor/three.min.js"></script>
+  <script src="/studio.js"></script>
+</body>
+</html>

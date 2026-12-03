@@ -1,12 +1,14 @@
+pub mod agent_sessions;
 mod alerts;
 mod claude_quota;
 mod codex_quota;
 mod grok_quota;
 mod kimi_quota;
+pub mod lan_server;
 mod minimax_quota;
 mod pty_quota;
 mod refresh_policy;
-mod storage;
+pub mod storage;
 mod token_index;
 mod token_usage;
 mod updater;
@@ -43,7 +45,7 @@ const TRAY_ID: &str = "main-tray";
 const TOAST_WINDOW_LABEL: &str = "alert-toast";
 const TOAST_WIDTH: f64 = 368.0;
 const TOAST_HEIGHT: f64 = 96.0;
-const GITHUB_REPO_URL: &str = "https://github.com/NanmiCoder/VibeBar";
+const GITHUB_REPO_URL: &str = "https://github.com/FFFFFFcn/VibeBar";
 const MANUAL_DEBOUNCE_SECS: u64 = 10;
 const AUTO_COOLDOWN_SECS: u64 = 60;
 const QUERY_TIMEOUT_SECS: u64 = 22;
@@ -2861,6 +2863,16 @@ pub fn run() {
             }
             start_low_freq_scheduler(app.handle().clone(), shared.clone());
             start_tray_token_watcher(app.handle().clone(), shared.clone(), token_index_setup.clone());
+
+            // Start embedded LAN Studio server for iPad 24/7 secondary display
+            let lan_shared = shared.clone();
+            let _lan_state = lan_server::spawn_lan_server(Arc::new(move |provider_id: &str| {
+                let guard = lan_shared.inner.0.lock().ok()?;
+                guard
+                    .providers
+                    .get(provider_id)
+                    .and_then(|p| p.snapshot.clone())
+            }));
 
             // Gentle background update check: wait 20s after launch, then every 12 hours when enabled.
             let auto_update_app = app.handle().clone();

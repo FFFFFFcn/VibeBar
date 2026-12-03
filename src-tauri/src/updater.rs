@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
-pub const GITHUB_RELEASES_LATEST_URL: &str = "https://github.com/NanmiCoder/VibeBar/releases/latest";
+pub const GITHUB_RELEASES_LATEST_URL: &str = "https://github.com/FFFFFFcn/VibeBar/releases/latest";
 const CHECK_TIMEOUT_SECS: u64 = 18;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 300;
 const PROGRESS_EMIT_INTERVAL_MS: u64 = 120;

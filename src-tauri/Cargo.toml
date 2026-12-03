@@ -1,13 +1,14 @@
 [package]
 name = "vibebar"
-version = "0.1.7"
+version = "0.1.8"
 description = "Lightweight cross-platform tray monitor for Antigravity, Codex, Claude Code, and Grok quotas and offline local token usage"
 edition = "2021"
 license = "MIT"
+default-run = "vibebar"
 
 [lib]
 name = "vibebar_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -19,7 +20,10 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "socks", "system-proxy"] }
 semver = "1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "net", "sync", "rt-multi-thread", "macros"] }
+axum = "0.7"
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
 url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
