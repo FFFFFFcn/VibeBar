@@ -7,13 +7,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v0.1.7)"
+        description: "Release tag name (e.g. v0.1.8)"
         required: false
         default: ""
       notarize_macos:
         description: "Notarize signed macOS artifacts with Apple"
         required: false
         default: true
+        type: boolean
+      windows_only:
+        description: "Build Windows installers only (skip macOS runners)"
+        required: false
+        default: false
         type: boolean
 
 permissions:
@@ -90,25 +95,13 @@ jobs:
             echo "::warning::Missing TAURI_SIGNING_PRIVATE_KEY secret; skipping updater .sig & latest.json generation."
           fi
 
-  build:
+  build-windows:
     needs: signing-preflight
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            bundles: app
-            arch: aarch64
-            label: macOS Apple Silicon (ARM64)
-            artifact: dist-macos-arm64
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            bundles: app
-            arch: x64
-            label: macOS Intel (x86_64)
-            artifact: dist-macos-x64
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
             bundles: msi,nsis
@@ -142,8 +135,71 @@ jobs:
       - name: Install Tauri CLI
         run: cargo binstall -y tauri-cli@^2
 
+      - name: Build Tauri bundles (${{ matrix.target }})
+        working-directory: src-tauri
+        env:
+          CI: "true"
+          VIBEBAR_UPDATER_PUBKEY: ${{ secrets.VIBEBAR_UPDATER_PUBKEY }}
+        run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: Collect Windows release bundles
+        shell: pwsh
+        env:
+          UPDATER_SIGNED: ${{ needs.signing-preflight.outputs.updater_signed }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $base = "src-tauri/target/${{ matrix.target }}/release/bundle"
+          if (Test-Path "$base/msi") {
+            Copy-Item "$base/msi/*.msi" release-assets/ -ErrorAction SilentlyContinue
+          }
+          if (Test-Path "$base/nsis") {
+            Copy-Item "$base/nsis/*.exe" release-assets/ -ErrorAction SilentlyContinue
+          }
+          if ($env:UPDATER_SIGNED -eq "true") {
+            $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+            Get-ChildItem release-assets/*-setup.exe, release-assets/*.msi -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "Signing Windows updater bundle: $($_.Name) (v$version)"
+              cargo tauri signer sign --app-version $version $_.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          Get-ChildItem release-assets/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  build-macos:
+    needs: signing-preflight
+    if: github.event_name != 'workflow_dispatch' || inputs.windows_only != true
+    timeout-minutes: 55
+    name: Build · macOS (ARM64 + Intel)
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install cargo-binstall
+        uses: taiki-e/install-action@cargo-binstall
+
+      - name: Install Tauri CLI
+        run: cargo binstall -y tauri-cli@^2
+
       - name: Import macOS Developer ID signing certificate
-        if: runner.os == 'macOS' && needs.signing-preflight.outputs.macos_signed == 'true'
+        if: needs.signing-preflight.outputs.macos_signed == 'true'
         shell: bash
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
@@ -187,28 +243,31 @@ jobs:
           echo "VIBEBAR_CI_CERTIFICATE=$certificate_path" >> "$GITHUB_ENV"
           echo "Imported macOS signing identity: $identity"
 
-      - name: Build Tauri bundles (${{ matrix.target }})
+      - name: Build Tauri bundles (ARM64 + Intel on single macOS runner)
         working-directory: src-tauri
         env:
           CI: "true"
           VIBEBAR_UPDATER_PUBKEY: ${{ secrets.VIBEBAR_UPDATER_PUBKEY }}
-        run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        run: |
+          set -euo pipefail
+          cargo tauri build --target aarch64-apple-darwin --bundles app
+          cargo tauri build --target x86_64-apple-darwin --bundles app
 
-      - name: Sign & Notarize macOS App + Package DMG
-        if: runner.os == 'macOS'
+      - name: Sign & Notarize macOS Apps + Package DMGs
         shell: bash
         env:
           MACOS_SIGNED: ${{ needs.signing-preflight.outputs.macos_signed }}
           MACOS_NOTARIZED: ${{ needs.signing-preflight.outputs.macos_notarized }}
+          UPDATER_SIGNED: ${{ needs.signing-preflight.outputs.updater_signed }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           mkdir -p release-assets
           VERSION=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
-          APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/VibeBar.app"
-          DMG_PATH="release-assets/VibeBar_${VERSION}_${{ matrix.arch }}.dmg"
 
           notarize_with_retry() {
             local target_file="$1"
@@ -242,67 +301,72 @@ jobs:
             done
           }
 
-          if [ "$MACOS_SIGNED" = "true" ]; then
-            echo "::group::Sign VibeBar.app (Developer ID + Hardened Runtime)"
-            codesign --force --deep --options runtime --timestamp \
-              --keychain "$VIBEBAR_CI_KEYCHAIN" \
-              --sign "$VIBEBAR_SIGN_IDENTITY" \
-              "$APP_PATH"
-            codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-            echo "::endgroup::"
+          for pair in "aarch64-apple-darwin:aarch64" "x86_64-apple-darwin:x64"; do
+            TARGET="${pair%%:*}"
+            ARCH="${pair##*:}"
+            APP_PATH="src-tauri/target/${TARGET}/release/bundle/macos/VibeBar.app"
+            DMG_PATH="release-assets/VibeBar_${VERSION}_${ARCH}.dmg"
 
-            if [ "$MACOS_NOTARIZED" = "true" ]; then
-              echo "::group::Notarize & Staple VibeBar.app"
-              APP_ZIP="${RUNNER_TEMP}/VibeBar-${{ matrix.arch }}-notary.zip"
-              rm -f "$APP_ZIP"
-              (
-                cd "$(dirname "$APP_PATH")"
-                ditto -c -k --sequesterRsrc --keepParent "$(basename "$APP_PATH")" "$APP_ZIP"
-              )
-              notarize_with_retry "$APP_ZIP" "VibeBar.app (${{ matrix.arch }})"
-              rm -f "$APP_ZIP"
-              xcrun stapler staple "$APP_PATH"
-              xcrun stapler validate "$APP_PATH"
-              spctl -a -vv -t execute "$APP_PATH"
+            if [ "$MACOS_SIGNED" = "true" ]; then
+              echo "::group::Sign VibeBar.app (${ARCH})"
+              codesign --force --deep --options runtime --timestamp \
+                --keychain "$VIBEBAR_CI_KEYCHAIN" \
+                --sign "$VIBEBAR_SIGN_IDENTITY" \
+                "$APP_PATH"
+              codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+              echo "::endgroup::"
+
+              if [ "$MACOS_NOTARIZED" = "true" ]; then
+                echo "::group::Notarize & Staple VibeBar.app (${ARCH})"
+                APP_ZIP="${RUNNER_TEMP}/VibeBar-${ARCH}-notary.zip"
+                rm -f "$APP_ZIP"
+                (
+                  cd "$(dirname "$APP_PATH")"
+                  ditto -c -k --sequesterRsrc --keepParent "$(basename "$APP_PATH")" "$APP_ZIP"
+                )
+                notarize_with_retry "$APP_ZIP" "VibeBar.app (${ARCH})"
+                rm -f "$APP_ZIP"
+                xcrun stapler staple "$APP_PATH"
+                xcrun stapler validate "$APP_PATH"
+                spctl -a -vv -t execute "$APP_PATH"
+                echo "::endgroup::"
+              fi
+            fi
+
+            STAGE=$(mktemp -d)
+            cp -R "$APP_PATH" "$STAGE/VibeBar.app"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "VibeBar" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
+            rm -rf "$STAGE"
+
+            if [ "$MACOS_SIGNED" = "true" ]; then
+              echo "::group::Sign & Notarize DMG (${ARCH})"
+              codesign --force --timestamp \
+                --keychain "$VIBEBAR_CI_KEYCHAIN" \
+                --sign "$VIBEBAR_SIGN_IDENTITY" \
+                "$DMG_PATH"
+              codesign --verify --verbose=2 "$DMG_PATH"
+              if [ "$MACOS_NOTARIZED" = "true" ]; then
+                notarize_with_retry "$DMG_PATH" "$(basename "$DMG_PATH")"
+                xcrun stapler staple "$DMG_PATH"
+                xcrun stapler validate "$DMG_PATH"
+              fi
               echo "::endgroup::"
             fi
-          fi
 
-          STAGE=$(mktemp -d)
-          cp -R "$APP_PATH" "$STAGE/VibeBar.app"
-          ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "VibeBar" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
-          rm -rf "$STAGE"
-
-          if [ "$MACOS_SIGNED" = "true" ]; then
-            echo "::group::Sign & Notarize DMG"
-            codesign --force --timestamp \
-              --keychain "$VIBEBAR_CI_KEYCHAIN" \
-              --sign "$VIBEBAR_SIGN_IDENTITY" \
-              "$DMG_PATH"
-            codesign --verify --verbose=2 "$DMG_PATH"
-            if [ "$MACOS_NOTARIZED" = "true" ]; then
-              notarize_with_retry "$DMG_PATH" "$(basename "$DMG_PATH")"
-              xcrun stapler staple "$DMG_PATH"
-              xcrun stapler validate "$DMG_PATH"
-            fi
-            echo "::endgroup::"
-          fi
-
-          if [ "${{ needs.signing-preflight.outputs.updater_signed }}" = "true" ]; then
-            echo "::group::Package & Sign macOS Updater Archive (.app.tar.gz)"
-            UPDATER_TAR="release-assets/VibeBar_${VERSION}_${{ matrix.arch }}.app.tar.gz"
-            COPYFILE_DISABLE=1 tar -czf "$UPDATER_TAR" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
-            TAURI_SIGNING_PRIVATE_KEY="${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" \
-            TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}" \
+            if [ "$UPDATER_SIGNED" = "true" ]; then
+              echo "::group::Package & Sign macOS Updater Archive (${ARCH})"
+              UPDATER_TAR="release-assets/VibeBar_${VERSION}_${ARCH}.app.tar.gz"
+              COPYFILE_DISABLE=1 tar -czf "$UPDATER_TAR" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
               cargo tauri signer sign --app-version "$VERSION" "$UPDATER_TAR"
-            echo "::endgroup::"
-          fi
+              echo "::endgroup::"
+            fi
+          done
 
           ls -lh release-assets/
 
       - name: Clean up temporary macOS signing keychain
-        if: always() && runner.os == 'macOS' && needs.signing-preflight.outputs.macos_signed == 'true'
+        if: always() && needs.signing-preflight.outputs.macos_signed == 'true'
         shell: bash
         run: |
           if [ -n "${VIBEBAR_CI_KEYCHAIN:-}" ] && [ -f "${VIBEBAR_CI_KEYCHAIN}" ]; then
@@ -312,54 +376,39 @@ jobs:
             rm -f "$VIBEBAR_CI_CERTIFICATE" || true
           fi
 
-      - name: Collect Windows release bundles
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          UPDATER_SIGNED: ${{ needs.signing-preflight.outputs.updater_signed }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $base = "src-tauri/target/${{ matrix.target }}/release/bundle"
-          if (Test-Path "$base/msi") {
-            Copy-Item "$base/msi/*.msi" release-assets/ -ErrorAction SilentlyContinue
-          }
-          if (Test-Path "$base/nsis") {
-            Copy-Item "$base/nsis/*.exe" release-assets/ -ErrorAction SilentlyContinue
-          }
-          if ($env:UPDATER_SIGNED -eq "true") {
-            $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
-            Get-ChildItem release-assets/*-setup.exe, release-assets/*.msi -ErrorAction SilentlyContinue | ForEach-Object {
-              Write-Host "Signing Windows updater bundle: $($_.Name) (v$version)"
-              cargo tauri signer sign --app-version $version $_.FullName
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            }
-          }
-          Get-ChildItem release-assets/
-
-      - name: Upload build artifacts
+      - name: Upload macOS build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: dist-macos
           path: release-assets/*
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
-    needs: [signing-preflight, build]
+    needs: [signing-preflight, build-windows, build-macos]
     runs-on: ubuntu-latest
-    if: github.ref_type == 'tag' || inputs.tag != ''
+    if: >-
+      always() &&
+      (github.ref_type == 'tag' || inputs.tag != '') &&
+      needs.signing-preflight.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
 
     steps:
-      - name: Download all platform bundles
+      - name: Download all available platform bundles
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
+      - name: Verify at least one bundle exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh release-assets/
+          test -n "$(ls -A release-assets)"
+
       - name: Generate Tauri updater latest.json
-        if: needs.signing-preflight.outputs.updater_signed == 'true'
+        if: needs.signing-preflight.outputs.updater_signed == 'true' && needs.build-windows.result == 'success' && needs.build-macos.result == 'success'
         shell: bash
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
@@ -404,7 +453,6 @@ jobs:
           if missing:
               raise SystemExit(f"Missing signed updater artifacts for targets: {', '.join(missing)}")
 
-          # ARM64 Windows only distributes NSIS, so alias the generic arch key safely as well.
           platforms["windows-aarch64"] = platforms["windows-aarch64-nsis"]
 
           manifest = {
@@ -433,26 +481,34 @@ jobs:
         env:
           MACOS_NOTARIZED: ${{ needs.signing-preflight.outputs.macos_notarized }}
           MACOS_SIGNED: ${{ needs.signing-preflight.outputs.macos_signed }}
+          MACOS_RESULT: ${{ needs.build-macos.result }}
+          WINDOWS_RESULT: ${{ needs.build-windows.result }}
         run: |
           cat > release-body.md <<'EOF'
           ## VibeBar Desktop Release
 
-          Zero-OAuth multi-CLI quota monitor & offline local token usage tracker for Antigravity, Codex, Claude Code, and Grok (Rust + Tauri v2).
+          Zero-OAuth multi-CLI quota monitor & embedded LAN Kinetic Pixel Studio for iPad secondary displays (Rust + Tauri v2).
 
           ### Included Builds
-          - **macOS Apple Silicon (M1/M2/M3/M4)**: `VibeBar_*_aarch64.dmg`
-          - **macOS Intel**: `VibeBar_*_x64.dmg`
-          - **Windows Intel/AMD (x64)**: `.msi` / `-setup.exe`
-          - **Windows ARM64**: `arm64-setup.exe`
-          - **Checksums**: `SHA256SUMS.txt`
-
           EOF
-          if [ "$MACOS_NOTARIZED" = "true" ]; then
-            echo "> **macOS**: Signed with Apple Developer ID and notarized by Apple — ready to open directly with Gatekeeper." >> release-body.md
-          elif [ "$MACOS_SIGNED" = "true" ]; then
-            echo "> **macOS**: Signed with Apple Developer ID (notarization skipped for this build)." >> release-body.md
-          else
-            echo "> **macOS note**: Unsigned open-source builds may show a Gatekeeper prompt on first launch. Right-click \`VibeBar.app\` -> Open (or run \`xattr -cr /Applications/VibeBar.app\`)." >> release-body.md
+          if [ "$MACOS_RESULT" = "success" ]; then
+            echo "- **macOS Apple Silicon (M1/M2/M3/M4)**: \`VibeBar_*_aarch64.dmg\`" >> release-body.md
+            echo "- **macOS Intel**: \`VibeBar_*_x64.dmg\`" >> release-body.md
+          fi
+          if [ "$WINDOWS_RESULT" = "success" ]; then
+            echo "- **Windows Intel/AMD (x64)**: \`.msi\` / \`-setup.exe\`" >> release-body.md
+            echo "- **Windows ARM64**: \`arm64-setup.exe\`" >> release-body.md
+          fi
+          echo "- **Checksums**: \`SHA256SUMS.txt\`" >> release-body.md
+          echo "" >> release-body.md
+          if [ "$MACOS_RESULT" = "success" ]; then
+            if [ "$MACOS_NOTARIZED" = "true" ]; then
+              echo "> **macOS**: Signed with Apple Developer ID and notarized by Apple — ready to open directly with Gatekeeper." >> release-body.md
+            elif [ "$MACOS_SIGNED" = "true" ]; then
+              echo "> **macOS**: Signed with Apple Developer ID (notarization skipped for this build)." >> release-body.md
+            else
+              echo "> **macOS note**: Unsigned open-source builds may show a Gatekeeper prompt on first launch. Right-click \`VibeBar.app\` -> Open (or run \`xattr -cr /Applications/VibeBar.app\`)." >> release-body.md
+            fi
           fi
 
       - name: Publish GitHub Release
