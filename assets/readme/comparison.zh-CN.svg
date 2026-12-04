@@ -2,7 +2,7 @@
      width="1200" height="300" viewBox="0 0 1200 300"
      role="img" aria-labelledby="cmp-zh-title cmp-zh-desc">
   <title id="cmp-zh-title">第三方 OAuth 直连查额度工具与 VibeBar 官方 CLI 方案对比</title>
-  <desc id="cmp-zh-desc">左右对比第三方提取 OAuth 凭证直连私有接口的高封号风险，与 VibeBar 本地调用原版 agy、codex、claude 官方 CLI 的零 OAuth 合规架构。</desc>
+  <desc id="cmp-zh-desc">左右对比第三方提取 OAuth 凭证直连私有接口的高封号风险，与 VibeBar 本地调用原版 agy、codex、claude、grok、kimi、mmx 官方 CLI 的零 OAuth 合规架构。</desc>
 
   <!-- Outer Swiss Alabaster canvas -->
   <rect x="0" y="0" width="1200" height="300" rx="22" fill="#F3F4F6"/>
@@ -54,7 +54,7 @@
     <text x="662" y="118" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="500">零钥匙串读取、零 OAuth 令牌接触、无内置密钥</text>
 
     <text x="638" y="154" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
-    <text x="662" y="154" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="500">零 HTTP 网络库 — 本地直接调用原版 agy / codex / claude</text>
+    <text x="662" y="154" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="500">零 AI 接口请求 — 本地直调原版 agy/codex/claude/grok/kimi/mmx</text>
 
     <text x="638" y="190" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
     <text x="662" y="190" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="500">智能随机抖动 + 空闲异常梯度退避，支持零唤醒手动模式</text>

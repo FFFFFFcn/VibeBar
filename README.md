@@ -1,81 +1,108 @@
 <p align="center">
-  <img src="./assets/readme/preview.png" width="100%" alt="VibeBar — Swiss Alabaster Bento desktop dashboard with left CLI provider sidebar, 180-degree segmented vermilion quota arc, gliding hover card showing daily prompt cache hit rate, official quota pools, and top models leaderboard">
+  <img src="./assets/readme/hero-banner.jpg" width="100%" alt="VibeBar — Swiss Alabaster & Obsidian desktop telemetry bar unifying six official AI coding CLIs with a 180-degree vermilion quota gauge and activity heatmap">
 </p>
 
 <h1 align="center">VibeBar</h1>
 
 <p align="center">
-  <strong>Lightweight cross-platform tray monitor for Google Antigravity, OpenAI Codex, and Anthropic Claude Code quotas, offline token consumption, and prompt cache hit rates — strictly via unmodified official CLIs.</strong>
+  <strong>Zero-OAuth desktop menu-bar &amp; tray monitor for 6 AI coding CLIs — live subscription quotas, file-level incremental offline token &amp; cache-hit analytics, Share Studio heatmaps, and signed online auto-updates.</strong>
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://github.com/NanmiCoder/VibeBar/releases/latest">Download Latest Release</a>
 </p>
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="132">
+      <img src="./ui/icons/antigravity-color.svg" width="28" height="28" alt="Google Antigravity" /><br />
+      <strong>Antigravity</strong><br /><sub><code>agy</code> · <code>gemini</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/codex-color.svg" width="28" height="28" alt="OpenAI Codex" /><br />
+      <strong>Codex</strong><br /><sub><code>codex</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/claude-color.svg" width="28" height="28" alt="Anthropic Claude Code" /><br />
+      <strong>Claude Code</strong><br /><sub><code>claude</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/grok-color.svg" width="28" height="28" alt="xAI Grok" /><br />
+      <strong>Grok</strong><br /><sub><code>grok</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/kimi-color.svg" width="28" height="28" alt="Kimi Code" /><br />
+      <strong>Kimi Code</strong><br /><sub><code>kimi</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/minimax-color.svg" width="28" height="28" alt="MiniMax" /><br />
+      <strong>MiniMax</strong><br /><sub><code>mmx</code></sub>
+    </td>
+  </tr>
+</table>
+</div>
 
 <p align="center">
   <a href="#highlights">Highlights</a> ·
   <a href="#how-vibebar-queries-each-provider">How It Queries</a> ·
   <a href="#prerequisites-install--sign-in-to-official-clis">CLI Setup</a> ·
   <a href="#why-zero-oauth">Why Zero-OAuth</a> ·
+  <a href="#technical-architecture">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#safety-guardrails">Safety</a>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/preview.png" width="100%" alt="VibeBar — Swiss Alabaster Bento desktop dashboard with left CLI provider sidebar, 180-degree segmented vermilion quota arc, gliding hover card showing daily prompt cache hit rate, official quota pools, and top models leaderboard">
 </p>
 
 ---
 
 ## Highlights
 
-- **Native Rust + Tauri v2**: Zero `node_modules`, zero frontend bundler, ~9 MB app bundle, and millisecond startup via cross-midnight-validated local disk caches.
-- **Unified Provider Sidebar**: Switch between **Google Antigravity (`agy`)**, **OpenAI Codex (`codex`)**, and **Anthropic Claude Code (`claude`)** from a dedicated left sidebar with bundled brand icons, weekly-first remaining progress bars, auto-detection, and one-click parallel refresh.
-- **Swiss Alabaster Bento Dashboard**:
-  - **Weekly-First Quota Health**: 180° segmented vermilion arc gauge with smooth CountUp transitions, instant **Weekly / 5-Hour** sliding toggle, subscription tier badges, reset countdowns, and a clickable obsidian **Model Pools** summary card.
-  - **Offline Token & Cache-Hit Analytics**: Pure read-only scanner for **Today / 7D / 30D** across **Antigravity**, **Gemini CLI**, **Codex**, and **Claude Code** featuring diagonal-hatched capsule bars, average reference line, and **gliding obsidian hover cards** with daily **Prompt Cache Hit Rate**, Input/Output breakdown, turns, and average tokens per turn — plus per-model cache hit rates in the **Top Models** leaderboard.
-  - **Low-Quota Threshold Alerts**: Configurable thresholds (`20%` / `10%` / `5%`) across both weekly and 5-hour windows, with in-app toasts and non-focus-stealing floating desktop alerts when collapsed to the tray.
-- **Thoughtful Desktop UX & i18n**: Auto OS locale (**English** `B/M/K` · **简体中文** `亿/万` via `sys-locale`), click-to-mask email privacy pill, tray-anchored multi-monitor DPI popover (auto re-anchors if displays change), and optional macOS menu bar percentage title.
+- **Native Rust + Tauri v2**: Zero `node_modules`, zero frontend bundler, ~11 MB signed &amp; Apple-notarized macOS bundle (plus Windows x64/ARM64 installers), and instant startup via persistent local caches.
+- **6 Official AI Coding CLIs + Custom Hiding**: Manage **Antigravity (`agy`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, **Grok (`grok`)**, **Kimi Code (`kimi`)**, and **MiniMax (`mmx`)** from one brand-icon sidebar with weekly-first progress bars and one-click parallel refresh. Don't use some CLIs? Hover `×` or toggle chips in **Settings → Visible CLI Providers** (including **Hide Uninstalled**) to hide them from the sidebar, background scheduler, tray, and Share Studio.
+- **Unified File-Level Incremental Token Index**: Read-only zstd-compressed file index (`token-index-v1.json.zst`) keyed by `(mtime, size)` with a gentle **4-worker ceiling**, **Single-Flight coalescing**, **150s freshness TTL**, and **0 disk writes when idle**. Unchanged historical sessions are never re-parsed; switching between Overview (Today/7D/30D), Models, and Share Studio (30D/90D) projects from memory in milliseconds, and idle tray ticks cost **0 ms**.
+- **macOS Menu Bar Quota &amp; Today's Tokens**: 4-mode menu bar readout (**Off / Quota / Tokens / Both**) showing remaining quota and/or today's compact total token usage across all CLIs (`All → Today`), backed by the shared incremental index.
+- **Share Studio (30D &amp; 90D Usage Cards)**: Generate crisp `1920×1200` offline PNG cards in **Swiss Alabaster (light default)** or **Obsidian Dark** themes with Top 5 Models, P90 contribution heatmap, cache efficiency meter, animated live scan feedback, and one-click Copy (`⌘⇧C` / `Ctrl+Shift+C`) or Save to Downloads.
+- **Signed Online Auto-Updates + OS Proxy Support**: Built-in Ed25519-verified updates via GitHub Releases with automatic macOS (`scutil`) &amp; Windows registry proxy detection, custom HTTP/HTTPS/SOCKS5 proxy option, and automatic direct fallback.
+- **Low-Quota Alerts &amp; Bilingual UX**: Configurable thresholds (`20%` / `10%` / `5%`) across weekly and 5-hour windows with non-focus-stealing desktop floating toasts, auto OS locale (**English** `B/M/K` · **简体中文** `亿/万`), and click-to-mask email privacy pill.
 
 ---
 
 ## How VibeBar Queries Each Provider
 
-VibeBar **never** sends HTTP requests itself and **never** reads your OS Keychain or OAuth tokens. Live quota is queried strictly through each **unmodified official local CLI**, paired with **pure offline local log scanning** for token and cache-hit analytics:
+VibeBar **never** sends HTTP requests to any AI provider and **never** reads your OS Keychain, API keys, or OAuth tokens. Live quota is queried strictly through each **unmodified official local CLI**, paired with **pure offline local log scanning** for token and cache-hit analytics:
 
 | Provider | Official CLI | Live Quota Query Method (Zero-OAuth) | Offline Local Token Log Source (Read-Only) |
 |---|---|---|---|
-| **Google Antigravity** | `agy` | Spawns unmodified `agy` inside an isolated `portable-pty` + `vt100` (`55×180`) sandbox, runs `/usage` (plus session-only official `statusLine` for plan tier), parses the rendered screen, and exits cleanly via RAII `ChildGuard`. | `~/.gemini/antigravity/conversations/*.db` (`gen_metadata` protobuf) + `transcript.jsonl`, plus Gemini CLI `~/.gemini/tmp/*/chats/session-*.json` |
-| **OpenAI Codex** | `codex` | Spawns official `codex app-server --stdio` and exchanges standard local JSON-RPC (`initialize`, `account/read`, `account/rateLimits/read`) over stdio pipes. | `~/.codex/sessions/` &amp; `~/.codex/archived_sessions/` (respects `CODEX_HOME`) |
-| **Anthropic Claude Code** | `claude` | Runs official `claude auth status` and `claude -p "/usage" --output-format json --no-session-persistence --strict-mcp-config --setting-sources ""` (never passes `--bare`, preserving your official CLI session). | `~/.claude/projects/**/*.jsonl` including nested subagent logs with global `message.id` deduplication (respects `CLAUDE_CONFIG_DIR`) |
+| <img src="./ui/icons/antigravity-color.svg" width="16" height="16" align="absmiddle" alt="Antigravity" /> **Google Antigravity** | `agy` | Spawns unmodified `agy` inside an isolated `portable-pty` + `vt100` (`55×180`) sandbox, runs `/usage` (plus session-only official `statusLine` for plan tier), parses the screen, and exits cleanly via RAII `ChildGuard`. | `~/.gemini/antigravity/conversations/*.db` (`immutable=1` protobuf `gen_metadata`) + `transcript.jsonl`, plus Gemini CLI `~/.gemini/tmp/*/chats/session-*.{json,jsonl}` |
+| <img src="./ui/icons/codex-color.svg" width="16" height="16" align="absmiddle" alt="Codex" /> **OpenAI Codex** | `codex` | Spawns official `codex app-server --stdio` and exchanges standard local JSON-RPC (`initialize`, `account/read`, `account/rateLimits/read`) over stdio pipes. | `~/.codex/sessions/` &amp; `~/.codex/archived_sessions/` (`.jsonl` &amp; `.jsonl.zst`, respects `CODEX_HOME`) |
+| <img src="./ui/icons/claude-color.svg" width="16" height="16" align="absmiddle" alt="Claude Code" /> **Anthropic Claude Code** | `claude` | Runs official `claude auth status` and `claude -p "/usage" --output-format json --no-session-persistence --strict-mcp-config --setting-sources ""` (never passes `--bare`, preserving your official session). | `~/.claude/projects/**/*.jsonl` including nested subagent &amp; workflow logs with global `message.id` deduplication (respects `CLAUDE_CONFIG_DIR`) |
+| <img src="./ui/icons/grok-color.svg" width="16" height="16" align="absmiddle" alt="Grok" /> **xAI Grok** | `grok` | Spawns official `grok` Build ACP server over stdio JSON-RPC to read account plan and session quota pools cleanly. | `~/.grok/sessions/` &amp; `~/.grok/archived_sessions/` (`updates.jsonl` + `summary.json`, forked-session `prompt_id` dedup) |
+| <img src="./ui/icons/kimi-color.svg" width="16" height="16" align="absmiddle" alt="Kimi Code" /> **Kimi Code** | `kimi` | Spawns unmodified `kimi` inside an isolated sandbox via `portable-pty` + `vt100`, submits `/usage`, parses 5-hour &amp; weekly limits, and closes PTY cleanly. | `~/.kimi-code/sessions/*/*/agents/*/wire.jsonl` (`usage.record` turn &amp; compaction records) |
+| <img src="./ui/icons/minimax-color.svg" width="16" height="16" align="absmiddle" alt="MiniMax" /> **MiniMax** | `mmx` | Runs official `mmx auth status --output json --quiet --non-interactive` and `mmx quota show --output json --quiet --non-interactive` (parses General &amp; Video 5H/Weekly pools and boost tier). | `~/.minimax/v2/sqlite/runtime-state.sqlite` (`local_runtime_token_usage`) &amp; legacy `~/.minimax/sqlite.db` (`token_usage`, read-only deduplicated) |
 
-> **Prompt Cache Hit Rate formula**: All four log parsers normalize uncached input (including cache writes) into `input_tokens` and cache reads into `cached_input_tokens`, so daily hover cards and model rows report the exact standard prompt cache hit rate: `cached_input_tokens / (input_tokens + cached_input_tokens) × 100%`.
+> **Prompt Cache Hit Rate formula**: All log parsers normalize uncached input (including cache writes) into `input_tokens` and cache reads into `cached_input_tokens`, reporting exact standard prompt cache hit rates: `cached_input_tokens / (input_tokens + cached_input_tokens) × 100%`.
 
-> **API Key / Cloud Provider users**: If `codex` or `claude` is configured with an API Key (or Bedrock / Vertex / Foundry) instead of a consumer subscription, VibeBar automatically switches the quota gauge to **API Key Mode** while keeping full **Offline Token & Cache-Hit Analytics** active.
+> **API Key / Team Plan users**: If `codex`, `claude`, or `grok` runs in API Key / Bedrock / Vertex / Foundry / Team mode without a personal quota window, VibeBar displays the mode gracefully while keeping full **Offline Token &amp; Cache-Hit Analytics** active.
 
 ---
 
 ## Prerequisites: Install & Sign In to Official CLIs
 
 > [!IMPORTANT]
-> Because VibeBar is **100% Zero-OAuth**, it relies on the official CLIs installed and signed in on your machine. **You do NOT need all three** — install only the ones you actually use, and VibeBar automatically detects them.
+> Because VibeBar is **100% Zero-OAuth**, it relies on the official CLIs installed and signed in on your machine. **You do NOT need all six** — install only the ones you use, and hide the rest with one click in **Settings → Visible CLI Providers**.
 
-### 1. Google Antigravity (`agy`)
-- **Install**: Download the official [Antigravity CLI (`agy`)](https://antigravity.google).
-- **Sign in**: Run `agy` in your terminal and complete the official Google sign-in flow.
-- **Verify**: Run `agy` and type `/usage` to confirm your quota panel renders.
+1. **Google Antigravity (`agy`)** — Install [Antigravity CLI](https://antigravity.google), run `agy` to sign in, and verify `/usage`.
+2. **OpenAI Codex (`codex`)** — `npm i -g @openai/codex && codex login`
+3. **Anthropic Claude Code (`claude`)** — `npm i -g @anthropic-ai/claude-code && claude auth login`
+4. **xAI Grok (`grok`)** — Install official Grok Build CLI and run `grok login`.
+5. **Kimi Code (`kimi`)** — Install official Kimi Code CLI (`~/.kimi-code/bin/kimi`) and run `kimi` to sign in.
+6. **MiniMax (`mmx`)** — `npm i -g mmx-cli && mmx auth login`
 
-### 2. OpenAI Codex (`codex`)
-```bash
-npm i -g @openai/codex
-codex login
-```
-Ensure `codex --version` works in your terminal (ChatGPT Plus / Pro / Team / Enterprise for quota windows, or API key for local token analytics).
-
-### 3. Anthropic Claude Code (`claude`)
-```bash
-npm i -g @anthropic-ai/claude-code
-claude auth login
-```
-Run `claude auth status` to confirm `"loggedIn": true`.
-
-> **Custom binary paths**: VibeBar automatically searches your `PATH` plus common `nvm`, `fnm`, Homebrew, and npm global directories. For custom locations, open **Settings → CLI Paths** inside VibeBar.
+> **Custom binary paths**: VibeBar auto-searches `PATH` plus common `nvm`, `fnm`, Volta, Bun, Homebrew, `~/.kimi-code/bin`, and npm global locations. For custom paths, open **Settings → Privacy &amp; CLI Paths**.
 
 ---
 
@@ -85,40 +112,40 @@ Run `claude auth status` to confirm `"loggedIn": true`.
   <img src="./assets/readme/comparison.svg" width="100%" alt="Comparison between risky direct OAuth quota trackers and VibeBar running unmodified official CLIs locally">
 </p>
 
-Third-party quota tools that extract personal OAuth tokens from your OS Keychain and embed official client secrets to poll private endpoints directly risk violating provider Terms of Service. **VibeBar is verifiable by inspection:** open [`src-tauri/Cargo.toml`](./src-tauri/Cargo.toml) — there is **no HTTP client crate** (`reqwest`, `hyper`, etc.) and **no keychain/credential reader** anywhere in the repository.
+Third-party quota tools that extract personal OAuth tokens from your OS Keychain and embed official client secrets to poll private AI endpoints directly risk violating provider Terms of Service. **VibeBar is auditable by inspection:** open [`src-tauri/src/`](./src-tauri/src/) — there is **zero Keychain/credential reading** and **zero HTTP requests to any AI vendor**. The only optional network module (`updater.rs` + `tauri-plugin-updater`) exclusively checks and downloads Ed25519-signed VibeBar binaries from GitHub Releases.
 
 ---
 
 ## Technical Architecture
 
 <p align="center">
-  <img src="./assets/readme/architecture.svg" width="100%" alt="VibeBar three-stage technical architecture showing Tauri v2 desktop core, official CLI adapters, Zero-OAuth Trust Wall, and unmodified official CLIs">
+  <img src="./assets/readme/architecture.svg" width="100%" alt="VibeBar three-stage technical architecture showing Tauri v2 desktop core, unified incremental indexer, 6 official CLI adapters, Zero-OAuth Trust Wall, and unmodified official CLIs">
 </p>
 
-1. **Tauri v2 Desktop Core (`lib.rs`, `refresh_policy.rs`, `alerts.rs`, `storage.rs`)**
-   Manages the native system tray, tray-anchored multi-monitor DPI popover positioning, non-focus-stealing low-quota floating toast window, `sys-locale` i18n, `Condvar`-driven low-frequency scheduler (defaults to **human-like random jitter with adaptive idle/error gradient backoff**, plus fixed interval or 0-wakeup manual mode), single-flight per-provider locks, cooldown debounce, and atomic local caches.
-2. **Offline Local Token & Cache-Hit Scanner (`token_usage.rs`, `codex_quota.rs`, `claude_quota.rs`)**
-   Reads local SQLite protobufs, JSON, and JSONL logs directly from disk — computing per-day and per-model totals, turns, and prompt cache hit rates in milliseconds with zero network traffic.
-3. **Zero-OAuth Official CLI Adapters (`pty_quota.rs`, `codex_quota.rs`, `claude_quota.rs`)**
-   Drives each unmodified official binary through its native local interface (PTY/VT100, stdio JSON-RPC, or JSON stdout) with strict timeouts and RAII process-group cleanup.
+1. **Tauri v2 Desktop Core (`lib.rs`, `refresh_policy.rs`, `alerts.rs`, `storage.rs`, `updater.rs`)**
+   Manages the native tray &amp; macOS menu bar readout, multi-monitor DPI popover anchoring, non-focus-stealing low-quota toast window, `sys-locale` i18n, `Condvar`-driven low-frequency quota scheduler (defaults to **random jitter with idle/error gradient backoff**, plus fixed interval or 0-wakeup manual mode), and Ed25519-signed GitHub Releases updater with automatic OS proxy detection.
+2. **Unified File-Level Incremental Token Indexer (`token_index.rs`, `token_usage.rs`)**
+   Maintains a single zstd-compressed file-stamp index (`token-index-v1.json.zst`) shared across Overview, Models, Share Studio (with SWR caching &amp; live `heatmap-scan-progress` events), and the macOS menu bar Today's Tokens display — using a bounded 4-worker pool, Single-Flight coalescing, 150s freshness TTL, and zero disk writes when idle.
+3. **Zero-OAuth Official CLI Adapters (`pty_quota.rs`, `codex_quota.rs`, `claude_quota.rs`, `grok_quota.rs`, `kimi_quota.rs`, `minimax_quota.rs`)**
+   Drives each unmodified official binary through its native local interface (PTY/VT100, stdio JSON-RPC/ACP, or structured CLI JSON) with strict timeouts and RAII process-group teardown.
 4. **Zero-OAuth Trust Wall**
-   All authentication, Keychain access, OAuth refresh, User-Agent, TLS fingerprint, and backend RPCs remain **100% inside each official CLI binary**.
+   All authentication, Keychain access, OAuth refresh, User-Agent, TLS fingerprint, and AI vendor API traffic stay **100% inside each official CLI binary**.
 
 ---
 
 ## Quick Start
 
-### Download Prebuilt Releases
+### Download Prebuilt Releases (Recommended)
 
-Prebuilt installers are built via GitHub Actions for every tagged release (`v*`):
-- **macOS**: Apple Silicon (`aarch64`) `.dmg` &amp; Intel (`x86_64`) `.dmg`
-- **Windows**: Intel/AMD (`x64`) &amp; ARM64 (`aarch64`) `.msi` / `-setup.exe`
+Signed installers are built automatically via GitHub Actions for every tagged release (`v*`):
+- **macOS (Developer ID Signed &amp; Apple Notarized)**: Apple Silicon (`aarch64`) `.dmg` &amp; Intel (`x86_64`) `.dmg`
+- **Windows**: Intel/AMD (`x64`) `.msi` / `-setup.exe` &amp; ARM64 (`aarch64`) `-setup.exe`
 
-Download from the [Releases](https://github.com/NanmiCoder/VibeBar/releases) page.
+Download from [GitHub Releases](https://github.com/NanmiCoder/VibeBar/releases/latest). Starting from **v0.1.7**, future versions can be installed directly inside **Settings → Software Updates** with automatic system proxy support.
 
 ### Build from Source
 
-**Prerequisites:** At least one official CLI installed &amp; signed in (`agy`, `codex`, or `claude`), plus [Rust](https://rustup.rs) (`1.80+`). On Linux, install `libwebkit2gtk-4.1-dev` and `libappindicator3-dev`.
+**Prerequisites:** At least one supported official CLI installed &amp; signed in, plus [Rust](https://rustup.rs) (`1.80+`). On Linux, install `libwebkit2gtk-4.1-dev` and `libappindicator3-dev`.
 
 ```bash
 git clone https://github.com/NanmiCoder/VibeBar.git
@@ -137,7 +164,7 @@ cargo run
 cp -R ./dist/VibeBar.app /Applications/VibeBar.app
 open /Applications/VibeBar.app
 
-# Cross-platform installers (.dmg / .msi / .AppImage / .deb)
+# Cross-platform installers (.dmg / .msi / .exe / .AppImage / .deb)
 cargo install tauri-cli --version "^2"
 cargo tauri build
 ```
@@ -148,12 +175,13 @@ cargo tauri build
 
 | Setting / Invariant | Default | Why |
 |---|---|---|
-| **Refresh mode** | Random · Balanced (`20–40m` base) | Irregular seconds + adaptive idle/error gradient backoff (`1.0×` → `1.35×` → `1.8×` → `2.4×`, capped at `150m`) + wake jitter (`15–75s`) |
+| **Quota refresh mode** | Random · Balanced (`20–40m` base) | Irregular seconds + adaptive idle/error gradient backoff (`1.0×` → `1.35×` → `1.8×` → `2.4×`, capped at `150m`) + wake jitter (`15–75s`) |
 | **Alternative modes** | Random (`Active 12–24m` / `Relaxed 40–70m`), Fixed (`15m` / `30m` / `60m`), or Manual (`0` wakeups) | Wall-clock `Condvar` scheduler — never high-frequency polling |
 | **Cooldown debounce** | `10s` manual / `60s` auto | Prevents accidental double-click storms |
-| **Token &amp; cache analytics** | 100% local read-only | Scans `~/.gemini/`, `~/.codex/` (or `CODEX_HOME`), and `~/.claude/` (or `CLAUDE_CONFIG_DIR`) locally with zero network requests |
-| **Credential access** | None | Never touches Keychain, Secret Service, or OAuth files |
-| **Local state** | `~/.config/vibebar/` | Stores only `settings.json`, per-provider quota caches, and date-validated local token cache JSON (no credentials; auto-migrates from legacy `~/.config/agy-usage/`) |
+| **Incremental log scanner** | File-level `(mtime, size)` index · 4 workers max · `150s` TTL | Zero re-parsing of unchanged historical sessions, zero idle disk writes, 0ms idle tray checks |
+| **Credential &amp; AI network access** | None | Never touches Keychain, Secret Service, API keys, or OAuth files; never calls AI provider endpoints |
+| **Signed online updates** | Optional · GitHub Releases only | Ed25519 signature verified against embedded public key; supports OS system proxy, custom proxy, or direct |
+| **Local state** | `~/.config/vibebar/` | Stores only `settings.json`, quota/heatmap caches, and `token-index-v1.json.zst` (no credentials) |
 
 ---
 

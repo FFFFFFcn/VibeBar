@@ -2,7 +2,7 @@
      width="1200" height="464" viewBox="0 0 1200 464"
      role="img" aria-labelledby="arch-zh-title arch-zh-desc">
   <title id="arch-zh-title">VibeBar 三段式技术原理架构与零 OAuth 信任边界</title>
-  <desc id="arch-zh-desc">展示 VibeBar 桌面端（Tauri v2 界面与 Rust 离线扫描核心）、多平台官方 CLI 本地适配器、零 OAuth 信任边界隔离墙，以及用户本机原版 agy、codex、claude CLI 的三段式架构图。</desc>
+  <desc id="arch-zh-desc">展示 VibeBar 桌面端（Tauri v2 界面与统一文件级增量索引核心）、6 大官方 CLI 本地适配器、零 OAuth 信任边界隔离墙，以及用户本机原版 agy、codex、claude、grok、kimi、mmx CLI 的三段式架构图。</desc>
 
   <defs>
     <radialGradient id="arch-obs-glow-zh" cx="88%" cy="10%" r="58%">
@@ -21,9 +21,9 @@
     <text x="58" y="43" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14.5" font-weight="700">技术原理架构</text>
     <text x="166" y="43" fill="#6B7280" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">零 OAuth 信任边界 · 多平台官方 CLI 适配器</text>
 
-    <rect x="938" y="25" width="230" height="28" rx="14" fill="#131416"/>
-    <circle cx="955" cy="39" r="3.5" fill="#4ADE80"/>
-    <text x="967" y="43" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600">Cargo.toml 零 HTTP 网络库</text>
+    <rect x="912" y="25" width="256" height="28" rx="14" fill="#131416"/>
+    <circle cx="929" cy="39" r="3.5" fill="#4ADE80"/>
+    <text x="941" y="43" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600">零 AI 接口请求 · 零 OAuth 凭证读取</text>
     <line x1="32" y1="68" x2="1168" y2="68" stroke="#E2E5EB" stroke-width="1"/>
   </g>
 
@@ -35,9 +35,9 @@
     <rect x="36" y="110" width="332" height="122" rx="16" fill="#FFFFFF" stroke="#E2E5EB" stroke-width="1.2"/>
     <text x="54" y="136" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">极简 Bento 托盘界面</text>
     <text x="350" y="136" text-anchor="end" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">ui/ · 中英双语</text>
-    <text x="54" y="160" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">左侧厂商侧栏 + 180° 分段朱红表盘</text>
-    <text x="54" y="180" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">柱状图悬浮卡：每日缓存命中率与拆解</text>
-    <text x="54" y="200" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">周额度优先展示 · 一键邮箱隐私遮罩</text>
+    <text x="54" y="160" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">6 厂商可隐藏侧栏 + 180° 分段朱红表盘</text>
+    <text x="54" y="180" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">缓存命中悬浮卡 + 分享热力图工作室</text>
+    <text x="54" y="200" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">顶栏今日 Token · 验签代理在线更新</text>
     <text x="54" y="220" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">零打包 HTML/CSS/JS · Tauri v2 IPC</text>
 
     <!-- Vertical IPC connector -->
@@ -48,13 +48,13 @@
 
     <!-- Core card -->
     <rect x="36" y="272" width="332" height="148" rx="16" fill="#FFFFFF" stroke="#E2E5EB" stroke-width="1.2"/>
-    <text x="54" y="298" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">Rust 核心与离线扫描</text>
-    <text x="350" y="298" text-anchor="end" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">lib.rs · token_usage.rs</text>
-    <text x="54" y="322" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">托盘锚定定位 · 多屏 DPI · 自动语言</text>
+    <text x="54" y="298" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">Rust 核心与增量索引</text>
+    <text x="350" y="298" text-anchor="end" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">lib.rs · token_index.rs</text>
+    <text x="54" y="322" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">托盘锚定定位 · 多屏 DPI · 自动双语</text>
     <text x="54" y="342" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">随机梯度调度器 + 桌面低余额悬浮窗</text>
-    <text x="54" y="362" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">只读扫描 SQLite / JSON / JSONL 日志</text>
-    <text x="54" y="382" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">按日汇总输入 / 缓存 / 输出 / 对话轮数</text>
-    <text x="54" y="406" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">原子磁盘缓存 (~/.config/vibebar/)</text>
+    <text x="54" y="362" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">文件级增量索引（zstd 压缩 · 4 线程）</text>
+    <text x="54" y="382" fill="#4B5563" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">Single-Flight + 150s TTL + SWR 秒开</text>
+    <text x="54" y="406" fill="#8B919D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">空闲 0 写盘 · ~/.config/vibebar/</text>
   </g>
 
   <!-- Connector Zone 1 -> Zone 2 -->
@@ -69,9 +69,9 @@
     <rect x="424" y="110" width="336" height="136" rx="16" fill="#FFFFFF" stroke="#FF4522" stroke-opacity="0.35" stroke-width="1.3"/>
     <text x="442" y="136" fill="#141518" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">多平台官方 CLI 驱动</text>
     <text x="742" y="136" text-anchor="end" fill="#FF4522" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">*_quota.rs</text>
-    <text x="442" y="162" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">agy：portable-pty + vt100（55×180）/usage</text>
-    <text x="442" y="182" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">codex：app-server --stdio 本地 JSON-RPC</text>
-    <text x="442" y="202" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">claude：auth status + -p "/usage" JSON</text>
+    <text x="442" y="160" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">agy / kimi：portable-pty + vt100 /usage</text>
+    <text x="442" y="180" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">codex / grok：本地 stdio JSON-RPC / ACP</text>
+    <text x="442" y="200" fill="#374151" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">claude / mmx：官方 CLI 结构化 JSON</text>
     <text x="442" y="228" fill="#FF4522" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="600">RAII ChildGuard · 进程组安全清理退出</text>
 
     <!-- Connector Drivers -> Normalization -->
@@ -113,28 +113,40 @@
     <text x="860" y="140" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">用户本机已安装的官方程序</text>
     <text x="860" y="160" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5">鉴权与网络通信 100% 留在官方 CLI 内部</text>
 
-    <!-- Binary chips -->
-    <rect x="860" y="178" width="284" height="42" rx="11" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
-    <circle cx="878" cy="199" r="4" fill="#4ADE80"/>
-    <text x="892" y="196" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">agy</text>
-    <text x="928" y="196" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">Google Antigravity 官方 CLI</text>
-    <text x="892" y="211" fill="#6B7280" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">官方 Google 登录态 · ~/.gemini</text>
+    <!-- Binary chips (2x3 compact grid for all 6 CLIs) -->
+    <rect x="860" y="176" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="874" cy="193" r="3.5" fill="#4ADE80"/>
+    <text x="884" y="196" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">agy</text>
+    <text x="872" y="211" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Antigravity · ~/.gemini</text>
 
-    <rect x="860" y="228" width="284" height="42" rx="11" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
-    <circle cx="878" cy="249" r="4" fill="#4ADE80"/>
-    <text x="892" y="246" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">codex</text>
-    <text x="942" y="246" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">OpenAI Codex 官方 CLI</text>
-    <text x="892" y="261" fill="#6B7280" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">官方 codex login · ~/.codex</text>
+    <rect x="1006" y="176" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="1020" cy="193" r="3.5" fill="#4ADE80"/>
+    <text x="1030" y="196" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">codex</text>
+    <text x="1018" y="211" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">OpenAI · ~/.codex</text>
 
-    <rect x="860" y="278" width="284" height="42" rx="11" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
-    <circle cx="878" cy="299" r="4" fill="#4ADE80"/>
-    <text x="892" y="296" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">claude</text>
-    <text x="948" y="296" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">Anthropic Claude Code</text>
-    <text x="892" y="311" fill="#6B7280" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">官方 claude auth · ~/.claude</text>
+    <rect x="860" y="226" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="874" cy="243" r="3.5" fill="#4ADE80"/>
+    <text x="884" y="246" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">claude</text>
+    <text x="872" y="261" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Claude · ~/.claude</text>
+
+    <rect x="1006" y="226" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="1020" cy="243" r="3.5" fill="#4ADE80"/>
+    <text x="1030" y="246" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">grok</text>
+    <text x="1018" y="261" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">xAI Grok · ~/.grok</text>
+
+    <rect x="860" y="276" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="874" cy="293" r="3.5" fill="#4ADE80"/>
+    <text x="884" y="296" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">kimi</text>
+    <text x="872" y="311" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">Kimi · ~/.kimi-code</text>
+
+    <rect x="1006" y="276" width="138" height="44" rx="10" fill="#1C1E23" stroke="#2C3039" stroke-width="1"/>
+    <circle cx="1020" cy="293" r="3.5" fill="#4ADE80"/>
+    <text x="1030" y="296" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">mmx</text>
+    <text x="1018" y="311" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5">MiniMax · ~/.minimax</text>
 
     <line x1="860" y1="336" x2="1144" y2="336" stroke="#262932" stroke-width="1"/>
     <text x="860" y="358" fill="#4ADE80" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="700">✓ 钥匙串与 OAuth 仅由官方程序访问</text>
     <text x="860" y="378" fill="#D1D5DB" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">保留原版 TLS 指纹与官方 User-Agent</text>
-    <text x="860" y="398" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">VibeBar 全程零凭证读取、零直连网络</text>
+    <text x="860" y="398" fill="#9CA3AF" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">VibeBar 零凭证读取，绝不请求 AI 接口</text>
   </g>
 </svg>

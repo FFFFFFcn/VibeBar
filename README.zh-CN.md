@@ -1,81 +1,108 @@
 <p align="center">
-  <img src="./assets/readme/preview.zh-CN.png" width="100%" alt="VibeBar 浅色 Bento 桌面端界面：左侧官方品牌 CLI 侧栏、180° 分段朱红额度表盘、带每日缓存命中率的柱状图悬浮卡、官方模型额度池与模型消耗排行">
+  <img src="./assets/readme/hero-banner.jpg" width="100%" alt="VibeBar — 瑞士纸白与黑曜石 Bento 风格桌面监控栏，统一管理六大官方 AI 编程 CLI 额度、增量离线 Token 统计与热力图">
 </p>
 
 <h1 align="center">VibeBar</h1>
 
 <p align="center">
-  <strong>轻量级跨平台多 CLI 额度、本地 Token 消耗与缓存命中率托盘监控器 —— 统一支持 Google Antigravity、OpenAI Codex 与 Anthropic Claude Code，严格通过原版官方 CLI 与纯本地日志扫描实现，零封号风险。</strong>
+  <strong>零 OAuth、零封号风险的跨平台 AI 编程 CLI 托盘监控器 —— 统一支持 6 大官方 CLI 实时额度、文件级增量离线 Token 与缓存命中率分析、热力图分享卡片及验签在线更新。</strong>
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <strong>简体中文</strong>
+  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/NanmiCoder/VibeBar/releases/latest">下载最新发行版</a>
 </p>
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="132">
+      <img src="./ui/icons/antigravity-color.svg" width="28" height="28" alt="Google Antigravity" /><br />
+      <strong>Antigravity</strong><br /><sub><code>agy</code> · <code>gemini</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/codex-color.svg" width="28" height="28" alt="OpenAI Codex" /><br />
+      <strong>Codex</strong><br /><sub><code>codex</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/claude-color.svg" width="28" height="28" alt="Anthropic Claude Code" /><br />
+      <strong>Claude Code</strong><br /><sub><code>claude</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/grok-color.svg" width="28" height="28" alt="xAI Grok" /><br />
+      <strong>Grok</strong><br /><sub><code>grok</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/kimi-color.svg" width="28" height="28" alt="Kimi Code" /><br />
+      <strong>Kimi Code</strong><br /><sub><code>kimi</code></sub>
+    </td>
+    <td align="center" width="132">
+      <img src="./ui/icons/minimax-color.svg" width="28" height="28" alt="MiniMax" /><br />
+      <strong>MiniMax</strong><br /><sub><code>mmx</code></sub>
+    </td>
+  </tr>
+</table>
+</div>
 
 <p align="center">
   <a href="#核心特性">核心特性</a> ·
   <a href="#当前各平台查询方式">查询方式</a> ·
   <a href="#前置准备安装并登录官方-cli">CLI 安装与登录</a> ·
   <a href="#为什么零-oauth-更安全">安全对比</a> ·
+  <a href="#技术原理架构">技术架构</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#防风控护栏">安全护栏</a>
+  <a href="#防风控与性能护栏">安全护栏</a>
+</p>
+
+<p align="center">
+  <img src="./assets/readme/preview.zh-CN.png" width="100%" alt="VibeBar 浅色 Bento 桌面端界面：左侧官方品牌 CLI 侧栏、180° 分段朱红额度表盘、带每日缓存命中率的柱状图悬浮卡、官方模型额度池与模型消耗排行">
 </p>
 
 ---
 
 ## 核心特性
 
-- **原生 Rust + Tauri v2**：零 `node_modules`、零前端打包器、约 9 MB 轻量体积，配合跨午夜校验的本地磁盘缓存实现秒开即显。
-- **统一官方品牌侧边栏**：左侧独立侧栏集中管理 **Google Antigravity (`agy`)**、**OpenAI Codex (`codex`)** 与 **Anthropic Claude Code (`claude`)**，内置本地品牌图标、每周优先余量进度条、自动探测已安装 CLI 与一键并发刷新。
-- **Swiss Alabaster 浅色 Bento 仪表盘**：
-  - **周额度优先核心表盘**：180° 朱红分段刻度圆弧，支持数字滚动动效与 **周 / 5H** 弹性滑块切换，附带订阅等级徽章、重置倒计时与可点击跳转的黑曜石**模型额度池**卡片。
-  - **纯离线 Token 与缓存命中率分析**：只读扫描本机 **Antigravity**、**Gemini CLI**、**Codex** 与 **Claude Code** 日志，提供 **今日 / 7D / 30D** 45° 斜纹胶囊柱状图与均值参考线；**悬浮柱状图即可滑出黑曜石详情卡，实时查看每日缓存命中率、输入/输出拆解、对话轮数与单轮均耗**；「模型详情」排行同步展示每个模型的缓存命中率。
-  - **低余额阈值预警弹窗**：同时覆盖每周与 5 小时窗口（支持 `20%` / `10%` / `5%` 多档阈值），窗口展开时应用内提醒，收起至托盘时自动弹出不抢焦点的桌面悬浮窗（分平台去重，恢复后自动重武装）。
-- **开箱即用的桌面细节与双语适配**：通过 `sys-locale` 自动跟随系统语言（中文原生 **亿 / 万** 单位，英文 `B / M / K`）、点击邮箱胶囊一键切换隐私遮罩、紧贴托盘图标的多屏 DPI 自适应定位（拔插外接屏自动重锚定）与 macOS 顶栏余量显示。
+- **原生 Rust + Tauri v2**：零 `node_modules`、零前端打包器、约 11 MB 轻量体积，macOS 版经 Developer ID 签名与 Apple 公证（同步提供 Windows x64 / ARM64 安装包），配合持久化本地缓存实现秒开即显。
+- **6 大官方 AI 编程 CLI 统一侧栏（支持自定义隐藏）**：集中管理 **Google Antigravity (`agy`)**、**OpenAI Codex (`codex`)**、**Anthropic Claude Code (`claude`)**、**xAI Grok (`grok`)**、**Kimi Code (`kimi`)** 与 **MiniMax (`mmx`)**，内置官方品牌图标、每周优先余量条与一键并发刷新。没有某些账号？悬浮点击卡片右上角 `×`，或在 **设置 → 显示 CLI 厂商** 中一键「隐藏未安装」，同步从侧栏、后台调度、顶栏与分享页过滤。
+- **统一文件级增量 Token 索引（不伤机器性能）**：采用 zstd 压缩的文件级增量索引（`token-index-v1.json.zst`），基于 `(mtime, size)` 精确跳过未变动的历史会话文件，**最多 4 线程温和并发**、**Single-Flight 合并**、**150 秒新鲜度 TTL**、**空闲 0 写盘**。概览（今日/7D/30D）、模型排行、分享热力图（30D/90D）与顶栏今日统计共用同一套索引，切页毫秒级内存出图，空闲托盘轮询 **0ms** 无解析开销。
+- **macOS 顶部状态栏显示（额度 + 今日 Token）**：支持 **关闭 / 额度 / Token / 额度+Token** 四档切换，可实时展示所有 CLI 今日 Token 总消耗（与「全部 → 今日」完全一致）。
+- **分享卡片工作室（30 天 / 90 天热力图）**：纯离线本地绘制 `1920×1200` 高清 PNG，默认 **瑞士纸白** 主题（可切换 **暗夜曜石** 并记住偏好），含 Top 5 模型消耗排行、P90 活跃热力图、缓存命中仪表、扫描中实时进度与流畅动效，支持一键复制（`⌘⇧C` / `Ctrl+Shift+C`）或保存至下载目录。
+- **验签在线自动更新 + 系统代理自适应**：内置基于 GitHub Releases 的 Ed25519 验签一键更新，自动识别 macOS（`scutil`）与 Windows 系统代理，支持自定义 HTTP/HTTPS/SOCKS5 代理及不可达自动直连回退。
+- **低余额悬浮预警与双语细节**：支持每周/5H 双窗口多档阈值（`20%` / `10%` / `5%`）不抢焦点桌面浮窗提醒，自动跟随系统语言（中文原生 **亿/万** · 英文 `B/M/K`），并支持点击邮箱一键隐私遮罩。
 
 ---
 
 ## 当前各平台查询方式
 
-VibeBar 本体**不发起任何 HTTP 请求**，也**不读取系统钥匙串或任何 OAuth 凭证文件**。实时额度严格通过**本机原版官方 CLI**获取，Token 消耗与缓存命中率则完全通过**只读扫描本地日志**完成：
+VibeBar **绝不向任何 AI 厂商发起 HTTP 请求**，也**不读取系统钥匙串、API Key 或 OAuth 凭证文件**。实时额度严格通过**本机原版官方 CLI**获取，Token 消耗与缓存命中率则完全通过**纯离线只读扫描本地日志**完成：
 
 | 平台 | 官方 CLI | 实时额度查询方式（零 OAuth） | 本地 Token 统计来源（纯离线只读） |
 |---|---|---|---|
-| **Google Antigravity** | `agy` | 通过 `portable-pty` + `vt100`（`55×180`）在独立空沙箱目录中拉起原版 `agy`，执行 `/usage`（并附加仅本次会话生效的官方 `statusLine` 获取订阅等级），解析终端渲染画面后通过 RAII `ChildGuard` 立即清理退出。 | `~/.gemini/antigravity/conversations/*.db`（原生 Protobuf `gen_metadata`）+ `transcript.jsonl`，以及 Gemini CLI `~/.gemini/tmp/*/chats/session-*.json` |
-| **OpenAI Codex** | `codex` | 拉起官方 `codex app-server --stdio`，通过本地标准输入输出管道发送标准 JSON-RPC 请求（`initialize`、`account/read`、`account/rateLimits/read`）获取账号与限额窗口。 | `~/.codex/sessions/` 与 `~/.codex/archived_sessions/`（自动兼容 `CODEX_HOME` 环境变量） |
-| **Anthropic Claude Code** | `claude` | 调用官方 `claude auth status` 与 `claude -p "/usage" --output-format json --no-session-persistence --strict-mcp-config --setting-sources ""`（绝不传 `--bare`，保持官方登录态）。 | `~/.claude/projects/**/*.jsonl`（含嵌套子代理日志，按全局 `message.id` 精确去重，自动兼容 `CLAUDE_CONFIG_DIR` 环境变量） |
+| <img src="./ui/icons/antigravity-color.svg" width="16" height="16" align="absmiddle" alt="Antigravity" /> **Google Antigravity** | `agy` | 通过 `portable-pty` + `vt100`（`55×180`）在隔离空沙箱中拉起原版 `agy`，执行 `/usage`（附加仅本次会话生效的官方 `statusLine` 获取套餐等级），解析后经 RAII `ChildGuard` 立即清理退出。 | `~/.gemini/antigravity/conversations/*.db`（`immutable=1` 只读 Protobuf `gen_metadata`）+ `transcript.jsonl`，及 Gemini CLI `~/.gemini/tmp/*/chats/session-*.{json,jsonl}` |
+| <img src="./ui/icons/codex-color.svg" width="16" height="16" align="absmiddle" alt="Codex" /> **OpenAI Codex** | `codex` | 拉起官方 `codex app-server --stdio`，通过标准本地 stdio JSON-RPC（`initialize`、`account/read`、`account/rateLimits/read`）读取账号与限额窗口。 | `~/.codex/sessions/` 与 `~/.codex/archived_sessions/`（支持 `.jsonl` 与 `.jsonl.zst`，兼容 `CODEX_HOME`） |
+| <img src="./ui/icons/claude-color.svg" width="16" height="16" align="absmiddle" alt="Claude Code" /> **Anthropic Claude Code** | `claude` | 调用官方 `claude auth status` 与 `claude -p "/usage" --output-format json --no-session-persistence --strict-mcp-config --setting-sources ""`（绝不传 `--bare`，保持官方登录态）。 | `~/.claude/projects/**/*.jsonl`（含嵌套子代理与工作流日志，按全局 `message.id` 精确去重，兼容 `CLAUDE_CONFIG_DIR`） |
+| <img src="./ui/icons/grok-color.svg" width="16" height="16" align="absmiddle" alt="Grok" /> **xAI Grok** | `grok` | 拉起官方 `grok` Build ACP 服务，通过本地 stdio JSON-RPC 读取套餐与会话额度池。 | `~/.grok/sessions/` 与 `~/.grok/archived_sessions/`（`updates.jsonl` + `summary.json`，支持分叉会话 `prompt_id` 去重） |
+| <img src="./ui/icons/kimi-color.svg" width="16" height="16" align="absmiddle" alt="Kimi Code" /> **Kimi Code** | `kimi` | 在隔离沙箱中经 `portable-pty` + `vt100` 拉起原版 `kimi` 并发送 `/usage`，解析 5 小时限额与每周限额及重置倒计时，安全释放 PTY 与进程组。 | `~/.kimi-code/sessions/*/*/agents/*/wire.jsonl`（解析 `usage.record` 对话与上下文压缩记录） |
+| <img src="./ui/icons/minimax-color.svg" width="16" height="16" align="absmiddle" alt="MiniMax" /> **MiniMax** | `mmx` | 调用官方 `mmx auth status --output json --quiet --non-interactive` 与 `mmx quota show --output json --quiet --non-interactive`（解析通用与视频 5H/周额度及加速倍率）。 | `~/.minimax/v2/sqlite/runtime-state.sqlite`（`local_runtime_token_usage`）与旧版 `~/.minimax/sqlite.db`（`token_usage`，只读去重） |
 
-> **缓存命中率口径说明**：四个本地日志解析器已统一将未命中输入（含缓存写入）归一化为 `input_tokens`，将缓存读取归一化为 `cached_input_tokens`，按行业标准公式精确计算每日与分模型缓存命中率：`cached_input_tokens / (input_tokens + cached_input_tokens) × 100%`。
+> **缓存命中率口径说明**：全部解析器已统一将未命中输入（含缓存写入）归一化为 `input_tokens`，将缓存读取归一化为 `cached_input_tokens`，按标准公式计算每日与分模型缓存命中率：`cached_input_tokens / (input_tokens + cached_input_tokens) × 100%`。
 
-> **API Key / 云厂商模式说明**：若你的 `codex` 或 `claude` 使用 API Key（或 Bedrock / Vertex / Foundry）而非订阅账号登录，VibeBar 会自动切换为 **API Key 模式**，同时保持完整的**本地离线 Token 与缓存命中率统计**正常运行。
+> **API Key / Team 团队模式说明**：若 `codex`、`claude` 或 `grok` 使用 API Key（或 Bedrock / Vertex / Foundry / Team 空间）无个人额度窗口，VibeBar 会优雅显示对应模式，同时保持完整的**本地离线 Token 与缓存命中率统计**正常运行。
 
 ---
 
 ## 前置准备：安装并登录官方 CLI
 
 > [!IMPORTANT]
-> 由于 VibeBar 采用 **100% 零 OAuth 架构**，应用不会内置登录流程，而是直接调用本机已安装并登录好的官方 CLI。**你不需要把三款 CLI 全部装齐**——只安装日常使用的平台即可，VibeBar 会自动识别。
+> 由于 VibeBar 采用 **100% 零 OAuth 架构**，应用直接调用本机已安装并登录好的官方 CLI。**你不需要把六款 CLI 全部装齐**——只装日常使用的即可，其余可在 **设置 → 显示 CLI 厂商** 中一键隐藏。
 
-### 1. Google Antigravity (`agy`)
-- **安装**：前往 [antigravity.google](https://antigravity.google) 下载并安装官方 Antigravity CLI（`agy`）。
-- **登录**：在终端运行 `agy` 完成官方 Google 账号登录。
-- **验证**：在 `agy` 中输入 `/usage`，确认额度面板正常显示。
+1. **Google Antigravity (`agy`)** — 前往 [antigravity.google](https://antigravity.google) 安装，终端运行 `agy` 登录并验证 `/usage`。
+2. **OpenAI Codex (`codex`)** — `npm i -g @openai/codex && codex login`
+3. **Anthropic Claude Code (`claude`)** — `npm i -g @anthropic-ai/claude-code && claude auth login`
+4. **xAI Grok (`grok`)** — 安装官方 Grok Build CLI 并运行 `grok login`。
+5. **Kimi Code (`kimi`)** — 安装官方 Kimi Code CLI（`~/.kimi-code/bin/kimi`）并运行 `kimi` 完成登录。
+6. **MiniMax (`mmx`)** — `npm i -g mmx-cli && mmx auth login`
 
-### 2. OpenAI Codex (`codex`)
-```bash
-npm i -g @openai/codex
-codex login
-```
-在终端运行 `codex --version` 确认可用（ChatGPT Plus / Pro / Team / Enterprise 订阅展示实时限额窗口，API Key 模式仍可查看本地 Token 统计）。
-
-### 3. Anthropic Claude Code (`claude`)
-```bash
-npm i -g @anthropic-ai/claude-code
-claude auth login
-```
-在终端运行 `claude auth status`，确认输出包含 `"loggedIn": true`。
-
-> **自定义路径提示**：VibeBar 自动检索系统 `PATH` 及常见的 `nvm`、`fnm`、Homebrew、npm 全局目录；若安装在自定义位置，可在 **设置 → CLI 路径** 中手动指定。
+> **自定义路径提示**：VibeBar 自动检索 `PATH` 及 `nvm`、`fnm`、Volta、Bun、Homebrew、`~/.kimi-code/bin` 与 npm 全局目录；自定义路径可在 **设置 → 隐私与 CLI 路径** 中手动指定。
 
 ---
 
@@ -85,42 +112,42 @@ claude auth login
   <img src="./assets/readme/comparison.zh-CN.svg" width="100%" alt="第三方 OAuth 直连查额度工具与 VibeBar 官方 CLI 方案的风控对比图">
 </p>
 
-许多第三方额度监控工具会读取系统钥匙串或本地目录中的个人 OAuth 凭证，并在代码中嵌入官方 `client_id` / `client_secret` 直接高频轮询厂商内部接口——这存在极高的封号与违反服务条款风险。
+许多第三方额度监控工具会读取系统钥匙串或本地目录中的个人 OAuth 凭证，并在代码中硬编码官方 `client_id` / `client_secret` 直接高频轮询厂商私有接口——存在极高的封号与违反服务条款风险。
 
-**VibeBar 采用完全可审计的合规方案**：打开 [`src-tauri/Cargo.toml`](./src-tauri/Cargo.toml) 即可验证，整个项目**没有任何 HTTP 网络库**（无 `reqwest` / `hyper`），也**没有任何系统钥匙串或 OAuth 文件读取代码**。
+**VibeBar 采用完全可审计的合规方案**：打开 [`src-tauri/src/`](./src-tauri/src/) 即可核查，整个项目**没有任何系统钥匙串或 OAuth 凭证读取代码**，也**绝不向任何 AI 厂商接口发包**；唯一可选的网络模块（`updater.rs` / `tauri-plugin-updater`）仅用于检查与下载经 Ed25519 签名的 GitHub Releases 软件更新。
 
 ---
 
 ## 技术原理架构
 
 <p align="center">
-  <img src="./assets/readme/architecture.zh-CN.svg" width="100%" alt="VibeBar 三段式技术原理架构图：Tauri v2 桌面核心与离线缓存命中扫描器、多平台官方 CLI 适配器、零 OAuth 信任边界与原版官方 CLI">
+  <img src="./assets/readme/architecture.zh-CN.svg" width="100%" alt="VibeBar 三段式技术原理架构图：Tauri v2 桌面核心与统一增量索引、6 大官方 CLI 适配器、零 OAuth 信任边界与原版官方 CLI">
 </p>
 
-1. **Tauri v2 桌面核心（`lib.rs`、`refresh_policy.rs`、`alerts.rs`、`storage.rs`）**
-   负责系统托盘、紧贴托盘的多屏 DPI 浮窗定位、不抢焦点的低余额悬浮提醒窗口、`sys-locale` 自动中英双语、基于 `Condvar` 的低频调度器（默认**智能随机梯度刷新**，支持固定周期与零唤醒手动模式）、分平台单飞锁、冷却防抖与原子化本地缓存。
-2. **纯离线本地 Token 与缓存命中扫描器（`token_usage.rs`、`codex_quota.rs`、`claude_quota.rs`）**
-   直接以只读方式解析本地 SQLite Protobuf、JSON 与 JSONL 会话日志，毫秒级汇总最近 30 天每日与分模型的消耗、轮数及缓存命中率，全程零网络通信。
-3. **零 OAuth 官方 CLI 适配器（`pty_quota.rs`、`codex_quota.rs`、`claude_quota.rs`）**
-   分别通过跨平台 PTY/VT100、stdio JSON-RPC 与官方 JSON 输出驱动原版 CLI，具备严格超时与 RAII 进程组清理保护。
+1. **Tauri v2 桌面核心（`lib.rs`、`refresh_policy.rs`、`alerts.rs`、`storage.rs`、`updater.rs`）**
+   负责系统托盘与 macOS 顶栏显示、多屏 DPI 浮窗定位、不抢焦点的低余额桌面浮窗、`sys-locale` 自动中英双语、基于 `Condvar` 的低频额度调度器（默认**智能随机梯度刷新**，支持固定周期与零唤醒手动模式），以及带系统代理自适应的 Ed25519 验签在线更新。
+2. **统一文件级增量 Token 索引器（`token_index.rs`、`token_usage.rs`）**
+   维护单份 zstd 压缩文件戳索引（`token-index-v1.json.zst`），由概览、模型详情、分享热力图（SWR 缓存秒开 + `heatmap-scan-progress` 实时进度）与顶栏今日统计共用；严格限定 4 线程工作池、Single-Flight 合并、150s 新鲜度 TTL 与空闲 0 写盘。
+3. **零 OAuth 官方 CLI 适配器（`pty_quota.rs`、`codex_quota.rs`、`claude_quota.rs`、`grok_quota.rs`、`kimi_quota.rs`、`minimax_quota.rs`）**
+   分别通过跨平台 PTY/VT100、stdio JSON-RPC/ACP 与官方 CLI 结构化 JSON 驱动 6 款原版 CLI，具备严格超时与 RAII 进程组清理保护。
 4. **零 OAuth 信任边界（Trust Wall）**
-   所有钥匙串读取、OAuth 刷新、User-Agent、TLS 指纹与后端通信 **100% 由各官方原版 CLI 独立完成**。
+   所有钥匙串读取、OAuth 刷新、User-Agent、TLS 指纹与 AI 厂商后端通信 **100% 留在各官方原版 CLI 内部**。
 
 ---
 
 ## 快速开始
 
-### 直接下载发行版
+### 直接下载发行版（推荐）
 
-每次推送版本标签（`v*`）时，GitHub Actions 自动构建全架构安装包：
-- **macOS**：Apple Silicon（`aarch64`）`.dmg` 与 Intel（`x86_64`）`.dmg`
-- **Windows**：Intel/AMD（`x64`）与 ARM64（`aarch64`）`.msi` / `-setup.exe`
+每次推送版本标签（`v*`）时，GitHub Actions 自动构建全架构签名安装包：
+- **macOS（Developer ID 签名 + Apple 公证）**：Apple Silicon（`aarch64`）`.dmg` 与 Intel（`x86_64`）`.dmg`
+- **Windows**：Intel/AMD（`x64`）`.msi` / `-setup.exe` 与 ARM64（`aarch64`）`-setup.exe`
 
-前往 [Releases](https://github.com/NanmiCoder/VibeBar/releases) 页面下载。
+前往 [GitHub Releases](https://github.com/NanmiCoder/VibeBar/releases/latest) 下载。从 **v0.1.7** 起，后续新版本可直接在 **设置 → 在线更新** 中走系统代理/自定义代理/直连一键验签升级。
 
 ### 从源码构建
 
-**环境要求**：至少已安装并登录一款官方 CLI（`agy`、`codex` 或 `claude`），已安装 [Rust](https://rustup.rs)（`1.80+`）。Linux 需安装 `libwebkit2gtk-4.1-dev` 与 `libappindicator3-dev`。
+**环境要求**：至少已安装并登录一款支持的官方 CLI，已安装 [Rust](https://rustup.rs)（`1.80+`）。Linux 需安装 `libwebkit2gtk-4.1-dev` 与 `libappindicator3-dev`。
 
 ```bash
 git clone https://github.com/NanmiCoder/VibeBar.git
@@ -139,23 +166,24 @@ cargo run
 cp -R ./dist/VibeBar.app /Applications/VibeBar.app
 open /Applications/VibeBar.app
 
-# 构建跨平台安装包（.dmg / .msi / .AppImage / .deb）
+# 构建跨平台安装包（.dmg / .msi / .exe / .AppImage / .deb）
 cargo install tauri-cli --version "^2"
 cargo tauri build
 ```
 
 ---
 
-## 防风控护栏
+## 防风控与性能护栏
 
 | 机制 / 默认值 | 说明 |
 |---|---|
 | **默认智能随机刷新（均衡 20–40m）** | 采用三角分布秒级抖动，避免机械整点轮询；额度无变化或异常时按梯度自动放缓（`1.0×` → `1.35×` → `1.8×` → `2.4×`，上限 `150m`），休眠唤醒附带 `15–75s` 自然延迟 |
 | **多档策略自由切换** | 支持随机三档（`活跃 12–24m` / `均衡 20–40m` / `舒缓 40–70m`）、固定周期（`15m` / `30m` / `60m`）以及纯手动（`0` 后台唤醒） |
 | **冷却防抖保护** | 手动 10s / 自动 60s 冷却窗口，防止误触连点 |
-| **纯本地 Token 与缓存统计** | 只读扫描本机 `~/.gemini/`、`~/.codex/`（或 `CODEX_HOME`）与 `~/.claude/`（或 `CLAUDE_CONFIG_DIR`）日志与 SQLite，零联网请求 |
-| **零凭证接触** | 绝不读取钥匙串、Secret Service 或任何 OAuth 凭证文件 |
-| **本地配置目录** | `~/.config/vibebar/` 仅保存 `settings.json`、分平台额度缓存与按本地日期校验的离线 Token 缓存 JSON（不含任何凭证；自动兼容迁移旧版 `~/.config/agy-usage/` 配置） |
+| **低负载增量日志索引** | 文件级 `(mtime, size)` 增量索引 + 最多 4 线程并发 + `150s` TTL，不重复解析历史文件、空闲 0 写盘、托盘空闲检查 0ms |
+| **零凭证接触 / 零 AI 接口请求** | 绝不读取钥匙串、Secret Service、API Key 或 OAuth 文件；绝不直接请求任何 AI 厂商接口 |
+| **验签在线更新** | 可选开启，仅连接 GitHub Releases，所有更新包经内置 Ed25519 公钥严格验签，支持系统代理 / 自定义代理 / 直连 |
+| **本地配置目录** | `~/.config/vibebar/` 仅保存 `settings.json`、额度/热力图缓存与 `token-index-v1.json.zst`（不含任何凭证） |
 
 ---
 

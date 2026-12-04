@@ -2,7 +2,7 @@
      width="1200" height="300" viewBox="0 0 1200 300"
      role="img" aria-labelledby="cmp-title cmp-desc">
   <title id="cmp-title">Direct OAuth Quota Polling vs VibeBar Official CLI Approach</title>
-  <desc id="cmp-desc">Side-by-side comparison contrasting risky third-party OAuth token extraction and direct private API polling against VibeBar running unmodified official agy, codex, and claude CLIs locally.</desc>
+  <desc id="cmp-desc">Side-by-side comparison contrasting risky third-party OAuth token extraction and direct private API polling against VibeBar running unmodified official agy, codex, claude, grok, kimi, and mmx CLIs locally.</desc>
 
   <!-- Outer Swiss Alabaster canvas (self-contained on both GitHub Light and Dark themes) -->
   <rect x="0" y="0" width="1200" height="300" rx="22" fill="#F3F4F6"/>
@@ -54,7 +54,7 @@
     <text x="662" y="118" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Zero Keychain, OAuth token, or embedded secret access</text>
 
     <text x="638" y="154" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
-    <text x="662" y="154" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">0 HTTP crates — spawns unmodified agy, codex &amp; claude</text>
+    <text x="662" y="154" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">0 AI API calls — runs unmodified agy/codex/claude/grok/kimi/mmx</text>
 
     <text x="638" y="190" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">✓</text>
     <text x="662" y="190" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="500">Smart randomized jitter with idle/error backoff + manual</text>
