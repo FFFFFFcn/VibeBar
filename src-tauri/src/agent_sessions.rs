@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const ACTIVE_WINDOW_SECS: i64 = 45;
-const TAIL_BYTES: u64 = 32 * 1024;
+const TAIL_BYTES: u64 = 128 * 1024;
+const REVERSE_SCAN_CHUNK: usize = 256 * 1024;
+/// Reject sentinel/zero dates like "0001-01-01 00:00:00+00:00" (2020-01-01 UTC in ms)
+const MIN_VALID_EPOCH_MS: i64 = 1_577_836_800_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AgentSessionStatus {
@@ -53,14 +56,11 @@ impl SessionTracker {
                 if let Some((prev_key, prev_start, prev_state, prev_state_since)) =
                     starts.get(canonical).cloned()
                 {
-                    if prev_key == session_key {
-                        // Keep earliest known session start when continuing the same active session
-                        if st.state != "idle" && prev_state != "idle" && prev_start > 0 {
-                            st.started_at_ms = st.started_at_ms.min(prev_start);
-                        }
-                        if prev_state == st.state {
-                            st.state_since_ms = prev_state_since;
-                        }
+                    if prev_key == session_key
+                        && prev_state == st.state
+                        && prev_start == st.started_at_ms
+                    {
+                        st.state_since_ms = prev_state_since;
                     }
                 }
                 starts.insert(
@@ -162,14 +162,92 @@ fn truncate_clean(s: &str, max_chars: usize) -> String {
 
 fn parse_timestamp_ms(s: &str) -> Option<i64> {
     let trimmed = s.trim();
-    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
-        return Some(dt.with_timezone(&Utc).timestamp_millis());
+    let parsed = if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        Some(dt.with_timezone(&Utc).timestamp_millis())
+    } else {
+        // Antigravity SQLite timestamps look like "2026-12-03 09:02:14.5208673+00:00"
+        let normalized = trimmed.replacen(' ', "T", 1);
+        DateTime::parse_from_rfc3339(&normalized)
+            .ok()
+            .map(|dt| dt.with_timezone(&Utc).timestamp_millis())
+    };
+    parsed.filter(|&ms| ms >= MIN_VALID_EPOCH_MS)
+}
+
+/// Scans a potentially multi-megabyte JSONL file backwards in 256 KB chunks and returns
+/// the first matching JSON line value from EOF for which `matcher` returns `Some(T)`.
+/// Pre-filtering by a literal ASCII `needle` makes scanning multi-MB logs sub-millisecond.
+fn scan_jsonl_reverse<T, F>(path: &Path, needle: &str, mut matcher: F) -> Option<T>
+where
+    F: FnMut(&Value) -> Option<T>,
+{
+    let mut f = File::open(path).ok()?;
+    let mut pos = f.metadata().ok()?.len();
+    if pos == 0 {
+        return None;
     }
-    // Antigravity SQLite timestamps look like "2026-12-03 09:02:14.5208673+00:00"
-    let normalized = trimmed.replacen(' ', "T", 1);
-    DateTime::parse_from_rfc3339(&normalized)
-        .ok()
-        .map(|dt| dt.with_timezone(&Utc).timestamp_millis())
+
+    let mut carry: Vec<u8> = Vec::new();
+    let mut chunk_buf: Vec<u8> = Vec::new();
+
+    while pos > 0 {
+        let read_len = (pos as usize).min(REVERSE_SCAN_CHUNK);
+        pos -= read_len as u64;
+        f.seek(SeekFrom::Start(pos)).ok()?;
+
+        chunk_buf.resize(read_len, 0);
+        f.read_exact(&mut chunk_buf).ok()?;
+
+        let mut combined = Vec::with_capacity(read_len + carry.len());
+        combined.extend_from_slice(&chunk_buf);
+        combined.extend_from_slice(&carry);
+
+        // If we are not at byte 0, the leading slice before the first '\n' is a partial line.
+        let start_offset = if pos > 0 {
+            match combined.iter().position(|&b| b == b'\n') {
+                Some(nl) => {
+                    carry = combined[..nl].to_vec();
+                    nl + 1
+                }
+                None => {
+                    // Single line spans more than one chunk; keep accumulating.
+                    carry = combined;
+                    continue;
+                }
+            }
+        } else {
+            carry.clear();
+            0
+        };
+
+        let text = String::from_utf8_lossy(&combined[start_offset..]);
+        for line in text.lines().rev() {
+            if !line.contains(needle) {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if let Some(found) = matcher(&v) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+
+    if !carry.is_empty() {
+        let text = String::from_utf8_lossy(&carry);
+        for line in text.lines().rev() {
+            if !line.contains(needle) {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if let Some(found) = matcher(&v) {
+                    return Some(found);
+                }
+            }
+        }
+    }
+
+    None
 }
 
 fn strip_xml_tags(raw: &str) -> String {
@@ -336,39 +414,45 @@ fn detect_antigravity_session(now_ms: i64) -> Option<(String, AgentSessionStatus
         }
     }
 
-    // 3. Tail transcript.jsonl for latest real step timestamps & fallback title
-    let mut turn_started_ms = last_user_ms.unwrap_or(file_created_ms);
+    // 3. Find latest USER_INPUT timestamp across full transcript.jsonl (handles >32KB turns)
+    //    and latest tool action from the tail.
+    let mut transcript_user_ms: Option<i64> = None;
     if tr_path.exists() {
+        if let Some((ts, fallback_ttl)) =
+            scan_jsonl_reverse(&tr_path, "\"USER_INPUT\"", |v| {
+                if v.get("type").and_then(|t| t.as_str()) != Some("USER_INPUT") {
+                    return None;
+                }
+                let ts = v
+                    .get("created_at")
+                    .and_then(|t| t.as_str())
+                    .and_then(parse_timestamp_ms);
+                let ttl = v
+                    .get("content")
+                    .and_then(|c| c.as_str())
+                    .map(|c| truncate_clean(&strip_xml_tags(c), 26))
+                    .unwrap_or_default();
+                Some((ts, ttl))
+            })
+        {
+            transcript_user_ms = ts;
+            if title.is_empty() && !fallback_ttl.is_empty() {
+                title = fallback_ttl;
+            }
+        }
+
         if let Some(tail) = read_tail_string(&tr_path, TAIL_BYTES) {
             let lines: Vec<&str> = tail.lines().filter(|l| l.trim().starts_with('{')).collect();
-            for line in lines.iter().rev().take(12) {
+            for line in lines.iter().rev().take(16) {
                 let Ok(v) = serde_json::from_str::<Value>(line) else {
                     continue;
                 };
-                let typ = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                if typ == "USER_INPUT" {
-                    if let Some(ts) = v
-                        .get("created_at")
-                        .and_then(|t| t.as_str())
-                        .and_then(parse_timestamp_ms)
-                    {
-                        turn_started_ms = ts;
-                    }
-                    if title.is_empty() {
-                        if let Some(c) = v.get("content").and_then(|c| c.as_str()) {
-                            let clean = strip_xml_tags(c);
-                            if !clean.is_empty() {
-                                title = truncate_clean(&clean, 26);
-                            }
-                        }
-                    }
-                    break;
-                }
-                if typ == "PLANNER_RESPONSE" && action.is_empty() {
+                if v.get("type").and_then(|t| t.as_str()) == Some("PLANNER_RESPONSE") {
                     if let Some(calls) = v.get("tool_calls").and_then(|c| c.as_array()) {
                         if let Some(last_call) = calls.last() {
                             if let Some(name) = last_call.get("name").and_then(|n| n.as_str()) {
                                 action = humanize_tool(name);
+                                break;
                             }
                         }
                     }
@@ -376,6 +460,14 @@ fn detect_antigravity_session(now_ms: i64) -> Option<(String, AgentSessionStatus
             }
         }
     }
+
+    let turn_started_ms = match (last_user_ms, transcript_user_ms) {
+        (Some(a), Some(b)) => a.max(b),
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => file_created_ms,
+    }
+    .min(now_ms);
 
     // Safety guard: if stale > 120s without file writes, never stay stuck in running
     if age_secs > 120 && !summary_running {
@@ -487,32 +579,17 @@ fn detect_codex_session(now_ms: i64) -> Option<(String, AgentSessionStatus)> {
         "idle".to_string()
     };
     let mut action = String::new();
-    let mut turn_started_ms = started_ms;
+    // Scan backwards across the full rollout file for the latest task_started timestamp
+    // (a single Codex turn can easily produce >500 KB of tool output, exceeding TAIL_BYTES).
+    let mut turn_started_ms = find_latest_codex_turn_start(&latest)
+        .unwrap_or(started_ms)
+        .min(now_ms);
 
     if let Some(tail) = read_tail_string(&latest, TAIL_BYTES) {
         let lines: Vec<&str> = tail.lines().filter(|l| l.trim().starts_with('{')).collect();
 
-        // Find latest task_started timestamp for accurate current-turn elapsed timer
-        for line in lines.iter().rev() {
-            let Ok(v) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
-            if v.get("type").and_then(|t| t.as_str()) == Some("event_msg")
-                && v.pointer("/payload/type").and_then(|t| t.as_str()) == Some("task_started")
-            {
-                if let Some(ts) = v
-                    .get("timestamp")
-                    .and_then(|t| t.as_str())
-                    .and_then(parse_timestamp_ms)
-                {
-                    turn_started_ms = ts;
-                }
-                break;
-            }
-        }
-
         // Determine current state from most recent meaningful event
-        for line in lines.iter().rev().take(16) {
+        for line in lines.iter().rev().take(24) {
             let Ok(v) = serde_json::from_str::<Value>(line) else {
                 continue;
             };
@@ -544,6 +621,13 @@ fn detect_codex_session(now_ms: i64) -> Option<(String, AgentSessionStatus)> {
                 break;
             }
             if typ == "event_msg" && sub == "task_started" {
+                if let Some(ts) = v
+                    .get("timestamp")
+                    .and_then(|t| t.as_str())
+                    .and_then(parse_timestamp_ms)
+                {
+                    turn_started_ms = turn_started_ms.max(ts).min(now_ms);
+                }
                 if age_secs <= ACTIVE_WINDOW_SECS {
                     state = "thinking".to_string();
                 }
@@ -659,5 +743,104 @@ fn humanize_tool(name: &str) -> String {
         "浏览网页".to_string()
     } else {
         truncate_clean(name, 16)
+    }
+}
+
+fn find_latest_codex_turn_start(rollout_path: &Path) -> Option<i64> {
+    scan_jsonl_reverse(rollout_path, "\"task_started\"", |v| {
+        if v.get("type").and_then(|t| t.as_str()) == Some("event_msg")
+            && v.pointer("/payload/type").and_then(|t| t.as_str()) == Some("task_started")
+        {
+            return v
+                .get("timestamp")
+                .and_then(|t| t.as_str())
+                .and_then(parse_timestamp_ms);
+        }
+        None
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn parse_timestamp_rejects_sqlite_zero_date_sentinel() {
+        assert_eq!(parse_timestamp_ms("0001-01-01 00:00:00+00:00"), None);
+        assert_eq!(parse_timestamp_ms("0001-01-01T00:00:00Z"), None);
+        assert!(parse_timestamp_ms("2026-12-04 04:58:35.0478903+00:00").is_some());
+        assert!(parse_timestamp_ms("2026-12-04T04:53:47.266Z").is_some());
+    }
+
+    #[test]
+    fn reverse_scan_finds_codex_task_started_beyond_700kb_tail() {
+        let tmp = std::env::temp_dir().join(format!(
+            "vibebar_test_codex_turn_{}.jsonl",
+            std::process::id()
+        ));
+        {
+            let mut f = File::create(&tmp).unwrap();
+            writeln!(
+                f,
+                r#"{{"timestamp":"2026-12-04T04:08:37.822Z","type":"event_msg","payload":{{"type":"task_started"}}}}"#
+            )
+            .unwrap();
+            writeln!(
+                f,
+                r#"{{"timestamp":"2026-12-04T04:53:47.266Z","type":"event_msg","payload":{{"type":"task_started"}}}}"#
+            )
+            .unwrap();
+            // Write ~780 KB of tool outputs after task_started (spanning >3 reverse chunks)
+            let filler = "x".repeat(4000);
+            for _ in 0..195 {
+                writeln!(
+                    f,
+                    r#"{{"timestamp":"2026-12-04T04:59:17.000Z","type":"response_item","payload":{{"type":"custom_tool_call_output","output":"{filler}"}}}}"#
+                )
+                .unwrap();
+            }
+        }
+        let found = find_latest_codex_turn_start(&tmp);
+        let _ = fs::remove_file(&tmp);
+        assert_eq!(
+            found,
+            parse_timestamp_ms("2026-12-04T04:53:47.266Z")
+        );
+    }
+
+    #[test]
+    fn reverse_scan_finds_antigravity_user_input_beyond_32kb() {
+        let tmp = std::env::temp_dir().join(format!(
+            "vibebar_test_agy_turn_{}.jsonl",
+            std::process::id()
+        ));
+        {
+            let mut f = File::create(&tmp).unwrap();
+            writeln!(
+                f,
+                r#"{{"type":"USER_INPUT","created_at":"2026-12-04T04:58:35Z","content":"test bug"}}"#
+            )
+            .unwrap();
+            let filler = "y".repeat(2500);
+            for _ in 0..30 {
+                writeln!(
+                    f,
+                    r#"{{"type":"GENERIC","created_at":"2026-12-04T04:59:00Z","content":"{filler}"}}"#
+                )
+                .unwrap();
+            }
+        }
+        let found = scan_jsonl_reverse(&tmp, "\"USER_INPUT\"", |v| {
+            if v.get("type").and_then(|t| t.as_str()) == Some("USER_INPUT") {
+                return v
+                    .get("created_at")
+                    .and_then(|t| t.as_str())
+                    .and_then(parse_timestamp_ms);
+            }
+            None
+        });
+        let _ = fs::remove_file(&tmp);
+        assert_eq!(found, parse_timestamp_ms("2026-12-04T04:58:35Z"));
     }
 }

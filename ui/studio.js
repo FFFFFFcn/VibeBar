@@ -1374,6 +1374,7 @@
     offlineSmooth: 0,
     liveHydrated: false,
     forceSyncVisuals: false,
+    clockOffsetMs: 0,
     agents: {},
   };
 
@@ -1478,6 +1479,10 @@
 
     const isInitialSync = !app.liveHydrated;
     const nowMs = Date.now();
+    if (typeof payload.server_time_ms === 'number' && payload.server_time_ms > 0) {
+      app.clockOffsetMs = payload.server_time_ms - nowMs;
+    }
+    const serverNowMs = nowMs + app.clockOffsetMs;
 
     payload.agents.forEach((item) => {
       const a = app.agents[item.id];
@@ -1521,11 +1526,11 @@
 
       a.state = nextSt;
       a.title = nextTitle;
-      a.startedAtMs = item.session?.started_at_ms || nowMs;
+      a.startedAtMs = item.session?.started_at_ms || serverNowMs;
       a.stateSinceMs = item.session?.state_since_ms || a.startedAtMs;
       if (nextSt === 'done') {
         if (a.frozenDurMs === null) {
-          a.frozenDurMs = Math.max(0, (a.stateSinceMs - a.startedAtMs) || (Date.now() - a.startedAtMs));
+          a.frozenDurMs = Math.max(0, (a.stateSinceMs - a.startedAtMs) || (serverNowMs - a.startedAtMs));
         }
       } else {
         a.frozenDurMs = null;
@@ -1901,7 +1906,7 @@
     if (app.forceSyncVisuals || now - lastMatrixUpdate >= 33) {
       app.forceSyncVisuals = false;
       lastMatrixUpdate = now;
-      const wall = Date.now();
+      const wall = app.demo ? Date.now() : (Date.now() + app.clockOffsetMs);
       AGENTS.forEach((cfg) => {
         const a = app.agents[cfg.id];
         const elapsedSecs = Math.max(0, (wall - a.startedAtMs) / 1000);

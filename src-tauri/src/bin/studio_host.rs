@@ -39,6 +39,7 @@ async fn main() {
                                 &a.session.state,
                                 &a.session.title,
                                 &a.session.action,
+                                a.session.started_at_ms,
                                 a.quota.weekly_pct,
                                 a.quota.five_hour_pct,
                                 &a.quota.weekly_reset,
