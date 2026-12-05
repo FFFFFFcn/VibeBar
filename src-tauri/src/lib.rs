@@ -12,6 +12,7 @@ mod refresh_policy;
 mod storage;
 mod token_index;
 mod token_usage;
+mod tray_render;
 mod updater;
 
 use alerts::{AlertTracker, QuotaAlertPayload};
@@ -207,6 +208,9 @@ struct SharedState {
     /// Monotonic counter bumped whenever `settings.theme` changes so stale main-thread
     /// theme-application closures abort cleanly during rapid toggles.
     theme_epoch: u64,
+    /// Last rendered macOS menu bar plan so unchanged state emits avoid redundant bitmap redraws.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    last_tray_render_plan: Option<tray_render::TrayRenderPlan>,
 }
 
 impl SharedState {
@@ -282,11 +286,28 @@ fn toast_window_bg_color(resolved: &str) -> Color {
 }
 
 fn apply_window_theme_backgrounds(app: &AppHandle, resolved: &str) {
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.set_background_color(Some(main_window_bg_color(resolved)));
+    let main_bg = main_window_bg_color(resolved);
+    let toast_bg = toast_window_bg_color(resolved);
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(main_win) = app.get_webview_window("main") {
+            macos_window::apply_main_window_theme_chrome(&main_win, (main_bg.0, main_bg.1, main_bg.2));
+        }
+        if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            macos_window::apply_toast_window_theme_chrome(
+                &toast_win,
+                (toast_bg.0, toast_bg.1, toast_bg.2),
+            );
+        }
     }
-    if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
-        let _ = toast_win.set_background_color(Some(toast_window_bg_color(resolved)));
+    #[cfg(not(target_os = "macos"))]
+    {
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.set_background_color(Some(main_bg));
+        }
+        if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            let _ = toast_win.set_background_color(Some(toast_bg));
+        }
     }
 }
 
@@ -946,7 +967,14 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
     let lang = state.effective_lang();
     let is_zh = lang == "zh";
     let today_ymd = local_today_ymd();
-    let (show_quota, show_tokens, tray_provider, primary_refreshing, snapshots, today_tokens) = {
+    let (
+        settings,
+        tray_provider,
+        primary_refreshing,
+        snapshots,
+        refreshing_map,
+        today_tokens,
+    ) = {
         let guard = state.inner.0.lock().unwrap();
         let tray_prov = resolve_tray_provider(&guard.settings);
         let refreshing = guard
@@ -955,14 +983,14 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
             .map(|p| p.refreshing)
             .unwrap_or(false);
         let mut snaps = BTreeMap::new();
+        let mut ref_map = BTreeMap::new();
         for &id in ALL_PROVIDERS {
             if is_provider_hidden(&guard.settings, id) {
                 continue;
             }
-            snaps.insert(
-                id.to_string(),
-                guard.providers.get(id).and_then(|p| p.snapshot.clone()),
-            );
+            let st = guard.providers.get(id);
+            snaps.insert(id.to_string(), st.and_then(|p| p.snapshot.clone()));
+            ref_map.insert(id.to_string(), st.map(|p| p.refreshing).unwrap_or(false));
         }
         let tokens = if guard.settings.show_tray_tokens {
             guard
@@ -974,19 +1002,19 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
             None
         };
         (
-            guard.settings.show_tray_title,
-            guard.settings.show_tray_tokens,
+            guard.settings.clone(),
             tray_prov,
             refreshing,
             snaps,
+            ref_map,
             tokens,
         )
     };
 
     let (quota_title, quota_tooltip) = format_multi_provider_tray(tray_provider, &snapshots);
     let rendered_title = compose_tray_title(
-        show_quota,
-        show_tokens,
+        settings.show_tray_title,
+        settings.show_tray_tokens,
         primary_refreshing,
         quota_title.as_deref(),
         today_tokens,
@@ -1014,10 +1042,58 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
     let _ = tray.set_tooltip(Some(&tooltip));
     #[cfg(target_os = "macos")]
     {
-        let _ = tray.set_title(Some(&rendered_title));
+        let formatted_tokens = today_tokens.map(|n| format_compact_tokens(n, is_zh));
+        let plan = tray_render::build_tray_render_plan(
+            &settings,
+            &snapshots,
+            &refreshing_map,
+            formatted_tokens,
+        );
+        let needs_redraw = {
+            let guard = state.inner.0.lock().unwrap();
+            guard.last_tray_render_plan.as_ref() != Some(&plan)
+        };
+        if needs_redraw {
+            let applied = if plan.is_icon_only() {
+                if let Ok(default_img) = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
+                {
+                    let _ = tray.set_icon_templated(Some(default_img));
+                }
+                let _ = tray.set_title(Some(""));
+                true
+            } else {
+                let plan_for_render = plan.clone();
+                let rendered = tray
+                    .with_inner_tray_icon(move |_| {
+                        tray_render::render_macos_tray_rgba(&plan_for_render)
+                    })
+                    .ok()
+                    .flatten();
+                if let Some((rgba, width, height)) = rendered {
+                    let img = Image::new_owned(rgba, width, height);
+                    let _ = tray.set_icon_templated(Some(img));
+                    let _ = tray.set_title(Some(""));
+                    true
+                } else {
+                    if let Ok(default_img) =
+                        Image::from_bytes(include_bytes!("../icons/tray-icon.png"))
+                    {
+                        let _ = tray.set_icon_templated(Some(default_img));
+                    }
+                    let _ = tray.set_title(Some(&rendered_title));
+                    false
+                }
+            };
+            if applied {
+                let mut guard = state.inner.0.lock().unwrap();
+                guard.last_tray_render_plan = Some(plan);
+            }
+        }
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = rendered_title;
+    {
+        let _ = (&settings, &refreshing_map, &rendered_title);
+    }
 }
 
 fn wake_tray_token_watcher(state: &AppStateHandle) {
@@ -1310,8 +1386,15 @@ fn show_desktop_toast_window(
         }
 
         if let Some(existing) = app_clone.get_webview_window(TOAST_WINDOW_LABEL) {
-            let _ = existing.set_background_color(Some(toast_window_bg_color(&resolved_theme)));
+            let toast_bg = toast_window_bg_color(&resolved_theme);
+            #[cfg(not(target_os = "macos"))]
+            let _ = existing.set_background_color(Some(toast_bg));
             macos_window::configure_toast_window(&existing);
+            #[cfg(target_os = "macos")]
+            macos_window::apply_toast_window_theme_chrome(
+                &existing,
+                (toast_bg.0, toast_bg.1, toast_bg.2),
+            );
             position_alert_toast(&existing);
             // Wait for `toast.js` to render & invoke `show_alert_toast_window(seq)` to avoid stale-frame flash.
             let _ = app_clone.emit_to(TOAST_WINDOW_LABEL, "quota-alert-toast", &payload);
@@ -1339,6 +1422,14 @@ fn show_desktop_toast_window(
 
         if let Ok(win) = builder.build() {
             macos_window::configure_toast_window(&win);
+            #[cfg(target_os = "macos")]
+            {
+                let toast_bg = toast_window_bg_color(&resolved_theme);
+                macos_window::apply_toast_window_theme_chrome(
+                    &win,
+                    (toast_bg.0, toast_bg.1, toast_bg.2),
+                );
+            }
             position_alert_toast(&win);
             let win_clone = win.clone();
             let app_for_close = app_clone.clone();
@@ -2725,6 +2816,8 @@ async fn update_settings(
     pinned: Option<bool>,
     mask_account: Option<bool>,
     tray_provider: Option<String>,
+    tray_quota_providers: Option<Vec<String>>,
+    tray_quota_metric: Option<String>,
     active_provider: Option<String>,
     low_quota_alert_enabled: Option<bool>,
     alert_thresholds: Option<Vec<u32>>,
@@ -2794,6 +2887,9 @@ async fn update_settings(
                 show_tray_title: show_tray_title.unwrap_or(current.show_tray_title),
                 show_tray_tokens: show_tray_tokens.unwrap_or(current.show_tray_tokens),
                 tray_provider: tray_provider.unwrap_or(current.tray_provider),
+                tray_quota_providers: tray_quota_providers
+                    .unwrap_or(current.tray_quota_providers),
+                tray_quota_metric: tray_quota_metric.unwrap_or(current.tray_quota_metric),
                 pinned: pinned.unwrap_or(current.pinned),
                 mask_account: mask_account.unwrap_or(current.mask_account),
                 low_quota_alert_enabled: low_quota_alert_enabled
@@ -3602,6 +3698,7 @@ pub fn run() {
         tray_token_epoch: 0,
         observed_system_theme: "light".to_string(),
         theme_epoch: 0,
+        last_tray_render_plan: None,
     });
 
     let token_index = TokenIndexManager::new_default();
@@ -3627,14 +3724,19 @@ pub fn run() {
                 }
                 // 2. Apply initial app-level theme via AppHandle::set_theme.
                 app.handle().set_theme(parse_tauri_theme(&initial_theme));
-                // 3. Sync main window background color immediately before first reveal.
+                // 3. Sync main window background / rounded layer chrome immediately before first reveal.
                 let resolved_initial_theme = shared.effective_theme();
-                let _ = window.set_background_color(Some(main_window_bg_color(
-                    &resolved_initial_theme,
-                )));
+                let main_bg = main_window_bg_color(&resolved_initial_theme);
+                #[cfg(not(target_os = "macos"))]
+                let _ = window.set_background_color(Some(main_bg));
 
                 let _ = window.set_always_on_top(initial_pinned);
                 macos_window::configure_main_popover_window(&window);
+                #[cfg(target_os = "macos")]
+                macos_window::apply_main_window_theme_chrome(
+                    &window,
+                    (main_bg.0, main_bg.1, main_bg.2),
+                );
                 let state_for_blur = shared.clone();
                 let win_clone = window.clone();
                 window.on_window_event(move |event| match event {
@@ -4446,6 +4548,7 @@ mod tests {
             tray_token_epoch: 0,
             observed_system_theme: "dark".to_string(),
             theme_epoch: 0,
+            last_tray_render_plan: None,
         });
 
         let snap = handle.view();
