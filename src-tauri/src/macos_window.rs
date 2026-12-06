@@ -533,6 +533,9 @@ mod platform {
             ns_window.setCollectionBehavior(updated);
         }
         ns_window.setHidesOnDeactivate(false);
+        if ns_window.level() < NSFloatingWindowLevel {
+            ns_window.setLevel(NSFloatingWindowLevel);
+        }
         apply_rounded_window_chrome(ns_window, TOAST_WINDOW_CORNER_RADIUS, None);
     }
 

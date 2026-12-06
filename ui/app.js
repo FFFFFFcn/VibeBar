@@ -423,6 +423,9 @@
       trustTitle: "Zero-OAuth Compliance Guarantee",
       trustDesc:
         "All 7 official CLIs run locally — zero credential reads, zero AI API calls; updates check GitHub only.",
+      launchAtLoginLabel: "Launch at Login",
+      launchAtLoginSub: "Start VibeBar quietly in the menu bar when you sign in",
+      launchAtLoginFailed: (e) => `Failed to update launch at login: ${e}`,
       maskAccountLabel: "Privacy Mode",
       maskAccountSub: "Mask account email or key for screenshots & demos",
       cliPathsTitle: "Custom CLI Paths",
@@ -747,6 +750,9 @@
       trustTitle: "零封号风险 · 合规架构保障",
       trustDesc:
         "全部 7 款官方 CLI 均在本地直接运行，零凭据读取、绝不请求 AI 厂商接口；仅在线更新访问 GitHub Releases。",
+      launchAtLoginLabel: "开机自启动",
+      launchAtLoginSub: "登录系统后自动静默常驻顶部状态栏 / 系统托盘",
+      launchAtLoginFailed: (e) => `设置开机自启动失败: ${e}`,
       maskAccountLabel: "隐私模式",
       maskAccountSub: "截图或录屏时自动遮罩真实账号或密钥标识",
       cliPathsTitle: "自定义 CLI 路径",
@@ -937,6 +943,7 @@
     saveQueue: Promise.resolve(),
     savePatchSeq: 0,
     pendingSettingsPatch: new Map(),
+    launchAtLoginPending: false,
     dirtyPathInputs: new Set(),
     cooldownDeadlines: new Map(),
     cooldownClearTimer: null,
@@ -1698,6 +1705,8 @@
     setText("lbl-alert-threshold", dict.alertThresholdLabel);
     setText("btn-test-alert", dict.alertTestBtn);
     setText("help-alert", dict.helpAlert);
+    setText("lbl-launch-at-login", dict.launchAtLoginLabel);
+    setText("sub-launch-at-login", dict.launchAtLoginSub);
     setText("lbl-mask-account", dict.maskAccountLabel);
     setText("sub-mask-account", dict.maskAccountSub);
 
@@ -4833,6 +4842,11 @@
       btn.disabled = !alertEnabled;
     });
 
+    const launchSwitch = $("opt-launch-at-login");
+    if (launchSwitch && !state.launchAtLoginPending) {
+      launchSwitch.checked = !!view.launch_at_login;
+    }
+
     const maskSwitch = $("opt-mask-account");
     if (maskSwitch) maskSwitch.checked = !!s.mask_account;
 
@@ -5503,7 +5517,7 @@
     const s = view?.settings || {};
     const u = state.updateStatus;
 
-    const curVer = u?.current_version || "0.1.11";
+    const curVer = u?.current_version || "0.1.12";
     const versionBadge = $("badge-update-version");
     const hasAvailableVersion = !!u?.available_version;
     const hasUpdate =
@@ -6143,7 +6157,21 @@
       }
       syncSettingsTabsThumb(true);
       requestAnimationFrame(() => syncSettingsTabsThumb(true));
+      syncLaunchAtLoginState();
     }
+  }
+
+  async function syncLaunchAtLoginState() {
+    if (state.launchAtLoginPending) return;
+    try {
+      const enabled = await invoke("get_launch_at_login");
+      if (state.launchAtLoginPending) return;
+      if (state.view) {
+        state.view = { ...state.view, launch_at_login: !!enabled };
+      }
+      const el = $("opt-launch-at-login");
+      if (el) el.checked = !!enabled;
+    } catch (_) {}
   }
 
   function saveSettingsPatch(patch) {
@@ -6971,6 +6999,33 @@
     if (openReleaseBtn) {
       openReleaseBtn.addEventListener("click", async () => {
         await invoke("open_release_page");
+      });
+    }
+
+    const launchAtLoginEl = $("opt-launch-at-login");
+    if (launchAtLoginEl) {
+      launchAtLoginEl.addEventListener("change", async (e) => {
+        const targetEnabled = e.target.checked;
+        state.uiError = null;
+        state.launchAtLoginPending = true;
+        launchAtLoginEl.disabled = true;
+        try {
+          const updatedView = await invoke("set_launch_at_login", { enabled: targetEnabled });
+          if (updatedView) {
+            state.view = overlayPendingSettings(updatedView);
+            renderAll(state.view);
+          }
+        } catch (err) {
+          state.uiError = t().launchAtLoginFailed(err);
+          launchAtLoginEl.checked = !!state.view?.launch_at_login;
+          if (state.view) syncChromeStatus(state.view);
+        } finally {
+          state.launchAtLoginPending = false;
+          launchAtLoginEl.disabled = false;
+          if (state.view) {
+            launchAtLoginEl.checked = !!state.view.launch_at_login;
+          }
+        }
       });
     }
 
