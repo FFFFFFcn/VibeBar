@@ -1,11 +1,11 @@
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::pty_quota::{QuotaSnapshot, QuotaWindow};
 use crate::storage::{
-    normalize_provider, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY, PROVIDER_CODEX,
-    PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX,
+    normalize_provider, normalize_theme, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY,
+    PROVIDER_CODEX, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX,
 };
 
 pub const DEFAULT_ALERT_THRESHOLDS: &[u32] = &[10, 5];
@@ -15,6 +15,14 @@ const EPSILON: f64 = 1e-6;
 
 fn default_alert_provider() -> String {
     PROVIDER_ANTIGRAVITY.to_string()
+}
+
+fn default_alert_theme() -> String {
+    "system".to_string()
+}
+
+fn default_alert_resolved_theme() -> String {
+    "dark".to_string()
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,6 +60,10 @@ pub struct QuotaAlertPayload {
     pub seq: u64,
     pub items: Vec<QuotaAlertItem>,
     pub language: String,
+    #[serde(default = "default_alert_theme")]
+    pub theme: String,
+    #[serde(default = "default_alert_resolved_theme")]
+    pub resolved_theme: String,
     pub is_test: bool,
     pub triggered_at: String,
 }
@@ -240,7 +252,6 @@ impl AlertTracker {
         }
 
         let provider_id = normalize_provider(&snapshot.provider);
-        let mut active_keys: HashSet<(String, String, QuotaWindowKind)> = HashSet::new();
         let mut triggered: Vec<QuotaAlertItem> = Vec::new();
 
         for group in &snapshot.groups {
@@ -254,7 +265,6 @@ impl AlertTracker {
                     continue;
                 };
                 let key = (provider_id.to_string(), group.name.clone(), kind);
-                active_keys.insert(key.clone());
 
                 let remaining = win.remaining_percent.clamp(0.0, 100.0);
                 let Some(matched) = lowest_breached_threshold(remaining, thresholds) else {
@@ -298,11 +308,10 @@ impl AlertTracker {
             }
         }
 
-        // Only prune missing keys for the provider currently being evaluated so other
-        // providers' active alert dedup entries are never accidentally reset.
-        self.notified_tier
-            .retain(|k, _| k.0 != provider_id || active_keys.contains(k));
-
+        // Do NOT prune `notified_tier` entries merely because a group/window is absent from
+        // this snapshot (e.g. transient empty/API-Key response or a truncated PTY scrape missing
+        // one group). Present windows that recover above all thresholds are explicitly removed
+        // above to re-arm.
         sort_alert_items(&mut triggered);
 
         triggered
@@ -315,8 +324,15 @@ impl AlertTracker {
         provider: &str,
         thresholds: &[u32],
         language: &str,
+        theme: &str,
+        resolved_theme: &str,
     ) -> QuotaAlertPayload {
         let provider_id = normalize_provider(provider);
+        let normalized_theme = normalize_theme(theme);
+        let normalized_resolved_theme = match resolved_theme.trim().to_ascii_lowercase().as_str() {
+            "light" => "light".to_string(),
+            _ => "dark".to_string(),
+        };
         let mut sorted = sanitize_thresholds(thresholds.to_vec());
         // Sort descending (e.g. [10, 5]) so first click previews warning, second previews critical.
         sorted.sort_unstable_by(|a, b| b.cmp(a));
@@ -358,6 +374,8 @@ impl AlertTracker {
                 resets_in: Some("1h 42m".to_string()),
             }],
             language: language.to_string(),
+            theme: normalized_theme,
+            resolved_theme: normalized_resolved_theme,
             is_test: true,
             triggered_at: Utc::now().to_rfc3339(),
         }
@@ -366,7 +384,13 @@ impl AlertTracker {
     /// Build a realistic preview alert cycling across the user's configured thresholds.
     #[allow(dead_code)]
     pub fn build_test_payload(&mut self, thresholds: &[u32], language: &str) -> QuotaAlertPayload {
-        self.build_test_payload_for(PROVIDER_ANTIGRAVITY, thresholds, language)
+        self.build_test_payload_for(
+            PROVIDER_ANTIGRAVITY,
+            thresholds,
+            language,
+            &default_alert_theme(),
+            &default_alert_resolved_theme(),
+        )
     }
 }
 
@@ -573,5 +597,72 @@ mod tests {
         assert_eq!(merged[0].severity, AlertSeverity::Critical);
         assert_eq!(merged[1].provider, PROVIDER_ANTIGRAVITY);
         assert_eq!(merged[1].severity, AlertSeverity::Warning);
+    }
+
+    #[test]
+    fn empty_or_truncated_snapshot_preserves_dedup_state() {
+        let mut tracker = AlertTracker::default();
+        let thresholds = vec![10, 5];
+
+        // Two groups present: Gemini at 8% (5h) and Claude/GPT at 7% (weekly).
+        let mut full = make_snapshot(8.0, 90.0);
+        full.groups.push(QuotaGroup {
+            name: "CLAUDE AND GPT MODELS".to_string(),
+            models: vec![],
+            five_hour: None,
+            weekly: Some(QuotaWindow {
+                remaining_percent: 7.0,
+                used_percent: 93.0,
+                status_text: "Refreshes in 3d".to_string(),
+                resets_in: Some("3d".to_string()),
+            }),
+        });
+
+        let first = tracker.evaluate(&full, true, &thresholds);
+        assert_eq!(first.len(), 2);
+
+        // 1. Transient empty snapshot (e.g. partial/API-Key/empty scrape) must NOT wipe dedup state.
+        let mut empty = full.clone();
+        empty.groups.clear();
+        assert!(tracker.evaluate(&empty, true, &thresholds).is_empty());
+        assert!(
+            tracker.evaluate(&full, true, &thresholds).is_empty(),
+            "alert must stay suppressed after transient empty snapshot"
+        );
+
+        // 2. Truncated snapshot missing CLAUDE AND GPT MODELS must NOT wipe its dedup state,
+        //    while GEMINI recovering to 100% still re-arms GEMINI cleanly.
+        let truncated = make_snapshot(100.0, 90.0);
+        assert!(tracker.evaluate(&truncated, true, &thresholds).is_empty());
+
+        // Returning to full snapshot: GEMINI re-fires (recovered above threshold earlier),
+        // while CLAUDE AND GPT MODELS stays suppressed (never recovered, only absent once).
+        let after = tracker.evaluate(&full, true, &thresholds);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].group_name, "GEMINI MODELS");
+    }
+
+    #[test]
+    fn quota_alert_payload_populates_and_defaults_theme_fields() {
+        let mut tracker = AlertTracker::default();
+        let payload =
+            tracker.build_test_payload_for(PROVIDER_CODEX, &[10, 5], "en", "LIGHT", "light");
+        assert_eq!(payload.theme, "light");
+        assert_eq!(payload.resolved_theme, "light");
+
+        // Legacy JSON missing `theme` and `resolved_theme` falls back to "system" / "dark"
+        let legacy_json = r#"{
+            "seq": 3,
+            "items": [],
+            "language": "zh",
+            "is_test": false,
+            "triggered_at": "2026-12-04T00:00:00Z"
+        }"#;
+        let parsed: QuotaAlertPayload =
+            serde_json::from_str(legacy_json).expect("legacy payload should deserialize");
+        assert_eq!(parsed.seq, 3);
+        assert_eq!(parsed.language, "zh");
+        assert_eq!(parsed.theme, "system");
+        assert_eq!(parsed.resolved_theme, "dark");
     }
 }
