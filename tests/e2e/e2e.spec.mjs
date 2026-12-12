@@ -280,7 +280,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     tray_quota_providers: [],
     tray_quota_metric: "weekly",
     pinned: false,
-    hide_dock_icon: false,
+    hide_dock_icon: !!opts.trayOnly,
     mask_account: false,
     low_quota_alert_enabled: true,
     alert_thresholds: [10, 5],
@@ -830,9 +830,14 @@ function installMockTauriInitScript(mockOptions = {}) {
     next_refresh_at: nextRefreshAt(),
     refresh_gradient_level: 0,
     launch_at_login: launchAtLogin,
+    tray_available: opts.trayAvailable !== false,
   });
 
   window.__VIBEBAR_E2E_LOG__ = [];
+  window.__VIBEBAR_E2E_SET_TRAY__ = (available) => {
+    opts.trayAvailable = available;
+    emit("quota-state-updated", getAppState());
+  };
   window.__VIBEBAR_E2E_INSTALL_PROVIDER__ = (pid) => {
     if (!providers[pid]) return;
     providers[pid].detected_path = `/usr/local/bin/${pid === "antigravity" ? "agy" : pid}`;
@@ -1015,6 +1020,7 @@ function installMockTauriInitScript(mockOptions = {}) {
           case "get_request_metrics":
             return buildRequestMetricsReport(args.query || {}, false);
           case "get_update_status":
+            if (opts.updateStatus) return opts.updateStatus;
             return {
               current_version: "0.1.16",
               status: "idle",
@@ -1252,6 +1258,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
   });
 
   for (const [platform, label, replayPath] of [
+    ["Linux x86_64", "打开所在文件夹", "/home/test/下载/VibeBar-Replay.mp4"],
     ["MacIntel", "在 Finder 中显示", "/Users/Test User/Downloads/VibeBar-Replay.mp4"],
     ["Win32", "在文件资源管理器中显示", "C:\\Users\\Test User\\Downloads\\我的视频\\VibeBar-Replay.mp4"],
   ]) {
@@ -1789,6 +1796,74 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.click('#language-segmented [data-lang="en"]');
       await policy.selectOption({ label: "Rapid · 2–5m" });
       assert.equal(await page.textContent("#help-refresh"), "2–5m smart jitter · slows to 12m when idle");
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("offers a manual download for an extracted Linux AppImage", async () => {
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      platform: "Linux x86_64",
+      updateStatus: {
+        current_version: "0.1.16", status: "available",
+        available_version: "0.1.17", can_auto_install: false,
+      },
+    });
+    try {
+      await page.click("#nav-settings");
+      await page.click("#tab-settings-clis");
+      await page.waitForSelector("#btn-open-release");
+      assert.equal(await page.isVisible("#btn-install-update"), false);
+      assert.match(await page.textContent("#update-status-text"), /0\.1\.17.*Release/);
+      await page.click("#btn-open-release");
+      const calls = await page.evaluate(() => window.__VIBEBAR_E2E_LOG__.map((event) => event.cmd));
+      assert.ok(calls.includes("open_release_page"));
+      assert.ok(!calls.includes("download_and_install_update"));
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("keeps Linux accessible when the panel disappears and restores the tray preference", async () => {
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      platform: "Linux x86_64", trayAvailable: false, trayOnly: true,
+    });
+    try {
+      await page.click("#nav-settings");
+      const toggle = page.locator("#opt-hide-dock-icon");
+      assert.equal(await toggle.isDisabled(), true);
+      assert.equal(await toggle.isChecked(), false);
+      assert.match(await page.textContent("#sub-hide-dock-icon"), /未检测到系统托盘/);
+      assert.equal(await page.getAttribute("#btn-hide", "title"), "最小化窗口");
+      assert.equal(await page.isVisible("#btn-minimize"), true);
+      await page.click("#tab-settings-menubar");
+      assert.equal(await page.textContent("#lbl-tab-menubar"), "系统托盘");
+      assert.equal(await page.textContent("#lbl-tray-preview"), "托盘摘要");
+      assert.match(await page.textContent("#help-tray-display"), /最小化到任务栏/);
+      await page.evaluate(() => window.__VIBEBAR_E2E_SET_TRAY__(true));
+      await page.waitForSelector("#btn-minimize.hidden", { state: "hidden" });
+      assert.equal(await toggle.isEnabled(), true);
+      assert.equal(await toggle.isChecked(), true);
+      assert.equal(await page.getAttribute("#btn-hide", "title"), "收起到托盘");
+      await page.click("#tab-settings-general");
+      await page.click('#language-segmented [data-lang="en"]');
+      await page.waitForFunction(() => document.querySelector("#lbl-tab-menubar").textContent === "System Tray");
+      const screenshots = process.env.VIBEBAR_SCREENSHOT_DIR;
+      await page.click("#tab-settings-menubar");
+      if (screenshots) {
+        await page.screenshot({ path: path.join(screenshots, "linux-tray.png"), animations: "disabled" });
+      }
+      await page.click("#tab-settings-general");
+      await page.evaluate(() => window.__VIBEBAR_E2E_SET_TRAY__(false));
+      await page.waitForSelector("#btn-minimize:not(.hidden)");
+      assert.equal(await toggle.isDisabled(), true);
+      assert.match(await page.textContent("#sub-hide-dock-icon"), /No system tray/);
+      assert.equal(await page.getAttribute("#btn-hide", "title"), "Minimize window");
+      if (screenshots) {
+        await page.screenshot({ path: path.join(screenshots, "linux-no-tray.png"), animations: "disabled" });
+      }
       assert.deepEqual(errors, []);
     } finally {
       await context.close();

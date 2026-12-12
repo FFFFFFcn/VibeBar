@@ -79,7 +79,7 @@
 
 ## 核心特性
 
-- **原生 Rust + Tauri v2**：零 `node_modules`、零前端打包器、约 11 MB 轻量体积，macOS 版经 Developer ID 签名与 Apple 公证（同步提供 Windows x64 / ARM64 安装包）；支持独立 Dock/任务栏桌面应用与后台托盘常驻（可选仅托盘模式）、浅色/深色/跟随系统主题，配合持久化本地缓存实现秒开即显。
+- **原生 Rust + Tauri v2**：零 `node_modules`、零前端打包器、约 11 MB 轻量体积，macOS 版经 Developer ID 签名与 Apple 公证（支持 Windows x64 / ARM64 与 Linux x64）；支持独立 Dock/任务栏桌面应用与后台托盘常驻（可选仅托盘模式）、浅色/深色/跟随系统主题，配合持久化本地缓存实现秒开即显。
 - **10 款官方 AI 编程 CLI 统一侧栏（支持自定义隐藏）**：支持 **Google Antigravity (`agy` · `gemini`)**、**OpenAI Codex (`codex`)**、**Anthropic Claude Code (`claude`)**、**xAI Grok (`grok`)**、**Kimi Code (`kimi`)** 与 **MiniMax (`mmx`)** 实时额度 + 离线 Token，同时支持 **CodeBuddy (`codebuddy`)**、**Qoder / Qoder CN (`qodercli`)**、**TRAE CLI (`traecli`)** 与 **Command Code (`command-code`)** 纯离线本地 Token 与请求测速。全新安装默认展示 Antigravity、Codex、Claude Code 及本机已检测到的 CLI，其余可通过 **+ 添加更多 CLI** 或 **设置 → 显示 CLI 厂商**（含「隐藏未安装」）随时增删。
 - **统一文件级增量 Token 索引与 >30 天留存引导（不伤机器性能）**：采用 zstd 压缩的文件级增量索引（`token-index-v1.json.zst`），基于 `(mtime, size)` 精确跳过未变动的历史会话文件，并支持超过 25 天的历史数据按日压实归档（即便 Claude Code / Gemini CLI 30 天自动清理旧日志也不会丢失已统计历史），**最多 4 线程温和并发**、**Single-Flight 合并**、**150 秒新鲜度 TTL**、**空闲 0 写盘**。概览（今日/7D/30D/180D）、模型详情排行（支持直接切换 今日/7D/30D/180D）、分享热力图（30D/90D/180D）与顶栏今日统计共用同一套索引，内置纯只读的 **>30 天 CLI 会话留存检测与引导**（Claude Code / Gemini CLI / CodeBuddy / Qoder）。
 - **单次请求测速与 TTFT 基准（「请求」页）**：纯离线解析每次请求的 tok/s、TTFT、总耗时与缓存命中率，拆清 **端到端 / 流式吐字** 双测速口径，支持 `近15m` / `近20次` 实时速、时段柱状图下钻、异常筛选与 15 秒静默增量刷新。
@@ -177,15 +177,26 @@ VibeBar **绝不向任何 AI 厂商发起 HTTP 请求**，也**不读取系统�
 
 ### 直接下载发行版（推荐）
 
-每次推送版本标签（`v*`）时，GitHub Actions 自动构建全架构签名安装包：
+每次推送版本标签（`v*`）时，GitHub Actions 自动构建以下安装包。
 - **macOS（Developer ID 签名 + Apple 公证）**：Apple Silicon（`aarch64`）`.dmg` 与 Intel（`x86_64`）`.dmg`
 - **Windows**：Intel/AMD（`x64`）`.msi` / `-setup.exe` 与 ARM64（`aarch64`）`-setup.exe`
+- **Linux 桌面版（x86_64，Beta）** 提供 `.deb` 和 `.AppImage`，按安装格式分别检查签名更新。
 
 前往 [GitHub Releases](https://github.com/NanmiCoder/VibeBar/releases/latest) 下载。从 **v0.1.7** 起，后续新版本可直接在 **设置 → 在线更新** 中走系统代理/自定义代理/直连一键验签升级。
 
+### Linux 安装与使用
+
+任选一种格式安装。下方以 `0.1.16` 为例，请在下载目录中使用实际下载的文件名。
+
+- **Ubuntu / Debian** 推荐运行 `sudo apt install ./VibeBar_0.1.16_amd64.deb`，然后从应用菜单打开 VibeBar。升级 deb 包时系统可能要求管理员授权。
+- **AppImage** 将文件放到固定的可写目录，执行 `chmod +x VibeBar_0.1.16_amd64.AppImage` 后双击运行。若系统提示缺少 `libfuse.so.2`，请安装发行版提供的 FUSE 2 兼容库。
+- **更新** deb 版通过系统授权窗口安装已验签的更新。取消授权会立即停止安装。系统缺少 `pkexec` 或直接运行解包后的 `AppRun` 时，设置中仍会提示有新版本，请前往发布页手动下载。
+- **系统托盘** 在支持 StatusNotifierItem 的桌面上，点击图标可唤起主窗口，菜单可查看额度、今日 Token 和刷新操作。部分 GNOME 桌面需要启用 [AppIndicator 扩展](https://extensions.gnome.org/extension/615/appindicator-support/)。没有托盘时，关闭窗口会最小化到任务栏，再次启动也可唤起原窗口。要结束进程，请在设置中选择退出。
+- **桌面环境** 从应用菜单启动时若找不到 CLI，可在设置中指定可执行文件路径。更新代理支持桌面会话的代理环境变量及手动配置。复制分享图需要 `wl-clipboard`（Wayland）或 `xclip`（X11），也可以直接保存 PNG。年度报告视频导出取决于 WebKitGTK 和系统编码器。
+
 ### 从源码构建
 
-**环境要求**：至少已安装并登录一款支持的官方 CLI，已安装 [Rust](https://rustup.rs)（`1.80+`）。Linux 需安装 `libwebkit2gtk-4.1-dev` 与 `libappindicator3-dev`。
+**环境要求**：至少已安装并登录一款支持的官方 CLI，已安装 [Rust](https://rustup.rs) 稳定版。Linux x64 发布使用 Ubuntu 22.04 构建，依赖见 [发布工作流](./.github/workflows/release.yml)。
 
 ```bash
 git clone https://github.com/NanmiCoder/VibeBar.git
@@ -207,6 +218,9 @@ open /Applications/VibeBar.app
 # 构建跨平台安装包（.dmg / .msi / .exe / .AppImage / .deb）
 cargo install tauri-cli --version "^2"
 cargo tauri build
+
+# Linux x64（在 src-tauri 目录执行）
+cargo tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
 ```
 
 ---

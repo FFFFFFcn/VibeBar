@@ -47,6 +47,13 @@
   const IS_MAC =
     typeof navigator !== "undefined" &&
     /Mac/i.test(navigator.platform || navigator.userAgent || "");
+  const IS_LINUX =
+    typeof navigator !== "undefined" &&
+    /Linux/i.test(navigator.platform || navigator.userAgent || "");
+
+  function trayOnly(view) {
+    return view?.tray_available !== false && !!view?.settings?.hide_dock_icon;
+  }
 
   const PROVIDER_META = {
     antigravity: {
@@ -318,7 +325,9 @@
       updateHelpSystem: (p) =>
         p
           ? `Detected OS proxy: ${p} (auto-falls back to direct if unreachable).`
-          : "No OS proxy detected — connects directly (auto-detects macOS/Windows proxy).",
+          : IS_LINUX
+            ? "No proxy found in the desktop session environment. Connecting directly."
+            : "No OS proxy detected — connects directly (auto-detects macOS/Windows proxy).",
       updateHelpCustom:
         "HTTP/HTTPS/SOCKS5 proxy URL (e.g. http://127.0.0.1:7897) for GitHub updates.",
       updateHelpDirect: "Connects directly to GitHub Releases without using any proxy.",
@@ -516,6 +525,7 @@
       settingsTitle: "Settings",
       settingsTabGeneral: "General",
       settingsTabMenubar: "Menu Bar",
+      settingsTabMenubarLinux: "System Tray",
       settingsTabClis: "CLIs & Updates",
       settingsGroupAppearance: "Appearance & Refresh",
       settingsGroupAlerts: "Alerts & Privacy",
@@ -548,22 +558,27 @@
       helpRefreshFixedShort: (m) => `Fixed refresh every ${m}m`,
       helpRefreshManualShort: "Zero background wakeups · manual refresh only",
       trayPreviewLabel: "Menu Bar Preview",
+      trayPreviewLabelLinux: "Tray Summary",
+      trayUnavailable: "No system tray detected. Closing minimizes the window to the taskbar.",
+      launchMinimized: "Start minimized on the taskbar when you sign in",
       settingsTrayDisplay: "Display Mode",
       trayModeOff: "Off",
       trayModeFollow: "Follow Active",
       trayModeCustom: "Custom",
       trayMetricLabel: "Quota Metric",
       trayMetricSub: "Choose which remaining window appears in the menu bar",
+      trayMetricSubLinux: "Choose the quota shown in the tray menu",
       trayMetricWeekly: "Weekly",
       trayMetricSession: "5h",
       trayMetricLowest: "Lowest",
       trayTokensLabel: "Show Today's Tokens",
       trayTokensSub: "All CLIs sum · 60s offline scan",
       trayHelpOffOnly: "Menu bar icon only",
+      trayHelpOffOnlyLinux: "Tray icon only",
       trayHelpOffWithTokens: "Quota hidden · showing Today's Tokens only",
       trayHelpFollow: "Follows the active CLI selected in the sidebar",
       trayHelpCustom: (n) =>
-        `Pins ${n === 1 ? "1 selected CLI" : `${n} selected CLIs`} in the menu bar`,
+        `Pins ${n === 1 ? "1 selected CLI" : `${n} selected CLIs`} in the ${IS_LINUX ? "tray menu" : "menu bar"}`,
       trayHelpWide: (n) =>
         `${n} CLIs pinned — 2–4 recommended for notched MacBooks`,
       settingsAlert: "Low-Quota Alert",
@@ -581,7 +596,7 @@
       trustDesc:
         "All 7 official CLIs run locally — zero credential reads, zero AI API calls; updates check GitHub only.",
       launchAtLoginLabel: "Launch at Login",
-      launchAtLoginSub: "Start VibeBar quietly in the menu bar when you sign in",
+      launchAtLoginSub: "Start VibeBar in the background when you sign in",
       launchAtLoginFailed: (e) => `Failed to update launch at login: ${e}`,
       hideDockIconLabel: "Hide Dock Icon (Menu Bar Only)",
       hideDockIconSub:
@@ -840,7 +855,9 @@
       updateHelpSystem: (p) =>
         p
           ? `已识别系统代理：${p}（不可达时自动回退直连）。`
-          : "未检测到系统代理，将直接连接（开启系统代理后自动识别）。",
+          : IS_LINUX
+            ? "桌面会话的环境变量中未检测到代理，将直接连接。"
+            : "未检测到系统代理，将直接连接（开启系统代理后自动识别）。",
       updateHelpCustom:
         "可填写 HTTP/HTTPS/SOCKS5 代理（如 http://127.0.0.1:7897）用于拉取更新。",
       updateHelpDirect: "忽略系统代理，直接连接 GitHub Releases。",
@@ -1037,6 +1054,7 @@
       settingsTitle: "设置",
       settingsTabGeneral: "通用",
       settingsTabMenubar: "顶部状态栏",
+      settingsTabMenubarLinux: "系统托盘",
       settingsTabClis: "CLI 与更新",
       settingsGroupAppearance: "外观与刷新",
       settingsGroupAlerts: "提醒与隐私",
@@ -1069,18 +1087,23 @@
       helpRefreshFixedShort: (m) => `每 ${m} 分钟固定刷新`,
       helpRefreshManualShort: "零后台唤醒，仅手动刷新",
       trayPreviewLabel: "macOS 顶栏预览",
+      trayPreviewLabelLinux: "托盘摘要",
+      trayUnavailable: "未检测到系统托盘，关闭窗口时将最小化到任务栏",
+      launchMinimized: "登录系统后自动启动并最小化到任务栏",
       settingsTrayDisplay: "显示模式",
       trayModeOff: "关闭",
       trayModeFollow: "跟随当前",
       trayModeCustom: "自选 CLI",
       trayMetricLabel: "显示指标",
       trayMetricSub: "决定状态栏优先显示的剩余周期",
+      trayMetricSubLinux: "选择托盘菜单中显示的额度周期",
       trayMetricWeekly: "周额度",
       trayMetricSession: "5小时",
       trayMetricLowest: "最低优先",
       trayTokensLabel: "显示今日 Token",
       trayTokensSub: "全部 CLI 本地汇总 · 每分钟离线更新",
       trayHelpOffOnly: "仅保留顶栏图标",
+      trayHelpOffOnlyLinux: "仅保留托盘图标",
       trayHelpOffWithTokens: "已关闭额度，仅显示今日 Token",
       trayHelpFollow: "自动跟随侧边栏当前选中的 CLI",
       trayHelpCustom: (n) => `常驻显示已选的 ${n} 款 CLI 额度`,
@@ -2611,8 +2634,9 @@
     minimizeBtn.title = dict.minimizeTitle;
     minimizeBtn.setAttribute("aria-label", dict.minimizeTitle);
     const hideBtn = $("btn-hide");
-    hideBtn.title = dict.hideTitle;
-    hideBtn.setAttribute("aria-label", dict.hideTitle);
+    const hasTray = state.view?.tray_available !== false;
+    hideBtn.title = hasTray ? dict.hideTitle : dict.minimizeTitle;
+    hideBtn.setAttribute("aria-label", hideBtn.title);
 
     $("refresh-all-label").textContent = dict.refreshAllLabel;
     const refreshAllBtn = $("btn-refresh-all");
@@ -2626,7 +2650,7 @@
 
     setText("lbl-settings-title", dict.settingsTitle);
     setText("lbl-tab-general", dict.settingsTabGeneral);
-    setText("lbl-tab-menubar", dict.settingsTabMenubar);
+    setText("lbl-tab-menubar", IS_LINUX ? dict.settingsTabMenubarLinux : dict.settingsTabMenubar);
     setText("lbl-tab-clis", dict.settingsTabClis);
     setText("lbl-group-appearance", dict.settingsGroupAppearance);
     setText("lbl-group-alerts", dict.settingsGroupAlerts);
@@ -2668,25 +2692,25 @@
     setText("btn-test-alert", dict.alertTestBtn);
     setText("help-alert", dict.helpAlert);
     setText("lbl-launch-at-login", dict.launchAtLoginLabel);
-    setText("sub-launch-at-login", dict.launchAtLoginSub);
+    setText("sub-launch-at-login", hasTray ? dict.launchAtLoginSub : dict.launchMinimized);
     setText(
       "lbl-hide-dock-icon",
       IS_MAC ? dict.hideDockIconLabel : dict.hideTaskbarIconLabel
     );
     setText(
       "sub-hide-dock-icon",
-      IS_MAC ? dict.hideDockIconSub : dict.hideTaskbarIconSub
+      !hasTray ? dict.trayUnavailable : IS_MAC ? dict.hideDockIconSub : dict.hideTaskbarIconSub
     );
     setText("lbl-mask-account", dict.maskAccountLabel);
     setText("sub-mask-account", dict.maskAccountSub);
 
-    setText("lbl-tray-preview", dict.trayPreviewLabel);
+    setText("lbl-tray-preview", IS_LINUX ? dict.trayPreviewLabelLinux : dict.trayPreviewLabel);
     setText("lbl-tray-display", dict.settingsTrayDisplay);
     setText("btn-tray-mode-off", dict.trayModeOff);
     setText("btn-tray-mode-follow", dict.trayModeFollow);
     setText("btn-tray-mode-custom", dict.trayModeCustom);
     setText("lbl-tray-metric", dict.trayMetricLabel);
-    setText("sub-tray-metric", dict.trayMetricSub);
+    setText("sub-tray-metric", IS_LINUX ? dict.trayMetricSubLinux : dict.trayMetricSub);
     setText("btn-tray-metric-weekly", dict.trayMetricWeekly);
     setText("btn-tray-metric-session", dict.trayMetricSession);
     setText("btn-tray-metric-lowest", dict.trayMetricLowest);
@@ -6067,9 +6091,12 @@
     }
 
     const hideDockSwitch = $("opt-hide-dock-icon");
-    if (hideDockSwitch) hideDockSwitch.checked = !!s.hide_dock_icon;
+    if (hideDockSwitch) {
+      hideDockSwitch.disabled = view.tray_available === false;
+      hideDockSwitch.checked = trayOnly(view);
+    }
     const minBtnSettings = $("btn-minimize");
-    if (minBtnSettings) minBtnSettings.classList.toggle("hidden", !!s.hide_dock_icon);
+    if (minBtnSettings) minBtnSettings.classList.toggle("hidden", trayOnly(view));
 
     const maskSwitch = $("opt-mask-account");
     if (maskSwitch) maskSwitch.checked = !!s.mask_account;
@@ -6138,13 +6165,15 @@
 
     const helpTray = $("help-tray-display");
     if (helpTray) {
-      if (trayMode === "off") {
+      if (view.tray_available === false) {
+        helpTray.textContent = dict.trayUnavailable;
+      } else if (trayMode === "off") {
         helpTray.textContent = showTokens
           ? dict.trayHelpOffWithTokens
-          : dict.trayHelpOffOnly;
+          : IS_LINUX ? dict.trayHelpOffOnlyLinux : dict.trayHelpOffOnly;
       } else if (trayMode === "custom") {
         helpTray.textContent =
-          pinnedTrayProvs.length > 4
+          !IS_LINUX && pinnedTrayProvs.length > 4
             ? dict.trayHelpWide(pinnedTrayProvs.length)
             : dict.trayHelpCustom(pinnedTrayProvs.length);
       } else {
@@ -7169,10 +7198,6 @@
     syncChromeStatus(view);
     $("btn-pin").classList.toggle("active", state.pinned);
     $("btn-pin").setAttribute("aria-pressed", String(state.pinned));
-    const minBtn = $("btn-minimize");
-    if (minBtn) {
-      minBtn.classList.toggle("hidden", !!view?.settings?.hide_dock_icon);
-    }
     const accountBtn = $("tag-account");
     if (accountBtn) {
       accountBtn.classList.toggle("masked", !!view?.settings?.mask_account);
@@ -10472,7 +10497,7 @@
           switchView(state.lastContentView || "overview");
         } else if (state.activeView !== "overview") {
           switchView("overview");
-        } else if (state.view?.settings?.hide_dock_icon) {
+        } else if (trayOnly(state.view)) {
           invoke("hide_window");
         }
       }

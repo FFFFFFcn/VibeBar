@@ -424,7 +424,7 @@ fn reveal_command(path: &Path) -> Result<Command, String> {
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let mut command = Command::new("xdg-open");
+        let mut command = crate::linux_env::host_command("xdg-open");
         command.arg(path.parent().ok_or("Missing")?);
         Ok(command)
     }

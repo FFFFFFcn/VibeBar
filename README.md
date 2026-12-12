@@ -79,7 +79,7 @@
 
 ## Highlights
 
-- **Native Rust + Tauri v2**: Zero `node_modules`, zero frontend bundler, ~11 MB signed &amp; Apple-notarized macOS bundle (plus Windows x64/ARM64 installers), standalone Dock/Taskbar window with background tray (plus optional tray-only mode), Light/Dark/System themes, and instant startup via persistent local caches.
+- **Native Rust + Tauri v2**: Zero `node_modules`, zero frontend bundler, ~11 MB signed &amp; Apple-notarized macOS bundle (plus Windows x64/ARM64 and Linux x64 installers), standalone Dock/Taskbar window with background tray (plus optional tray-only mode), Light/Dark/System themes, and instant startup via persistent local caches.
 - **10 Official AI Coding CLIs + Custom Hiding**: Track live subscription quotas &amp; offline tokens for **Antigravity (`agy` · `gemini`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, **Grok (`grok`)**, **Kimi Code (`kimi`)**, and **MiniMax (`mmx`)**, plus pure offline local token &amp; request speed tracking for **CodeBuddy (`codebuddy`)**, **Qoder / Qoder CN (`qodercli`)**, **TRAE CLI (`traecli`)**, and **Command Code (`command-code`)**. Fresh installs show Antigravity, Codex, Claude Code, and any locally detected CLI; toggle the rest anytime via **+ Add more CLIs** or **Settings → Visible CLI Providers** (including **Hide Uninstalled**).
 - **Unified File-Level Incremental Token Index &amp; >30D Retention Guide**: Read-only zstd-compressed file index (`token-index-v1.json.zst`) keyed by `(mtime, size)` with automatic 25-day daily compaction (preserving historical daily totals even after upstream 30-day CLI log cleanup), a gentle **4-worker ceiling**, **Single-Flight coalescing**, **150s freshness TTL**, and **0 disk writes when idle**. Switching between Overview (Today/7D/30D/180D), Models Detail (Today/7D/30D/180D), and Share Studio (30D/90D/180D) projects from memory in milliseconds, paired with a pure read-only **>30D CLI session retention guide** for Claude Code, Gemini CLI, CodeBuddy, and Qoder.
 - **Offline Request Speed &amp; TTFT Benchmarks**: Dedicated **Requests** view with separated **End-to-End** vs. **Stream Decode** tok/s modes, live `15m` / `Last 20` throughput, TTFT, latency, cache hit rate, hourly drilldown &amp; anomaly filters, and silent 15s auto-refresh.
@@ -175,15 +175,26 @@ Third-party quota tools that extract personal OAuth tokens from your OS Keychain
 
 ### Download Prebuilt Releases (Recommended)
 
-Signed installers are built automatically via GitHub Actions for every tagged release (`v*`):
+GitHub Actions builds the following installers for each tagged release (`v*`).
 - **macOS (Developer ID Signed &amp; Apple Notarized)**: Apple Silicon (`aarch64`) `.dmg` &amp; Intel (`x86_64`) `.dmg`
 - **Windows**: Intel/AMD (`x64`) `.msi` / `-setup.exe` &amp; ARM64 (`aarch64`) `-setup.exe`
+- **Linux desktops (x86_64, beta)** support `.deb` and `.AppImage` packages with separate signed update targets.
 
 Download from [GitHub Releases](https://github.com/NanmiCoder/VibeBar/releases/latest). Starting from **v0.1.7**, future versions can be installed directly inside **Settings → Software Updates** with automatic system proxy support.
 
+### Linux installation
+
+Choose one package from the release. These examples use `0.1.16`. Substitute the filename you downloaded.
+
+- **Ubuntu and Debian** users can run `sudo apt install ./VibeBar_0.1.16_amd64.deb` in the download directory and open VibeBar from the application menu. Installing a deb update may require administrator approval.
+- **AppImage** users can move the file to a permanent writable directory, run `chmod +x VibeBar_0.1.16_amd64.AppImage`, then double-click it. If the system reports a missing `libfuse.so.2`, install the distribution’s FUSE 2 compatibility library.
+- **Updates** use the system authorization dialog for verified deb packages. Cancelling stops installation. If `pkexec` is unavailable for deb updates or you run an extracted `AppRun`, Settings still reports new releases and links to the download page.
+- **System tray** support uses StatusNotifierItem. Click the icon to bring up the window or use its menu for quotas, today's tokens and refresh actions. Some GNOME desktops need the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Without a tray, closing minimizes VibeBar to the taskbar. Relaunching brings back the existing window. Use Quit App in Settings to exit.
+- **Desktop integration** uses the session PATH with fallbacks for common CLI installations. Set a custom CLI path in Settings if needed. Updates support session proxy variables and a custom proxy. To copy a share image, install `wl-clipboard` (Wayland) or `xclip` (X11), or save the PNG instead. Replay video export depends on WebKitGTK and available codecs.
+
 ### Build from Source
 
-**Prerequisites:** At least one supported official CLI installed &amp; signed in, plus [Rust](https://rustup.rs) (`1.80+`). On Linux, install `libwebkit2gtk-4.1-dev` and `libappindicator3-dev`.
+**Prerequisites:** At least one supported official CLI installed &amp; signed in, plus stable [Rust](https://rustup.rs). Linux x64 releases build on Ubuntu 22.04 with the dependencies listed in the [release workflow](./.github/workflows/release.yml).
 
 ```bash
 git clone https://github.com/NanmiCoder/VibeBar.git
@@ -205,6 +216,9 @@ open /Applications/VibeBar.app
 # Cross-platform installers (.dmg / .msi / .exe / .AppImage / .deb)
 cargo install tauri-cli --version "^2"
 cargo tauri build
+
+# Linux x64, from src-tauri
+cargo tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
 ```
 
 ---
