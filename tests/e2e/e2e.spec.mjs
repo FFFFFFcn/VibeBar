@@ -807,6 +807,15 @@ function installMockTauriInitScript(mockOptions = {}) {
 
   const getResolvedTheme = () => (settings.theme === "dark" ? "dark" : "light");
 
+  // Use each smart tier's lower bound so the mock deadline is deterministic.
+  const nextRefreshAt = () => {
+    if (settings.refresh_mode === "manual") return null;
+    const minutes = settings.refresh_mode === "fixed"
+      ? settings.refresh_interval_minutes
+      : { rapid: 2, quick: 5, active: 12, balanced: 20, relaxed: 40 }[settings.random_refresh_tier];
+    return new Date(nowMs + minutes * 60_000).toISOString();
+  };
+
   const getAppState = () => ({
     active_provider: settings.active_provider,
     providers,
@@ -818,7 +827,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     last_error: null,
     cooldown_remaining_secs: null,
     agy_detected_path: providers.antigravity?.detected_path || null,
-    next_refresh_at: new Date(nowMs + 1_200_000).toISOString(),
+    next_refresh_at: nextRefreshAt(),
     refresh_gradient_level: 0,
     launch_at_login: launchAtLogin,
   });
@@ -1739,6 +1748,48 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         () => (document.getElementById("dt-pct")?.textContent || "").includes("8.0%"),
       );
       assert.deepEqual(errors, [], `Alert toast errors:\n${errors.join("\n")}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("saves shorter auto-refresh presets and shows the selected cadence in settings and status", async () => {
+    const { context, page, errors } = await openPage("index.html");
+    try {
+      await page.click("#nav-settings");
+      const policy = page.locator("#opt-refresh-policy");
+      assert.equal(await policy.inputValue(), "random:balanced");
+
+      for (const [value, label, help, status] of [
+        ["random:rapid", "高频 · 2–5m", "2–5m 随机刷新，空闲放缓至 12m", "随机刷新（高频）· 约 2 分钟后"],
+        ["random:quick", "快速 · 5–10m", "5–10m 随机刷新，空闲放缓至 24m", "随机刷新（快速）· 约 5 分钟后"],
+        ...[2, 5, 10].map((m) => [
+          `fixed:${m}`,
+          `每 ${m} 分钟`,
+          `每 ${m} 分钟固定刷新`,
+          `固定刷新（每 ${m} 分钟）· 约 ${m} 分钟后`,
+        ]),
+      ]) {
+        await policy.selectOption({ label });
+        await page.waitForFunction(
+          (expected) => document.querySelector("#status-text").textContent === expected,
+          status,
+        );
+        assert.equal(await policy.inputValue(), value);
+        assert.equal(await page.textContent("#help-refresh"), help);
+        const saved = await page.evaluate(() =>
+          window.__VIBEBAR_E2E_LOG__.filter((e) => e.cmd === "update_settings").at(-1).args.settings,
+        );
+        const [mode, preset] = value.split(":");
+        assert.equal(saved.refresh_mode, mode);
+        if (mode === "fixed") assert.equal(saved.refresh_interval_minutes, Number(preset));
+        else assert.equal(saved.random_refresh_tier, preset);
+      }
+
+      await page.click('#language-segmented [data-lang="en"]');
+      await policy.selectOption({ label: "Rapid · 2–5m" });
+      assert.equal(await page.textContent("#help-refresh"), "2–5m smart jitter · slows to 12m when idle");
+      assert.deepEqual(errors, []);
     } finally {
       await context.close();
     }
