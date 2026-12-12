@@ -8,6 +8,10 @@ mod commandcode_quota;
 mod grok_quota;
 mod hover_preview;
 mod kimi_quota;
+#[cfg(not(any(target_os = "macos", windows)))]
+mod linux_env;
+#[cfg(any(target_os = "linux", test))]
+mod linux_tray;
 mod macos_window;
 mod minimax_quota;
 mod pty_quota;
@@ -99,6 +103,7 @@ pub struct AppStateSnapshot {
     pub next_refresh_at: Option<String>,
     pub refresh_gradient_level: u8,
     pub launch_at_login: bool,
+    pub tray_available: bool,
 }
 
 #[derive(Default)]
@@ -235,11 +240,18 @@ struct SharedState {
     last_tray_render_plan: Option<tray_render::TrayRenderPlan>,
     /// Cached OS launch-at-login state (OS LaunchAgent / Registry / XDG autostart is source of truth).
     launch_at_login: bool,
+    tray_available: bool,
+    #[cfg(target_os = "linux")]
+    last_tray_summary: Option<(String, Vec<String>)>,
     tray_hover: TrayHoverController,
     pending_hover_preview: Option<TrayHoverPreviewPayload>,
 }
 
 impl SharedState {
+    fn tray_only(&self) -> bool {
+        self.tray_available && self.settings.hide_dock_icon
+    }
+
     fn effective_theme(&self) -> String {
         resolve_effective_theme(&self.settings.theme, &self.observed_system_theme)
     }
@@ -649,6 +661,7 @@ impl AppStateHandle {
             next_refresh_at,
             refresh_gradient_level,
             launch_at_login,
+            tray_available,
         ) = {
             let guard = self.inner.0.lock().unwrap();
             let mut cloned = BTreeMap::new();
@@ -678,6 +691,7 @@ impl AppStateHandle {
                 guard.next_refresh_utc.map(|dt| dt.to_rfc3339()),
                 guard.refresh_gradient_level,
                 guard.launch_at_login,
+                guard.tray_available,
             )
         };
 
@@ -734,6 +748,7 @@ impl AppStateHandle {
             next_refresh_at,
             refresh_gradient_level,
             launch_at_login,
+            tray_available,
         }
     }
 }
@@ -869,6 +884,7 @@ fn select_primary_group<'a>(
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<String>) {
     let provider = storage::normalize_provider(&snapshot.provider);
     let mut parts: Vec<String> = Vec::new();
@@ -901,6 +917,7 @@ fn format_snapshot_parts(snapshot: &QuotaSnapshot) -> (Option<String>, Vec<Strin
     (short_title, parts)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn format_tray_summary(snapshot: &QuotaSnapshot) -> (Option<String>, String) {
     let provider = storage::normalize_provider(&snapshot.provider);
     let (short_title, parts) = format_snapshot_parts(snapshot);
@@ -919,6 +936,7 @@ fn format_tray_summary(snapshot: &QuotaSnapshot) -> (Option<String>, String) {
     (short_title, tooltip)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn format_multi_provider_tray(
     primary_provider: &str,
     snapshots: &BTreeMap<String, Option<QuotaSnapshot>>,
@@ -976,6 +994,7 @@ fn format_multi_provider_tray(
 fn build_tray_menu<R: tauri::Runtime, M: Manager<R>>(
     manager: &M,
     lang: &str,
+    summary: &[String],
 ) -> tauri::Result<Menu<R>> {
     let is_zh = lang == "zh";
     let toggle_label = if is_zh { "显示 / 隐藏主窗口" } else { "Show / Hide Window" };
@@ -989,7 +1008,15 @@ fn build_tray_menu<R: tauri::Runtime, M: Manager<R>>(
         MenuItem::with_id(manager, "refresh_all", refresh_all_label, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(manager)?;
     let quit_i = MenuItem::with_id(manager, "quit", quit_label, true, None::<&str>)?;
-    Menu::with_items(manager, &[&toggle_i, &refresh_i, &refresh_all_i, &sep, &quit_i])
+    let menu = Menu::new(manager)?;
+    for line in summary {
+        menu.append(&MenuItem::new(manager, line, false, None::<&str>)?)?;
+    }
+    if !summary.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(manager)?)?;
+    }
+    menu.append_items(&[&toggle_i, &refresh_i, &refresh_all_i, &sep, &quit_i])?;
+    Ok(menu)
 }
 
 #[cfg(target_os = "macos")]
@@ -1131,6 +1158,7 @@ fn format_compact_tokens(tokens: u64, is_zh: bool) -> String {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn compose_tray_title(
     show_quota: bool,
     show_tokens: bool,
@@ -1164,6 +1192,7 @@ fn compose_tray_title(
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn format_today_token_tooltip_segment(today_tokens: Option<u64>, is_zh: bool) -> Option<String> {
     today_tokens.map(|n| {
         let val = format_compact_tokens(n, is_zh);
@@ -1175,6 +1204,7 @@ fn format_today_token_tooltip_segment(today_tokens: Option<u64>, is_zh: bool) ->
     })
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn append_today_tokens_to_tooltip(
     base_tooltip: String,
     today_tokens: Option<u64>,
@@ -1183,6 +1213,9 @@ fn append_today_tokens_to_tooltip(
     let Some(seg) = format_today_token_tooltip_segment(today_tokens, is_zh) else {
         return base_tooltip;
     };
+    if base_tooltip.is_empty() {
+        return seg;
+    }
     if let Some(rest) = base_tooltip.strip_prefix("VibeBar · ") {
         format!("VibeBar · {seg} | {rest}")
     } else {
@@ -1204,21 +1237,8 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
     let lang = state.effective_lang();
     let is_zh = lang == "zh";
     let today_ymd = local_today_ymd();
-    let (
-        settings,
-        tray_provider,
-        primary_refreshing,
-        snapshots,
-        refreshing_map,
-        today_tokens,
-    ) = {
+    let (settings, snapshots, refreshing_map, today_tokens) = {
         let guard = state.inner.0.lock().unwrap();
-        let tray_prov = resolve_tray_provider(&guard.settings);
-        let refreshing = guard
-            .providers
-            .get(tray_prov)
-            .map(|p| p.refreshing)
-            .unwrap_or(false);
         let mut snaps = BTreeMap::new();
         let mut ref_map = BTreeMap::new();
         for &id in ALL_PROVIDERS {
@@ -1238,65 +1258,41 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
         } else {
             None
         };
-        (
-            guard.settings.clone(),
-            tray_prov,
-            refreshing,
-            snaps,
-            ref_map,
-            tokens,
-        )
+        (guard.settings.clone(), snaps, ref_map, tokens)
     };
 
-    let (quota_title, quota_tooltip) = format_multi_provider_tray(tray_provider, &snapshots);
-    let rendered_title = compose_tray_title(
-        settings.show_tray_title,
-        settings.show_tray_tokens,
-        primary_refreshing,
-        quota_title.as_deref(),
-        today_tokens,
-        is_zh,
+    // Linux panels offer native tooltips and menu items. macOS renders the same
+    // selected data as an image. Windows uses the custom hover card.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let plan = tray_render::build_tray_render_plan(
+        &settings,
+        &snapshots,
+        &refreshing_map,
+        today_tokens.map(|n| format_compact_tokens(n, is_zh)),
     );
-
-    let tooltip = if primary_refreshing {
-        let name = provider_display_name(tray_provider);
-        let base = if is_zh {
-            format!("VibeBar · 正在通过官方 {name} CLI 查询额度…")
-        } else {
-            format!("VibeBar · Querying official {name} CLI…")
-        };
-        append_today_tokens_to_tooltip(base, today_tokens, is_zh)
-    } else if let Some(tip) = quota_tooltip {
-        append_today_tokens_to_tooltip(tip, today_tokens, is_zh)
-    } else if let Some(seg) = format_today_token_tooltip_segment(today_tokens, is_zh) {
-        format!("VibeBar · {seg}")
-    } else if is_zh {
-        "VibeBar · 点击通过官方 CLI 查看额度与本地用量".to_string()
-    } else {
-        "VibeBar · Click to check quota & local token usage".to_string()
-    };
-
-    // On macOS and Windows, our custom hover preview card replaces the native text tooltip
-    // so the OS never pops a clashing tooltip on top of the preview card. On Linux (where
-    // AppIndicator does not emit tray hover events), keep the rich native tooltip.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let _ = tray.set_tooltip(None::<&str>);
+    #[cfg(target_os = "linux")]
     {
-        let _ = tooltip;
-        let _ = tray.set_tooltip(None::<&str>);
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        let _ = tray.set_tooltip(Some(&tooltip));
+        let lines = linux_tray::summary(&plan, is_zh);
+        let changed = {
+            let guard = state.inner.0.lock().unwrap();
+            !matches!(&guard.last_tray_summary, Some((prev_lang, prev_lines))
+                if prev_lang == lang && prev_lines == &lines)
+        };
+        if changed {
+            let quotas = lines[..plan.quota_items.len()].join(" | ");
+            let tooltip = append_today_tokens_to_tooltip(quotas, today_tokens, is_zh);
+            let _ = tray.set_tooltip(Some(tooltip));
+            if let Ok(menu) = build_tray_menu(app, lang, &lines) {
+                if tray.set_menu(Some(menu)).is_ok() {
+                    state.inner.0.lock().unwrap().last_tray_summary = Some((lang.into(), lines));
+                }
+            }
+        }
     }
     #[cfg(target_os = "macos")]
     {
-        let formatted_tokens = today_tokens.map(|n| format_compact_tokens(n, is_zh));
-        let plan = tray_render::build_tray_render_plan(
-            &settings,
-            &snapshots,
-            &refreshing_map,
-            formatted_tokens,
-        );
         let needs_redraw = {
             let guard = state.inner.0.lock().unwrap();
             guard.last_tray_render_plan.as_ref() != Some(&plan)
@@ -1328,6 +1324,16 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
                     {
                         let _ = tray.set_icon_templated(Some(default_img));
                     }
+                    let tray_provider = resolve_tray_provider(&settings);
+                    let (quota_title, _) = format_multi_provider_tray(tray_provider, &snapshots);
+                    let rendered_title = compose_tray_title(
+                        settings.show_tray_title,
+                        settings.show_tray_tokens,
+                        refreshing_map.get(tray_provider).copied().unwrap_or(false),
+                        quota_title.as_deref(),
+                        today_tokens,
+                        is_zh,
+                    );
                     let _ = tray.set_title(Some(&rendered_title));
                     false
                 }
@@ -1338,10 +1344,8 @@ fn update_tray_appearance(app: &AppHandle, state: &AppStateHandle) {
             }
         }
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (&settings, &refreshing_map, &rendered_title);
-    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = (&settings, &snapshots, &refreshing_map, today_tokens, is_zh);
 }
 
 fn wake_tray_token_watcher(state: &AppStateHandle) {
@@ -3324,15 +3328,61 @@ fn apply_dock_taskbar_policy(
     }
 }
 
+#[cfg(target_os = "linux")]
+fn watch_linux_tray(app: AppHandle, state: AppStateHandle) {
+    tauri::async_runtime::spawn(async move {
+        let update = |available: bool| {
+            let state = state.clone();
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let tray_only = {
+                    let mut guard = state.inner.0.lock().unwrap();
+                    if guard.tray_available == available {
+                        return;
+                    }
+                    guard.tray_available = available;
+                    guard.tray_only()
+                };
+                if let Some(window) = handle.get_webview_window("main") {
+                    if window.is_visible().unwrap_or(false) {
+                        let _ = window.set_skip_taskbar(tray_only);
+                    } else if !available {
+                        // The panel went away while VibeBar was hidden.
+                        restore_minimized(&window);
+                    }
+                }
+                let _ = handle.emit("quota-state-updated", state.view());
+            });
+        };
+        let _ = linux_tray::watch_panel(&update).await;
+        update(false);
+    });
+}
+
+fn restore_minimized(window: &WebviewWindow) {
+    macos_window::minimize_main_window_native(window);
+    if !window.is_visible().unwrap_or(false) {
+        let _ = window.show();
+    }
+}
+
 fn hide_main_window(app: &AppHandle, state: &AppStateHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        state.inner.0.lock().unwrap().last_focus_lost_at = None;
-        macos_window::hide_main_window_native(&window);
+        let tray_available = {
+            let mut guard = state.inner.0.lock().unwrap();
+            guard.last_focus_lost_at = None;
+            guard.tray_available
+        };
+        if tray_available {
+            macos_window::hide_main_window_native(&window);
+        } else {
+            restore_minimized(&window);
+        }
     }
 }
 
 fn minimize_main_window(app: &AppHandle, state: &AppStateHandle) {
-    let hide_dock_icon = state.inner.0.lock().unwrap().settings.hide_dock_icon;
+    let hide_dock_icon = state.inner.0.lock().unwrap().tray_only();
     if hide_dock_icon {
         // Without a Dock / Taskbar entry there is no place to minimize into; hide to tray cleanly.
         hide_main_window(app, state);
@@ -3357,7 +3407,7 @@ fn reveal_main_window(
         let mut guard = state.inner.0.lock().unwrap();
         guard.start_hidden_pending = false;
         guard.last_focus_lost_at = None;
-        let hide_dock = guard.settings.hide_dock_icon;
+        let hide_dock = guard.tray_only();
         let pinned = guard.settings.pinned;
         let theme = guard.settings.theme.clone();
         let resolved_theme = guard.effective_theme();
@@ -3930,7 +3980,8 @@ async fn update_settings(
         storage::save_settings(&clean)?;
 
         let pinned_val = clean.pinned;
-        let hide_dock_icon_val = clean.hide_dock_icon;
+        let hide_dock_icon_val =
+            clean.hide_dock_icon && state.inner.0.lock().unwrap().tray_available;
         let (
             notify_workers,
             lang_changed,
@@ -4044,10 +4095,10 @@ async fn update_settings(
         let _ = state.update_check_tx.try_send(());
     }
 
-    if lang_changed {
+    if lang_changed && !cfg!(target_os = "linux") {
         let lang = state.effective_lang();
         if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            if let Ok(menu) = build_tray_menu(&app, lang) {
+            if let Ok(menu) = build_tray_menu(&app, lang, &[]) {
                 let _ = tray.set_menu(Some(menu));
             }
         }
@@ -4353,7 +4404,7 @@ async fn copy_png_to_clipboard(png_base64: String) -> Result<(), String> {
 
         #[cfg(all(unix, not(target_os = "macos")))]
         {
-            let wl = std::process::Command::new("wl-copy")
+            let wl = linux_env::host_command("wl-copy")
                 .args(["--type", "image/png"])
                 .stdin(
                     std::fs::File::open(&tmp_path)
@@ -4363,7 +4414,7 @@ async fn copy_png_to_clipboard(png_base64: String) -> Result<(), String> {
             if matches!(wl, Ok(s) if s.success()) {
                 return Ok(());
             }
-            let xclip = std::process::Command::new("xclip")
+            let xclip = linux_env::host_command("xclip")
                 .args(["-selection", "clipboard", "-t", "image/png", "-i"])
                 .arg(&tmp_path)
                 .status()
@@ -4441,7 +4492,7 @@ fn open_external_url(url: &str) -> Result<(), String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open")
+        linux_env::host_command("xdg-open")
             .arg(url)
             .spawn()
             .map_err(|e| format!("Failed to open browser: {e}"))?;
@@ -4830,14 +4881,20 @@ fn open_main_from_toast(app: AppHandle, state: State<'_, AppStateHandle>) {
 
 #[tauri::command]
 fn show_main_window(app: AppHandle, state: State<'_, AppStateHandle>, initial: Option<bool>) {
-    let should_skip = {
+    let (should_skip, tray_available) = {
         let mut guard = state.inner.0.lock().unwrap();
-        should_skip_initial_startup_reveal(
+        let skip = should_skip_initial_startup_reveal(
             initial.unwrap_or(false),
             &mut guard.start_hidden_pending,
-        )
+        );
+        (skip, guard.tray_available)
     };
     if should_skip {
+        if !tray_available {
+            if let Some(window) = app.get_webview_window("main") {
+                restore_minimized(&window);
+            }
+        }
         return;
     }
     if let Some(window) = app.get_webview_window("main") {
@@ -4869,6 +4926,9 @@ pub fn run_statusline_capture_if_requested() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    linux_env::prepare_desktop_path();
+
     let settings_existed = storage::settings_file_exists();
     let mut initial_settings = storage::load_settings();
     if !settings_existed {
@@ -4966,6 +5026,9 @@ pub fn run() {
         last_auto_sweep_utc: None,
         has_positioned_main_window: false,
         start_hidden_pending: started_from_autostart,
+        tray_available: !cfg!(target_os = "linux"),
+        #[cfg(target_os = "linux")]
+        last_tray_summary: None,
         last_focus_lost_at: None,
         schedule_epoch: 0,
         idle_streak: 0,
@@ -5132,7 +5195,7 @@ pub fn run() {
             }
 
             // Build native system tray icon + localized context menu
-            let menu = build_tray_menu(app, shared.effective_lang())?;
+            let menu = build_tray_menu(app, shared.effective_lang(), &[]);
 
             // macOS uses monochrome template icon (auto-inverts for light/dark menu bar);
             // Windows & Linux use dark-backed colored icon so it stays visible on light taskbars.
@@ -5147,7 +5210,6 @@ pub fn run() {
             let state_for_menu = shared.clone();
             let state_for_click = shared.clone();
             let builder = TrayIconBuilder::with_id(TRAY_ID)
-                .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| {
                     dismiss_tray_hover_preview(app, &state_for_menu, true);
@@ -5241,15 +5303,22 @@ pub fn run() {
                     }
                 });
 
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let builder = builder.tooltip("VibeBar · Official CLI");
+            #[cfg(target_os = "linux")]
+            let builder = builder.title("VibeBar");
 
             #[cfg(target_os = "macos")]
             let builder = builder.icon_templated(tray_image);
             #[cfg(not(target_os = "macos"))]
             let builder = builder.icon(tray_image);
 
-            builder.build(app)?;
+            let tray = menu.and_then(|menu| builder.menu(&menu).build(app));
+            #[cfg(not(target_os = "linux"))]
+            tray?;
+            #[cfg(target_os = "linux")]
+            match tray {
+                Ok(_) => watch_linux_tray(app.handle().clone(), shared.clone()),
+                Err(err) => eprintln!("System tray unavailable, using the taskbar: {err}"),
+            }
             update_tray_appearance(app.handle(), &shared);
             if initial_auto_bootstrap {
                 let _ = trigger_refresh_all_detected(app.handle().clone(), shared.clone(), false);
@@ -5992,6 +6061,7 @@ mod tests {
             "VibeBar · Today 1.23M | Gemini 7d:93% 5h:100%"
         );
         assert_eq!(append_today_tokens_to_tooltip(base.clone(), None, true), base);
+        assert_eq!(append_today_tokens_to_tooltip(String::new(), Some(0), false), "Today 0");
     }
 
     #[test]
@@ -6039,6 +6109,9 @@ mod tests {
             last_auto_sweep_utc: None,
             has_positioned_main_window: false,
             start_hidden_pending: false,
+            tray_available: true,
+            #[cfg(target_os = "linux")]
+            last_tray_summary: None,
             last_focus_lost_at: None,
             schedule_epoch: 0,
             idle_streak: 0,
@@ -6275,6 +6348,9 @@ mod tests {
             last_auto_sweep_utc: None,
             has_positioned_main_window: false,
             start_hidden_pending: false,
+            tray_available: true,
+            #[cfg(target_os = "linux")]
+            last_tray_summary: None,
             last_focus_lost_at: None,
             schedule_epoch: 0,
             idle_streak: 0,

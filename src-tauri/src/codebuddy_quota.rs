@@ -353,6 +353,8 @@ pub(crate) fn probe_cli_raw_version_output_with_env(
     for (k, v) in extra_envs {
         cmd.env(k, v);
     }
+    #[cfg(target_os = "linux")]
+    crate::linux_env::prepare_command(&mut cmd);
 
     let mut child = cmd.spawn().ok()?;
     let stdout_pipe = child.stdout.take();
