@@ -214,7 +214,7 @@ cargo tauri build
 | Setting / Invariant | Default | Why |
 |---|---|---|
 | **Quota refresh mode** | Random · Balanced (`20–40m` base) | Irregular seconds + adaptive idle/error gradient backoff (`1.0×` → `1.35×` → `1.8×` → `2.4×`, capped at `150m`) + wake jitter (`15–75s`) |
-| **Alternative modes** | Random (`Active 12–24m` / `Relaxed 40–70m`), Fixed (`15m` / `30m` / `60m`), or Manual (`0` wakeups) | Wall-clock `Condvar` scheduler — never high-frequency polling |
+| **Alternative modes** | Random (`Rapid 2–5m` / `Quick 5–10m` / `Active 12–24m` / `Relaxed 40–70m`), Fixed (`2m` / `5m` / `10m` / `15m` / `30m` / `60m`), or Manual (`0` wakeups) | A wall-clock `Condvar` scheduler respects each provider’s cooldown |
 | **Cooldown debounce** | `10s` manual / `60s` auto | Prevents accidental double-click storms |
 | **Incremental log scanner** | File-level `(mtime, size)` index · 4 workers max · `150s` TTL | Zero re-parsing of unchanged historical sessions, zero idle disk writes, 0ms idle tray checks |
 | **Credential &amp; AI network access** | None | Never touches Keychain, Secret Service, API keys, or OAuth files; never calls AI provider endpoints |

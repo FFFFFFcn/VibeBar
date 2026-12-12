@@ -179,10 +179,9 @@ pub struct AppSettings {
     pub theme: String,
     /// Refresh strategy: "random" (default), "fixed", or "manual".
     pub refresh_mode: String,
-    /// Random refresh cadence tier when `refresh_mode == "random"`:
-    /// "active" (12–24m), "balanced" (20–40m, default), or "relaxed" (40–70m).
+    /// Random refresh cadence tier, normalized by `normalize_random_tier`.
     pub random_refresh_tier: String,
-    /// Fixed auto-refresh interval in minutes when `refresh_mode == "fixed"`: 15, 30, or 60.
+    /// Fixed auto-refresh interval in minutes, one of `ALLOWED_FIXED_INTERVALS`.
     pub refresh_interval_minutes: u32,
     /// Currently selected provider tab: "antigravity", "codex", "claude", or "grok".
     pub active_provider: String,
@@ -325,7 +324,7 @@ impl AppSettings {
 }
 
 /// Parse persisted settings JSON with backward-compatible migration from pre-random configs:
-/// - Legacy configs lacking `refresh_mode` with an explicit fixed interval (15/30/60) keep `"fixed"`.
+/// - Legacy configs lacking `refresh_mode` with a supported fixed interval keep `"fixed"`.
 /// - Legacy configs lacking `refresh_mode` with `refresh_interval_minutes == 0` (old default)
 ///   upgrade to the new default `"random"` (`"balanced"` tier).
 pub fn parse_settings_json(raw: &str) -> Option<AppSettings> {
@@ -798,12 +797,35 @@ mod tests {
     }
 
     #[test]
+    fn short_refresh_presets_survive_settings_round_trip() {
+        for tier in ["rapid", "quick"] {
+            let settings = AppSettings {
+                random_refresh_tier: tier.to_string(),
+                ..AppSettings::default()
+            };
+            let parsed = parse_settings_json(&serde_json::to_string(&settings).unwrap()).unwrap();
+            assert_eq!(parsed.refresh_mode, REFRESH_MODE_RANDOM);
+            assert_eq!(parsed.random_refresh_tier, tier);
+        }
+        for mins in [2, 5, 10] {
+            let settings = AppSettings {
+                refresh_mode: REFRESH_MODE_FIXED.to_string(),
+                refresh_interval_minutes: mins,
+                ..AppSettings::default()
+            };
+            let parsed = parse_settings_json(&serde_json::to_string(&settings).unwrap()).unwrap();
+            assert_eq!(parsed.refresh_mode, REFRESH_MODE_FIXED);
+            assert_eq!(parsed.refresh_interval_minutes, mins);
+        }
+    }
+
+    #[test]
     fn sanitizes_invalid_values() {
         let bad = AppSettings {
             language: "fr".to_string(),
             refresh_mode: "turbo".to_string(),
             random_refresh_tier: "instant".to_string(),
-            refresh_interval_minutes: 5,
+            refresh_interval_minutes: 1,
             custom_agy_path: Some("   ".to_string()),
             alert_thresholds: vec![0, 99],
             ..AppSettings::default()

@@ -531,15 +531,16 @@
       themeBtnTitleLight: "Theme: Light (click for Dark)",
       themeBtnTitleDark: "Theme: Dark (click for System)",
       settingsRefresh: "Auto-Refresh",
+      tierRapid: "Rapid",
+      tierQuick: "Quick",
       tierActive: "Active",
       tierBalanced: "Balanced",
       tierRelaxed: "Relaxed",
       refreshGroupRandom: "Smart Jitter (Recommended)",
       refreshGroupFixed: "Fixed Interval",
       refreshGroupManual: "Manual",
-      refreshOptRandomActive: "Active · 12–24m",
-      refreshOptRandomBalanced: "Balanced · 20–40m (Default)",
-      refreshOptRandomRelaxed: "Relaxed · 40–70m",
+      refreshOptRandom: (label, base, isDefault) =>
+        `${label} · ${base}${isDefault ? " (Default)" : ""}`,
       refreshOptFixed: (m) => `Every ${m} min`,
       refreshOptManual: "Manual only",
       helpRefreshRandomShort: (base, idleMax) =>
@@ -1051,15 +1052,16 @@
       themeBtnTitleLight: "主题：亮色（点击切换为暗色）",
       themeBtnTitleDark: "主题：暗色（点击切换为跟随系统）",
       settingsRefresh: "自动刷新",
+      tierRapid: "高频",
+      tierQuick: "快速",
       tierActive: "活跃",
       tierBalanced: "均衡",
       tierRelaxed: "舒缓",
       refreshGroupRandom: "智能刷新（推荐）",
       refreshGroupFixed: "固定周期",
       refreshGroupManual: "手动",
-      refreshOptRandomActive: "活跃 · 12–24m",
-      refreshOptRandomBalanced: "均衡 · 20–40m（推荐）",
-      refreshOptRandomRelaxed: "舒缓 · 40–70m",
+      refreshOptRandom: (label, base, isDefault) =>
+        `${label} · ${base}${isDefault ? "（推荐）" : ""}`,
       refreshOptFixed: (m) => `每 ${m} 分钟`,
       refreshOptManual: "仅手动刷新",
       helpRefreshRandomShort: (base, idleMax) =>
@@ -1698,14 +1700,22 @@
     return `${raw.slice(0, prefixLen)}…${raw.slice(-4)}`;
   }
 
+  const FIXED_REFRESH_MINUTES = [2, 5, 10, 15, 30, 60];
   const RANDOM_TIERS = {
+    rapid: { base: "2–5m", idleMax: "12m", labelKey: "tierRapid" },
+    quick: { base: "5–10m", idleMax: "24m", labelKey: "tierQuick" },
     active: { base: "12–24m", idleMax: "58m", labelKey: "tierActive" },
     balanced: { base: "20–40m", idleMax: "96m", labelKey: "tierBalanced" },
     relaxed: { base: "40–70m", idleMax: "150m", labelKey: "tierRelaxed" },
   };
 
-  function getRandomTierMeta(tier) {
-    return RANDOM_TIERS[tier] || RANDOM_TIERS.balanced;
+  function normalizeRandomTier(tier) {
+    return Object.prototype.hasOwnProperty.call(RANDOM_TIERS, tier) ? tier : "balanced";
+  }
+
+  function normalizeFixedMinutes(value) {
+    const mins = Number(value);
+    return FIXED_REFRESH_MINUTES.includes(mins) ? mins : 30;
   }
 
   function formatNextRefresh(iso) {
@@ -2638,15 +2648,18 @@
     if (grpFixed) grpFixed.label = dict.refreshGroupFixed;
     const grpManual = $("optgrp-refresh-manual");
     if (grpManual) grpManual.label = dict.refreshGroupManual;
-    setText("opt-refresh-random-active", dict.refreshOptRandomActive);
-    setText("opt-refresh-random-balanced", dict.refreshOptRandomBalanced);
-    setText("opt-refresh-random-relaxed", dict.refreshOptRandomRelaxed);
-    setText("opt-refresh-fixed-15", dict.refreshOptFixed(15));
-    setText("opt-refresh-fixed-30", dict.refreshOptFixed(30));
-    setText("opt-refresh-fixed-60", dict.refreshOptFixed(60));
+    for (const [tier, meta] of Object.entries(RANDOM_TIERS)) {
+      setText(
+        `opt-refresh-random-${tier}`,
+        dict.refreshOptRandom(dict[meta.labelKey], meta.base, tier === "balanced")
+      );
+    }
+    for (const mins of FIXED_REFRESH_MINUTES) {
+      setText(`opt-refresh-fixed-${mins}`, dict.refreshOptFixed(mins));
+    }
     setText("opt-refresh-manual", dict.refreshOptManual);
     if (!state.view) {
-      const defMeta = getRandomTierMeta("balanced");
+      const defMeta = RANDOM_TIERS.balanced;
       setText("help-refresh", dict.helpRefreshRandomShort(defMeta.base, defMeta.idleMax));
     }
 
@@ -6002,15 +6015,15 @@
     syncThemeControls();
 
     const mode = s.refresh_mode || "random";
-    const tier = s.random_refresh_tier || "balanced";
-    const fixedMins = Number(s.refresh_interval_minutes || 30);
-    const tierMeta = getRandomTierMeta(tier);
+    const tier = normalizeRandomTier(s.random_refresh_tier);
+    const fixedMins = normalizeFixedMinutes(s.refresh_interval_minutes);
+    const tierMeta = RANDOM_TIERS[tier];
     const selectVal =
       mode === "manual"
         ? "manual"
         : mode === "fixed"
-          ? `fixed:${[15, 30, 60].includes(fixedMins) ? fixedMins : 30}`
-          : `random:${["active", "balanced", "relaxed"].includes(tier) ? tier : "balanced"}`;
+          ? `fixed:${fixedMins}`
+          : `random:${tier}`;
 
     const policySelect = $("opt-refresh-policy");
     if (policySelect && policySelect.value !== selectVal) {
@@ -6873,11 +6886,10 @@
       if (mode === "manual") {
         $("status-text").textContent = dict.statusManual;
       } else if (mode === "fixed") {
-        const mins = view?.settings?.refresh_interval_minutes || 30;
+        const mins = normalizeFixedMinutes(view?.settings?.refresh_interval_minutes);
         $("status-text").textContent = dict.statusFixed(mins, nextStr);
       } else {
-        const tier = view?.settings?.random_refresh_tier || "balanced";
-        const tierMeta = getRandomTierMeta(tier);
+        const tierMeta = RANDOM_TIERS[normalizeRandomTier(view?.settings?.random_refresh_tier)];
         const level = Number(view?.refresh_gradient_level || 0);
         $("status-text").textContent = dict.statusRandom(
           dict[tierMeta.labelKey],
@@ -10070,18 +10082,14 @@
         if (val === "manual") {
           await saveSettingsPatch({ refresh_mode: "manual" });
         } else if (val.startsWith("fixed:")) {
-          const mins = Number(val.slice(6));
           await saveSettingsPatch({
             refresh_mode: "fixed",
-            refresh_interval_minutes: [15, 30, 60].includes(mins) ? mins : 30,
+            refresh_interval_minutes: normalizeFixedMinutes(val.slice(6)),
           });
         } else if (val.startsWith("random:")) {
-          const tier = val.slice(7);
           await saveSettingsPatch({
             refresh_mode: "random",
-            random_refresh_tier: ["active", "balanced", "relaxed"].includes(tier)
-              ? tier
-              : "balanced",
+            random_refresh_tier: normalizeRandomTier(val.slice(7)),
           });
         }
       });

@@ -643,11 +643,16 @@
                       <div class="select-wrap">
                         <select id="opt-refresh-policy" class="settings-select" aria-labelledby="lbl-refresh">
                           <optgroup id="optgrp-refresh-random" label="Smart Jitter">
+                            <option value="random:rapid" id="opt-refresh-random-rapid"></option>
+                            <option value="random:quick" id="opt-refresh-random-quick"></option>
                             <option value="random:active" id="opt-refresh-random-active"></option>
-                            <option value="random:balanced" id="opt-refresh-random-balanced"></option>
+                            <option value="random:balanced" id="opt-refresh-random-balanced" selected></option>
                             <option value="random:relaxed" id="opt-refresh-random-relaxed"></option>
                           </optgroup>
                           <optgroup id="optgrp-refresh-fixed" label="Fixed Interval">
+                            <option value="fixed:2" id="opt-refresh-fixed-2"></option>
+                            <option value="fixed:5" id="opt-refresh-fixed-5"></option>
+                            <option value="fixed:10" id="opt-refresh-fixed-10"></option>
                             <option value="fixed:15" id="opt-refresh-fixed-15"></option>
                             <option value="fixed:30" id="opt-refresh-fixed-30"></option>
                             <option value="fixed:60" id="opt-refresh-fixed-60"></option>

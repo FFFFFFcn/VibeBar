@@ -3500,7 +3500,7 @@ fn resolve_scheduler_anchor(
 
 /// Condvar-driven low-frequency scheduler:
 /// - Default `random` mode: organic randomized cadence with idle/error gradient backoff and wake jitter.
-/// - Optional `fixed` mode: low-frequency wall-clock interval (`15m` / `30m` / `60m`).
+/// - Optional `fixed` mode: wall-clock interval from `refresh_policy::ALLOWED_FIXED_INTERVALS`.
 /// - Optional `manual` mode: zero wakeups (0% CPU).
 /// - Uses wall-clock `Utc::now()` so waking from laptop sleep catches overdue intervals cleanly.
 /// - Refreshes all detected providers in parallel while respecting each provider's cooldown.
