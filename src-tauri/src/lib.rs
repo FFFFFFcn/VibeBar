@@ -3266,10 +3266,12 @@ fn position_main_window_on_open(window: &WebviewWindow, tray_rect: Option<tauri:
 
 /// Restore the menu-bar anchor on macOS without moving a window that's
 /// merely regaining focus. Always recover windows left on disconnected screens.
-fn ensure_main_window_placed(
+fn prepare_main_window_for_reveal(
     window: &WebviewWindow,
     state: &AppStateHandle,
     tray_rect: Option<tauri::Rect>,
+    hide_dock_icon: bool,
+    pinned: bool,
 ) {
     let has_positioned = state.inner.0.lock().unwrap().has_positioned_main_window;
     let placed_on_screen = has_positioned
@@ -3277,20 +3279,12 @@ fn ensure_main_window_placed(
             .outer_position()
             .is_ok_and(|pos| is_window_visible_on_any_monitor(window, pos));
 
-    #[cfg(target_os = "macos")]
-    let should_place = {
-        let pinned = state.inner.0.lock().unwrap().settings.pinned;
-        macos_window::should_anchor_main_window(
-            placed_on_screen,
-            window.is_visible().unwrap_or(true),
-            window.is_minimized().unwrap_or(false),
-            pinned,
-        )
-    };
-    #[cfg(not(target_os = "macos"))]
-    let should_place = !placed_on_screen;
-
-    if should_place {
+    if macos_window::prepare_main_window_for_active_space(
+        window,
+        hide_dock_icon,
+        pinned,
+        placed_on_screen,
+    ) {
         position_main_window_on_open(window, tray_rect);
         state.inner.0.lock().unwrap().has_positioned_main_window = true;
     }
@@ -3384,8 +3378,7 @@ fn reveal_main_window(
         );
         hide_toast_window_if_cleared(app, state);
     }
-    macos_window::prepare_main_window_for_active_space(&window, hide_dock_icon, pinned);
-    ensure_main_window_placed(&window, state, tray_rect);
+    prepare_main_window_for_reveal(&window, state, tray_rect, hide_dock_icon, pinned);
     macos_window::reveal_main_window_native(&window, hide_dock_icon, pinned);
     if forward_pending_alert {
         if let Some(payload) = pending_alert {
