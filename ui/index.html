@@ -230,6 +230,25 @@
               <div class="prov-mini-fill" id="prov-bar-commandcode" style="width:0%"></div>
             </div>
           </button>
+          <button type="button" class="provider-nav-item" id="prov-dsh" data-provider="dsh" role="tab" aria-selected="false">
+            <span class="prov-hide-btn" data-hide-provider="dsh" role="button" tabindex="-1" aria-label="Hide DeepSeek Harness">
+              <svg viewBox="0 0 12 12" width="9" height="9" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </span>
+            <div class="prov-nav-top">
+              <span class="prov-logo-well">
+                <img class="prov-logo" src="./icons/dsh-color.svg" width="17" height="17" alt="" />
+                <span class="prov-dot" id="prov-dot-dsh"></span>
+              </span>
+              <div class="prov-nav-meta">
+                <span class="prov-name" title="DeepSeek Harness">DeepSeek</span>
+                <span class="prov-sub" id="prov-sub-dsh">--</span>
+              </div>
+              <span class="prov-pct hidden" id="prov-pct-dsh"></span>
+            </div>
+            <div class="prov-mini-track" aria-hidden="true">
+              <div class="prov-mini-fill" id="prov-bar-dsh" style="width:0%"></div>
+            </div>
+          </button>
         </div>
 
         <button type="button" class="sidebar-add-more-btn hidden" id="btn-add-more-providers">
@@ -439,6 +458,10 @@
                 <img class="share-mini-icon share-mini-icon-commandcode" src="./icons/commandcode-color.svg" width="13" height="13" alt="" />
                 <span class="share-seg-label">Cmd</span>
               </button>
+              <button type="button" class="share-seg-btn" data-share-scope="dsh" title="DeepSeek Harness" aria-label="DeepSeek Harness" role="radio" aria-checked="false">
+                <img class="share-mini-icon share-mini-icon-dsh" src="./icons/dsh-color.svg" width="13" height="13" alt="" />
+                <span class="share-seg-label">DSH</span>
+              </button>
             </div>
 
             <div class="share-seg share-seg-range" id="share-range-seg" role="radiogroup" aria-label="Time Window">
@@ -552,6 +575,10 @@
               <button type="button" class="share-seg-btn" data-req-scope="commandcode" title="Command Code" aria-label="Command Code" role="radio" aria-checked="false">
                 <img class="share-mini-icon share-mini-icon-commandcode" src="./icons/commandcode-color.svg" width="13" height="13" alt="" />
                 <span class="share-seg-label">Cmd</span>
+              </button>
+              <button type="button" class="share-seg-btn" data-req-scope="dsh" title="DeepSeek Harness" aria-label="DeepSeek Harness" role="radio" aria-checked="false">
+                <img class="share-mini-icon share-mini-icon-dsh" src="./icons/dsh-color.svg" width="13" height="13" alt="" />
+                <span class="share-seg-label">DSH</span>
               </button>
             </div>
 
@@ -881,6 +908,11 @@
                       <span>Command Code</span>
                       <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
                     </button>
+                    <button type="button" class="prov-vis-chip active" data-vis-provider="dsh" aria-pressed="true">
+                      <img class="cli-mini-logo" src="./icons/dsh-color.svg" width="13" height="13" alt="" />
+                      <span>DeepSeek Harness</span>
+                      <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1024,6 +1056,18 @@
                       <div class="cli-path-status-cell">
                         <span class="cli-path-detected" id="cli-status-commandcode"></span>
                         <button type="button" class="cli-install-link hidden" id="cli-install-commandcode" data-install-provider="commandcode"></button>
+                      </div>
+                    </div>
+                    <div class="cli-path-item">
+                      <span class="cli-path-name">
+                        <img class="cli-mini-logo" src="./icons/dsh-color.svg" width="13" height="13" alt="" />
+                        <span class="prov-dot" id="cli-dot-dsh"></span>
+                        <span>dsh</span>
+                      </span>
+                      <input type="text" class="cli-path-input" id="opt-dsh-path" spellcheck="false" autocomplete="off" />
+                      <div class="cli-path-status-cell">
+                        <span class="cli-path-detected" id="cli-status-dsh"></span>
+                        <button type="button" class="cli-install-link hidden" id="cli-install-dsh" data-install-provider="dsh"></button>
                       </div>
                     </div>
                   </div>
@@ -1238,6 +1282,7 @@
     <script src="./share-card.js"></script>
     <script src="./replay-film.js"></script>
     <script src="./replay.js"></script>
+    <script src="./wallets.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

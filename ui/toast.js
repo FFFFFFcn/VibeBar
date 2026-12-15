@@ -74,6 +74,7 @@
     qoder: "Qoder",
     trae: "TRAE CLI",
     commandcode: "Command Code",
+    dsh: "DeepSeek Harness",
   };
 
   const TEXT = {

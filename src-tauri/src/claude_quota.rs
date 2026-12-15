@@ -1376,6 +1376,7 @@ fn build_snapshot(
         provider: "claude".to_string(),
         source: "official-claude-cli".to_string(),
         agy_binary: claude_display.to_string(),
+        balance: None,
         cli_version,
         account,
         plan,

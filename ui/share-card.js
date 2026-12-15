@@ -32,6 +32,7 @@
     "qoder",
     "trae",
     "commandcode",
+    "dsh",
   ];
 
   const THEMES = {
@@ -81,6 +82,7 @@
         qoder: "#22C55E",
         trae: "#10B981",
         commandcode: "#334155",
+        dsh: "#4D6BFE",
       },
       watermarkAlpha: 0.9,
       footerPillBg: "#F3F5F8",
@@ -142,6 +144,7 @@
         qoder: "#2ADB5C",
         trae: "#32F08C",
         commandcode: "#E2E8F0",
+        dsh: "#8BA3FF",
       },
       watermarkAlpha: 0.92,
       footerPillBg: "rgba(255, 255, 255, 0.068)",
@@ -180,6 +183,7 @@
     qoder: { name: "Qoder", short: "Qoder", icon: "./icons/qoder-color.svg" },
     trae: { name: "TRAE CLI", short: "TRAE", icon: "./icons/trae-color.svg" },
     commandcode: { name: "Command Code", short: "Cmd", icon: "./icons/commandcode-color.svg" },
+    dsh: { name: "DeepSeek Harness", short: "DSH", icon: "./icons/dsh-color.svg" },
   };
 
   const SOURCE_SHORT = {
@@ -194,6 +198,7 @@
     qoder: "Qoder",
     trae: "TRAE",
     commandcode: "Cmd",
+    dsh: "DSH",
   };
 
   const iconCache = new Map();
@@ -326,6 +331,7 @@
     if (scope === "qoder") return addTotals(emptyTotals(), dayPoint.qoder);
     if (scope === "trae") return addTotals(emptyTotals(), dayPoint.trae);
     if (scope === "commandcode") return addTotals(emptyTotals(), dayPoint.commandcode);
+    if (scope === "dsh") return addTotals(emptyTotals(), dayPoint.dsh);
     return addTotals(emptyTotals(), dayPoint.totals);
   }
 
@@ -428,6 +434,7 @@
       qoder: 0,
       trae: 0,
       commandcode: 0,
+      dsh: 0,
     };
 
     const cells = [];
@@ -460,6 +467,7 @@
           agentTotals.qoder += Number(pt.qoder?.total_tokens) || 0;
           agentTotals.trae += Number(pt.trae?.total_tokens) || 0;
           agentTotals.commandcode += Number(pt.commandcode?.total_tokens) || 0;
+          agentTotals.dsh += Number(pt.dsh?.total_tokens) || 0;
         }
 
         const val = dayTot.total_tokens;
@@ -502,6 +510,7 @@
             agentTotals.qoder += Number(pt.qoder?.total_tokens) || 0;
             agentTotals.trae += Number(pt.trae?.total_tokens) || 0;
             agentTotals.commandcode += Number(pt.commandcode?.total_tokens) || 0;
+            agentTotals.dsh += Number(pt.dsh?.total_tokens) || 0;
           }
 
           const val = dayTot.total_tokens;
@@ -555,6 +564,7 @@
       { id: "qoder", tokens: agentTotals.qoder },
       { id: "trae", tokens: agentTotals.trae },
       { id: "commandcode", tokens: agentTotals.commandcode },
+      { id: "dsh", tokens: agentTotals.dsh },
     ]
       .filter((a) => a.tokens > 0)
       .sort((a, b) => b.tokens - a.tokens);

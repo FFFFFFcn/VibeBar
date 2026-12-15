@@ -4,9 +4,7 @@
 //! - Pure offline read-only local log & SQLite scanning (zero OAuth, zero network).
 //! - Per-file `(mtime_secs, mtime_nanos, byte_len)` change stamps + 2s hot-file grace window:
 //!   unchanged historical session files are never opened, decompressed, or parsed again.
-//! - Exact cross-file deduplication preserved across all 6 CLI providers (Antigravity + Gemini CLI,
-//!   Codex, Claude Code, Grok, Kimi Code, MiniMax).
-//! - Per-provider parser versioning: bumping one provider never invalidates the other 5.
+//! - Cross-file deduplication and independent parser versioning per provider.
 //! - Strictly bounded worker pool (`<= 4` concurrent file parsers total across all providers).
 //! - Single-flight coalescing + generous freshness TTL (`150s`) + 0-change disk-write skip.
 
@@ -24,13 +22,14 @@ use crate::claude_quota;
 use crate::codebuddy_quota;
 use crate::codex_quota;
 use crate::commandcode_quota;
+use crate::dsh_quota;
 use crate::grok_quota;
 use crate::kimi_quota;
 use crate::minimax_quota::{self, MinimaxDbPaths};
 use crate::qoder_quota::{self, QoderMigrationLedger};
 use crate::storage::{
     ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY, PROVIDER_CODEX,
-    PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
+    PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
     PROVIDER_TRAE,
 };
 use crate::trae_quota;
@@ -80,6 +79,7 @@ pub fn expected_parser_version(provider: &str) -> u32 {
         PROVIDER_QODER => 2,
         PROVIDER_TRAE => 1,
         PROVIDER_COMMANDCODE => 2,
+        PROVIDER_DSH => 2,
         _ => 1,
     }
 }
@@ -115,6 +115,7 @@ pub struct ScanRoots {
     pub qoder_projects_dirs: Vec<PathBuf>,
     pub qoder_migration_dbs: Vec<PathBuf>,
     pub trae_dirs: Vec<PathBuf>,
+    pub dsh_sessions_dir: Option<PathBuf>,
     pub commandcode_projects_dirs: Vec<PathBuf>,
 }
 
@@ -131,6 +132,7 @@ impl ScanRoots {
             qoder_projects_dirs: qoder_quota::default_qoder_projects_dirs(),
             qoder_migration_dbs: qoder_quota::default_qoder_migration_dbs(),
             trae_dirs: trae_quota::default_trae_dirs(),
+            dsh_sessions_dir: dsh_quota::sessions_dir(),
             commandcode_projects_dirs: commandcode_quota::default_commandcode_projects_dirs(),
         }
     }
@@ -157,6 +159,7 @@ impl ScanRoots {
                 home.join(".config"),
             ]),
             trae_dirs: vec![home.join(".trae").join("cli")],
+            dsh_sessions_dir: Some(home.join(".dsh/sessions")),
             commandcode_projects_dirs: vec![home.join(".commandcode").join("projects")],
         }
     }
@@ -284,6 +287,12 @@ pub enum IndexedPayload {
         is_zstd: bool,
         logical_name: String,
         turns: Vec<CodexIndexedTurn>,
+    },
+    Dsh {
+        path: String,
+        #[serde(default)]
+        latest_own_date: Option<NaiveDate>,
+        turns: Vec<ClaudeIndexedTurn>,
     },
     CommandCode {
         path: String,
@@ -569,7 +578,7 @@ enum DirtyJobSpec {
         mtime: (i64, u32),
         hot: bool,
     },
-    CommandCode {
+    ForkableJsonl {
         entry_key: String,
         path: PathBuf,
         stamp: Vec<Option<FileStamp>>,
@@ -1016,33 +1025,53 @@ impl DirtyJob {
                     },
                 ))
             }
-            DirtyJobSpec::CommandCode {
+            DirtyJobSpec::ForkableJsonl {
                 entry_key,
                 path,
                 stamp,
                 mtime,
                 hot,
             } => {
-                let parsed =
-                    commandcode_quota::parse_commandcode_jsonl_file(path, retention_cutoff_date);
-                let turns = parsed
-                    .into_iter()
-                    .filter(|(_, rec)| rec.total_tokens > 0)
-                    .map(|(msg_id, rec)| ClaudeIndexedTurn {
-                        cache_writes: None,
-                        local_date: rec.local_date,
-                        msg_id,
-                        model: token_usage::pretty_model_name(&rec.model),
-                        totals: TokenTotals {
-                            input_tokens: rec.input_tokens,
-                            cached_input_tokens: rec.cached_input_tokens,
-                            output_tokens: rec.output_tokens,
-                            reasoning_tokens: rec.reasoning_tokens,
-                            total_tokens: rec.total_tokens,
-                            turns: rec.turns,
-                        },
-                    })
-                    .collect();
+                let payload = if self.provider == PROVIDER_DSH {
+                    let session = dsh_quota::parse_file(path);
+                    let latest_own_date = session.latest_own_date();
+                    let turns = session.turns.into_iter()
+                        .filter(|t| t.event.local_date >= retention_cutoff_date)
+                        .map(|t| ClaudeIndexedTurn {
+                            cache_writes: None,
+                            local_date: t.event.local_date,
+                            msg_id: Some(t.id),
+                            model: t.event.model,
+                            totals: t.event.totals,
+                        }).collect();
+                    IndexedPayload::Dsh {
+                        path: path.to_string_lossy().into_owned(),
+                        latest_own_date,
+                        turns,
+                    }
+                } else {
+                    let parsed =
+                        commandcode_quota::parse_commandcode_jsonl_file(path, retention_cutoff_date);
+                    let turns = parsed
+                        .into_iter()
+                        .filter(|(_, rec)| rec.total_tokens > 0)
+                        .map(|(msg_id, rec)| ClaudeIndexedTurn {
+                            cache_writes: None,
+                            local_date: rec.local_date,
+                            msg_id,
+                            model: token_usage::pretty_model_name(&rec.model),
+                            totals: TokenTotals {
+                                input_tokens: rec.input_tokens,
+                                cached_input_tokens: rec.cached_input_tokens,
+                                output_tokens: rec.output_tokens,
+                                reasoning_tokens: rec.reasoning_tokens,
+                                total_tokens: rec.total_tokens,
+                                turns: rec.turns,
+                            },
+                        })
+                        .collect();
+                    IndexedPayload::CommandCode { path: path.to_string_lossy().into_owned(), turns }
+                };
                 Some((
                     self.provider,
                     entry_key.clone(),
@@ -1051,10 +1080,7 @@ impl DirtyJob {
                         mtime_secs: mtime.0,
                         mtime_nanos: mtime.1,
                         hot_on_last_scan: *hot,
-                        payload: IndexedPayload::CommandCode {
-                            path: path.to_string_lossy().into_owned(),
-                            turns,
-                        },
+                        payload,
                     },
                 ))
             }
@@ -1438,12 +1464,25 @@ fn discover_provider_plan(
                 }
             }
         }
-        PROVIDER_COMMANDCODE => {
-            for path in commandcode_quota::collect_commandcode_jsonl_candidates(
-                &roots.commandcode_projects_dirs,
-                scan_cutoff_sys,
-            ) {
-                let entry_key = path.to_string_lossy().into_owned();
+        PROVIDER_COMMANDCODE | PROVIDER_DSH => {
+            let candidates = if provider == PROVIDER_DSH {
+                roots.dsh_sessions_dir.as_deref()
+                    .map(|root| dsh_quota::candidates(root, scan_cutoff_sys))
+                    .unwrap_or_default()
+            } else {
+                commandcode_quota::collect_commandcode_jsonl_candidates(
+                    &roots.commandcode_projects_dirs, scan_cutoff_sys,
+                )
+            };
+            for path in candidates {
+                // Harness migrates a session by publishing a new generation
+                // in the same directory. Replace even a settled (>25d) entry.
+                let key = if provider == PROVIDER_DSH {
+                    path.parent().unwrap_or(&path)
+                } else {
+                    &path
+                };
+                let entry_key = key.to_string_lossy().into_owned();
                 let (stamp, mtime, hot) = inspect_composite_paths(&[&path], scan_started);
                 if mtime.0 == i64::MIN {
                     continue;
@@ -1453,7 +1492,7 @@ fn discover_provider_plan(
                 if is_meta_cache_hit(existing, &stamp, hot) {
                     cached_hits += 1;
                 } else {
-                    dirty_specs.push(DirtyJobSpec::CommandCode {
+                    dirty_specs.push(DirtyJobSpec::ForkableJsonl {
                         entry_key,
                         path,
                         stamp,
@@ -2231,6 +2270,7 @@ struct ProjectedData {
     qoder_sessions: u64,
     trae_sessions: u64,
     commandcode_sessions: u64,
+    dsh_sessions: u64,
 }
 
 fn project_from_index(
@@ -2269,7 +2309,6 @@ fn project_with_usage(
     let want_codebuddy = filter == "all" || filter == PROVIDER_CODEBUDDY;
     let want_qoder = filter == "all" || filter == PROVIDER_QODER;
     let want_trae = filter == "all" || filter == PROVIDER_TRAE;
-    let want_commandcode = filter == "all" || filter == PROVIDER_COMMANDCODE;
 
     if want_agy {
         if let Some(sec) = index.providers.get(PROVIDER_ANTIGRAVITY) {
@@ -2975,23 +3014,40 @@ fn project_with_usage(
         }
     }
 
-    if want_commandcode {
-        if let Some(sec) = index.providers.get(PROVIDER_COMMANDCODE) {
-            let mut cc_entries: Vec<(&str, &[ClaudeIndexedTurn])> = sec
+    // Both CLIs persist copied histories. Keep message IDs even for old files
+    // so a new fork never counts an archived request a second time.
+    for (source, sessions) in [
+        (PROVIDER_COMMANDCODE, &mut out.commandcode_sessions),
+        (PROVIDER_DSH, &mut out.dsh_sessions),
+    ] {
+        if filter != "all" && filter != source {
+            continue;
+        }
+        if let Some(sec) = index.providers.get(source) {
+            let mut seen_sessions: HashSet<String> = HashSet::new();
+            let mut entries: Vec<(&str, &[ClaudeIndexedTurn])> = sec
                 .entries
                 .values()
                 .filter_map(|e| match &e.payload {
+                    IndexedPayload::Dsh { path, latest_own_date, turns } => {
+                        // A fork's UUID may sort before its parent. Count activity
+                        // after the seed independently of who owns copied rows.
+                        if latest_own_date.is_some_and(|d| d >= query_cutoff_date) {
+                            seen_sessions.insert(path.clone());
+                        }
+                        Some((path.as_str(), turns.as_slice()))
+                    }
                     IndexedPayload::CommandCode { path, turns } => {
                         Some((path.as_str(), turns.as_slice()))
                     }
                     _ => None,
                 })
                 .collect();
-            cc_entries.sort_by(|a, b| a.0.cmp(b.0));
+            entries.sort_by(|a, b| a.0.cmp(b.0));
 
             let mut deduped: Vec<(&str, &ClaudeIndexedTurn)> = Vec::new();
             let mut id_to_idx: HashMap<&str, usize> = HashMap::new();
-            for (path, turns) in cc_entries {
+            for (path, turns) in entries {
                 for turn in turns {
                     if turn.totals.total_tokens == 0 {
                         continue;
@@ -3011,15 +3067,16 @@ fn project_with_usage(
                 }
             }
 
-            let mut seen_sessions: HashSet<String> = HashSet::new();
             for (owner_path, turn) in deduped {
                 if turn.local_date < query_cutoff_date {
                     continue;
                 }
-                seen_sessions.insert(owner_path.to_string());
+                if source == PROVIDER_COMMANDCODE {
+                    seen_sessions.insert(owner_path.to_string());
+                }
                 out.events.push(UsageEvent {
                     local_date: turn.local_date,
-                    source: "commandcode",
+                    source,
                     model: turn.model.clone(),
                     totals: turn.totals.clone(),
                 });
@@ -3041,7 +3098,7 @@ fn project_with_usage(
                         has_any = true;
                         out.events.push(UsageEvent {
                             local_date: row.local_date,
-                            source: "commandcode",
+                            source,
                             model: row.model.clone(),
                             totals: row.totals.clone(),
                         });
@@ -3051,7 +3108,7 @@ fn project_with_usage(
                     }
                 }
             }
-            out.commandcode_sessions = seen_sessions.len() as u64;
+            *sessions = seen_sessions.len() as u64;
         }
     }
 
@@ -3284,6 +3341,7 @@ impl TokenIndexManager {
             PROVIDER_QODER => vec![PROVIDER_QODER],
             PROVIDER_TRAE => vec![PROVIDER_TRAE],
             PROVIDER_COMMANDCODE => vec![PROVIDER_COMMANDCODE],
+            PROVIDER_DSH => vec![PROVIDER_DSH],
             _ => ALL_PROVIDERS.to_vec(),
         }
     }
@@ -3574,6 +3632,7 @@ impl TokenIndexManager {
             qoder_sessions: projected.qoder_sessions,
             trae_sessions: projected.trae_sessions,
             commandcode_sessions: projected.commandcode_sessions,
+            dsh_sessions: projected.dsh_sessions,
             today: token_usage::aggregate_range(&projected.events, today, 1),
             last_7d: token_usage::aggregate_range(&projected.events, today, 7),
             last_30d: token_usage::aggregate_range(&projected.events, today, SCAN_DAYS),
@@ -3772,6 +3831,77 @@ mod tests {
         format!(
             "{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"message\":{{\"id\":\"{msg_id}\",\"model\":\"{model}\",\"usage\":{{\"input_tokens\":{input},\"cache_read_input_tokens\":{cache_read},\"cache_creation_input_tokens\":0,\"output_tokens\":{output}}}}}}}\n"
         )
+    }
+
+    #[test]
+    fn dsh_latest_generation_fork_dedup_and_incremental_rollups() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path();
+        let sessions = home.join(".dsh/sessions/project");
+        let row = |id: &str| serde_json::json!({
+            "type": "assistant/message", "time": Utc::now().timestamp_millis(),
+            "data": {
+                "message": {"id": id, "source": {"model": "deepseek-flash"}},
+                "usage": {"inputTokens": 42, "outputTokens": 8, "cacheReadTokens": 50}
+            }
+        }).to_string() + "\n";
+        let shared = row("shared");
+        write_backdated_file(&sessions.join("a/session.jsonl"), &row("old"), 60);
+        write_backdated_file(&sessions.join("a/session.v3.jsonl"), &row("v3"), 60);
+        write_backdated_file(&sessions.join("a/session.v04.jsonl"), &row("bad"), 60);
+        write_backdated_zst_file(&sessions.join("a/session.v10.jsonl.zstd"), &shared, 60);
+        write_backdated_file(&sessions.join("b/session.jsonl"), &(shared + &row("fork")), 60);
+        let index = home.join("index.zst");
+        let manager = TokenIndexManager::with_config(
+            index.clone(), Some(ScanRoots::under_home(home)), Duration::ZERO,
+        );
+        let (report, _) = manager.local_token_usage(Some("dsh"), true);
+        assert_eq!(manager.stats().files_parsed, 2);
+        assert_eq!(report.dsh_sessions, 2);
+        assert_eq!(report.today.dsh.total_tokens, 200);
+        assert_eq!(report.today.dsh.cached_input_tokens, 100);
+        assert_eq!(report.today.dsh, report.today.totals);
+        assert_eq!(report.today.models[0].model, "deepseek-flash");
+        assert_eq!(report.today.daily[0].dsh_tokens, 200);
+
+        let cached = TokenIndexManager::with_config(
+            index, Some(ScanRoots::under_home(home)), Duration::ZERO,
+        );
+        let (heatmap, _) = cached.heatmap_token_usage(true, |_| {});
+        assert_eq!(cached.stats().files_parsed, 0);
+        assert_eq!(heatmap.daily.last().unwrap().dsh.total_tokens, 200);
+        assert_eq!(heatmap.models_30d[0].source, "dsh");
+    }
+
+    #[test]
+    fn dsh_migration_replaces_settled_history_without_counting_another_session() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path();
+        let session = home.join(".dsh/sessions/project/session-id");
+        let index = home.join("index.zst");
+        let scan = || {
+            let manager = TokenIndexManager::with_config(
+                index.clone(), Some(ScanRoots::under_home(home)), Duration::ZERO,
+            );
+            manager.local_token_usage(Some("dsh"), true).0
+        };
+        let old = serde_json::json!({
+            "type": "assistant/message", "time": (Utc::now() - Days::days(26)).timestamp_millis(),
+            "data": {"message": {"id":"m"}, "usage": {"inputTokens":100,"outputTokens":20,"totalTokens":170}}
+        });
+        write_backdated_file(&session.join("session.jsonl"), &format!("{old}\n"), 26 * 86400);
+        assert_eq!(scan().last_30d.dsh.total_tokens, 170);
+        let summary = serde_json::json!({
+            "type":"compaction/summary", "time":Utc::now().timestamp_millis(),
+            "data":{"compactionId":"c","usage":{"inputTokens":80000,"outputTokens":500}}
+        });
+        write_backdated_zst_file(&session.join("session.v4.jsonl.zstd"), &format!("{old}\n{summary}\n"), 60);
+        for _ in 0..2 {
+            let report = scan();
+            assert_eq!(report.dsh_sessions, 1);
+            assert_eq!(report.last_30d.dsh.total_tokens, 80670);
+            assert_eq!(report.last_30d.dsh.turns, 2);
+        }
     }
 
     #[test]
