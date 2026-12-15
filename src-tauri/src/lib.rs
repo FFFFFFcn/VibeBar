@@ -7,6 +7,7 @@ mod codex_quota;
 mod commandcode_quota;
 mod desktop_usage;
 mod doubaowork_quota;
+mod dsh_quota;
 mod grok_quota;
 mod hover_preview;
 mod kimi_quota;
@@ -16,6 +17,7 @@ mod linux_env;
 mod linux_tray;
 mod macos_window;
 mod minimax_quota;
+mod node_cli;
 mod pty_quota;
 mod qoder_quota;
 mod refresh_policy;
@@ -50,7 +52,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use storage::{
     AppSettings, CachedHeatmapUsage, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE,
-    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_KIMI,
+    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI,
     PROVIDER_MINIMAX, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
 };
 use tauri::image::Image;
@@ -480,6 +482,7 @@ fn detect_provider_path(provider: &str, settings: &AppSettings) -> Option<String
         PROVIDER_TRAE => {
             trae_quota::find_trae_binary(settings.custom_trae_path.as_deref()).ok()
         }
+        PROVIDER_DSH => dsh_quota::find_dsh_binary(settings.custom_dsh_path.as_deref()).ok(),
         PROVIDER_COMMANDCODE => {
             commandcode_quota::find_commandcode_binary(settings.custom_commandcode_path.as_deref())
                 .ok()
@@ -500,6 +503,7 @@ fn has_local_provider_logs(provider: &str) -> bool {
     match provider {
         PROVIDER_QODER => qoder_quota::has_local_qoder_logs(),
         PROVIDER_TRAE => trae_quota::has_local_trae_logs(),
+        PROVIDER_DSH => dsh_quota::sessions_dir().is_some_and(|p| p.is_dir()),
         PROVIDER_COMMANDCODE => commandcode_quota::has_local_commandcode_logs(),
         _ => false,
     }
@@ -552,6 +556,7 @@ fn provider_display_name(provider: &str) -> &'static str {
         PROVIDER_COMMANDCODE => "Command Code",
         PROVIDER_WORKBUDDY => "WorkBuddy",
         PROVIDER_DOUBAOWORK => "Doubao Work",
+        PROVIDER_DSH => "DeepSeek Harness",
         _ => "Antigravity",
     }
 }
@@ -1619,6 +1624,7 @@ fn build_hover_preview_payload(state: &AppStateHandle, seq: u64) -> TrayHoverPre
         provider: active_id.to_string(),
         provider_name: provider_display_name(active_id).to_string(),
         plan: snapshot.as_ref().and_then(|s| s.plan.clone()),
+        balance: snapshot.as_ref().and_then(|s| s.balance.clone()),
         group_name: primary_group.map(|g| compact_group_tag(active_id, &g.name)),
         primary_remaining_percent,
         weekly,
@@ -2282,6 +2288,7 @@ fn fetch_provider_quota_once(
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
             desktop_usage::Roots::from_env().snapshot(provider_id)
         }
+        PROVIDER_DSH => dsh_quota::fetch_dsh_quota(custom_path, timeout),
         _ => pty_quota::fetch_live_quota(custom_path, timeout),
     }
 }
@@ -2298,6 +2305,7 @@ fn provider_custom_path<'a>(settings: &'a AppSettings, provider_id: &str) -> Opt
         PROVIDER_TRAE => settings.custom_trae_path.as_deref(),
         PROVIDER_COMMANDCODE => settings.custom_commandcode_path.as_deref(),
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => None,
+        PROVIDER_DSH => settings.custom_dsh_path.as_deref(),
         _ => settings.custom_agy_path.as_deref(),
     };
     raw.map(str::trim).filter(|s| !s.is_empty())
@@ -2500,7 +2508,8 @@ fn trigger_refresh_provider(
                         .as_ref()
                         .map(|prev| refresh_policy::quota_usage_changed(prev, &snapshot));
 
-                    if networked {
+                    // A signed-out Harness probe can succeed entirely offline.
+                    if networked && snapshot.source != dsh_quota::LOCAL_SOURCE {
                         if in_auto_sweep {
                             guard.auto_sweep.any_succeeded = true;
                             match changed {
@@ -2773,7 +2782,7 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
 /// Purely offline (zero network calls) so it also heals upgraded installs and newly unhidden tabs.
 fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, provider: &str) {
     let provider_id = storage::normalize_provider(provider);
-    if is_networked_provider(provider_id) {
+    if is_networked_provider(provider_id) && provider_id != PROVIDER_DSH {
         return;
     }
     let settings = {
@@ -2790,6 +2799,11 @@ fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, 
         guard.settings.clone()
     };
 
+    // DSH may have retained sessions without a CLI. With a CLI, respect
+    // the usual network refresh policy, including manual-only settings.
+    if provider_id == PROVIDER_DSH && detect_provider_path(provider_id, &settings).is_some() {
+        return;
+    }
     if is_provider_refreshable(provider_id, &settings) {
         trigger_refresh_provider(
             app.clone(),
@@ -3796,6 +3810,7 @@ async fn update_settings(
     custom_qoder_path: Option<String>,
     custom_trae_path: Option<String>,
     custom_commandcode_path: Option<String>,
+    custom_dsh_path: Option<String>,
     show_tray_title: Option<bool>,
     show_tray_tokens: Option<bool>,
     pinned: Option<bool>,
@@ -3894,6 +3909,11 @@ async fn update_settings(
                 } else {
                     custom_commandcode_path.or(current.custom_commandcode_path)
                 },
+                custom_dsh_path: if is_full_flat_payload {
+                    custom_dsh_path
+                } else {
+                    custom_dsh_path.or(current.custom_dsh_path)
+                },
                 show_tray_title: show_tray_title.unwrap_or(current.show_tray_title),
                 show_tray_tokens: show_tray_tokens.unwrap_or(current.show_tray_tokens),
                 tray_provider: tray_provider.unwrap_or(current.tray_provider),
@@ -3956,6 +3976,8 @@ async fn update_settings(
             let trae_path_changed = guard.settings.custom_trae_path != clean.custom_trae_path;
             let commandcode_path_changed =
                 guard.settings.custom_commandcode_path != clean.custom_commandcode_path;
+            let dsh_path_changed =
+                guard.settings.custom_dsh_path != clean.custom_dsh_path;
             let lang_changed = guard.settings.language != clean.language;
             let theme_changed = guard.settings.theme != clean.theme;
             let pinned_changed = guard.settings.pinned != clean.pinned;
@@ -3980,6 +4002,7 @@ async fn update_settings(
                 (PROVIDER_QODER, qoder_path_changed),
                 (PROVIDER_TRAE, trae_path_changed),
                 (PROVIDER_COMMANDCODE, commandcode_path_changed),
+                (PROVIDER_DSH, dsh_path_changed),
             ] {
                 if let Some(entry) = guard.providers.get_mut(provider_id) {
                     entry.cooldown_until = None;
@@ -4517,6 +4540,7 @@ fn provider_install_url(provider: &str, lang: &str) -> &'static str {
         PROVIDER_COMMANDCODE => "https://commandcode.ai/docs/quickstart",
         PROVIDER_WORKBUDDY => "https://www.workbuddy.cn/",
         PROVIDER_DOUBAOWORK => "https://www.doubao.com/work",
+        PROVIDER_DSH => "https://github.com/deepseek-ai/deepseek-harness",
         _ => "https://antigravity.google/download",
     }
 }
@@ -5362,6 +5386,7 @@ mod tests {
             provider: provider.to_string(),
             source: format!("official-{provider}-cli"),
             agy_binary: format!("/bin/{provider}"),
+            balance: None,
             cli_version: Some("1.0.0".to_string()),
             account: None,
             plan: None,
@@ -5432,6 +5457,7 @@ mod tests {
         for (i, &provider) in ALL_PROVIDERS.iter().enumerate() {
             configure_first_launch(&mut settings, &ALL_PROVIDERS[i..]);
             assert_eq!(settings.active_provider, provider);
+            assert_eq!(storage::normalize_provider(provider), provider);
             for (j, &id) in ALL_PROVIDERS.iter().enumerate() {
                 assert_eq!(
                     settings.hidden_providers.iter().any(|p| p == id),
@@ -5655,6 +5681,7 @@ mod tests {
         assert!(!is_networked_provider(PROVIDER_DOUBAOWORK));
         assert!(is_networked_provider(PROVIDER_ANTIGRAVITY));
         assert!(is_networked_provider(PROVIDER_MINIMAX));
+        assert!(is_networked_provider(PROVIDER_DSH));
         assert!(is_networked_provider(PROVIDER_GROK));
 
         let t0 = DateTime::parse_from_rfc3339("2026-12-03T10:00:00Z")

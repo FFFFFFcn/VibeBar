@@ -15,6 +15,7 @@
     "commandcode",
     "workbuddy",
     "doubaowork",
+    "dsh",
   ];
   const LOCAL_TOKEN_PROVIDERS = new Set([
     "codebuddy",
@@ -262,6 +263,30 @@
       statusId: "cli-status-trae",
       installBtnId: "cli-install-trae",
     },
+    dsh: {
+      id: "dsh",
+      name: "DeepSeek Harness",
+      shortName: "DSH",
+      cliName: "dsh",
+      iconSrc: "./icons/dsh-color.svg",
+      engineBadge: "Official dsh CLI",
+      engineBadgeZh: "官方 dsh CLI",
+      poolsBadge: "API Balance",
+      poolsBadgeZh: "按量余额",
+      logHint: "~/.dsh/sessions",
+      installCmd: "npm i -g @deepseek-ai/dsh",
+      installCmdWin: "npm i -g @deepseek-ai/dsh",
+      loginCmd: "dsh web",
+      localOnlyDescEn: "Local usage is available. Sign in to a DeepSeek account in Harness to see its balance. An API key alone does not expose a wallet.",
+      localOnlyDescZh: "可查看本地用量。请在 DeepSeek Harness 中登录平台账号后刷新余额。仅配置 API Key 时无法查询钱包。",
+      localOnlySubEn: "Local sessions · Sign in for balance",
+      localOnlySubZh: "本地会话 · 登录后可查余额",
+      customPathKey: "custom_dsh_path",
+      inputId: "opt-dsh-path",
+      dotId: "cli-dot-dsh",
+      statusId: "cli-status-dsh",
+      installBtnId: "cli-install-dsh",
+    },
     commandcode: {
       id: "commandcode",
       name: "Command Code",
@@ -404,6 +429,7 @@
         commandcode: "Local Logs",
         workbuddy: "Local Logs",
         doubaowork: "Input only",
+        dsh: "Bonus",
       },
       kpiWeekly: "Weekly Pool",
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
@@ -417,6 +443,10 @@
       noLimitVal: "No limit",
       noFiveHourLimit: "No 5h limit",
       apiBalanceTitle: "API Balance",
+      cashBalance: "Cash balance",
+      bonusBalance: "Bonus",
+      noWallets: "No wallets",
+      cliNotFoundDsh: "Install DeepSeek Harness and sign in with a DeepSeek account to check your balance.",
       apiBalanceChip: "Pay-as-you-go",
       apiBalanceBadge: "PayG",
       apiBalanceDesc: "Pay-as-you-go · Offline token analytics on the right",
@@ -531,6 +561,7 @@
       srcQoder: "Qoder",
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
+      srcDsh: "DSH",
       sessionsCount: (n) => (n === 1 ? "1 session" : `${n} sessions`),
       chartMetricTotal: "Local Tokens",
       planLocalTokens: "Local Tokens",
@@ -941,6 +972,7 @@
         commandcode: "本地统计",
         workbuddy: "本地统计",
         doubaowork: "仅输入",
+        dsh: "赠金",
       },
       kpiWeekly: "每周总额度",
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
@@ -954,6 +986,10 @@
       noLimitVal: "不限",
       noFiveHourLimit: "无 5 小时限制",
       apiBalanceTitle: "按量余额",
+      cashBalance: "充值余额",
+      bonusBalance: "赠金余额",
+      noWallets: "暂无钱包",
+      cliNotFoundDsh: "安装 DeepSeek Harness 并登录 DeepSeek 平台账号即可查询余额。",
       apiBalanceChip: "按量计费",
       apiBalanceBadge: "按量",
       apiBalanceDesc: "按量计费 · 右侧实时统计本地 Token 消耗",
@@ -1067,6 +1103,7 @@
       srcQoder: "Qoder",
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
+      srcDsh: "DSH",
       sessionsCount: (n) => `${n} 个会话`,
       chartMetricTotal: "本地消耗",
       planLocalTokens: "本地 Token",
@@ -1581,7 +1618,7 @@
     dirtyPathInputs: new Set(),
     cooldownDeadlines: new Map(),
     cooldownClearTimer: null,
-    shareScope: "all", // "all" | "antigravity" | "codex" | "claude" | "grok" | "kimi" | "minimax" | "codebuddy" | "qoder" | "trae" | "commandcode" | "workbuddy" | "doubaowork"
+    shareScope: "all", // "all" or a provider ID
     shareRange: "30d", // "30d" | "90d" | "180d"
     shareRangeLocked: false,
     shareTheme: resolveShareTheme(initialResolvedTheme), // "alabaster" | "obsidian"
@@ -2045,6 +2082,7 @@
     if (activePid === "qoder") return dict.cliNotFoundQoder;
     if (activePid === "trae") return dict.cliNotFoundTrae;
     if (activePid === "commandcode") return dict.cliNotFoundCommandcode;
+    if (activePid === "dsh") return dict.cliNotFoundDsh;
     return dict.cliNotFoundInstall(meta.name, meta.loginCmd);
   }
 
@@ -2221,10 +2259,21 @@
     return !!view.refreshing;
   }
 
-  function getMinimaxBalanceInfo(snap) {
+  function getBalanceInfo(snap) {
     if (!snap) return null;
     const groups = snap.groups || [];
     if (groups.length > 0) return null;
+    if (snap.balance) {
+      const { recharge, bonus } = snap.balance;
+      const wallets = [...recharge, ...bonus];
+      return {
+        amount: wallets.length ? window.formatWallets(recharge) || "—" : t().noWallets,
+        bonus: window.formatWallets(bonus),
+        depleted: wallets.length > 0 && wallets.every(({ balance }) =>
+          balance.startsWith("-") || !/[1-9]/.test(balance.split(/[eE]/)[0])
+        ),
+      };
+    }
     const raw = String(snap.plan || "").trim();
     const m = /^api\s*balance(?:\s*[·•:\-]\s*(.+))?$/i.exec(raw);
     if (!m) return null;
@@ -2234,8 +2283,8 @@
     };
   }
 
-  function isMinimaxBalanceMode(snap) {
-    return !!getMinimaxBalanceInfo(snap);
+  function isBalanceMode(snap) {
+    return !!getBalanceInfo(snap);
   }
 
   function isAuthRequiredError(err) {
@@ -2355,7 +2404,8 @@
       snap.source === "official_codebuddy_cli_local" ||
       snap.source === "official_qoder_cli_local" ||
       snap.source === "official_trae_cli_local" ||
-      snap.source === "official_commandcode_cli_local"
+      snap.source === "official_commandcode_cli_local" ||
+      snap.source === "official_dsh_cli_local"
     );
   }
 
@@ -2437,7 +2487,8 @@
     return state.gaugeWindow;
   }
 
-  function isMinimaxBalanceDepleted(balInfo) {
+  function isBalanceDepleted(balInfo) {
+    if (balInfo?.depleted != null) return balInfo.depleted;
     if (!balInfo || !balInfo.amount) return false;
     const numeric = parseFloat(String(balInfo.amount).replace(/[^0-9.+-]/g, ""));
     return Number.isFinite(numeric) && numeric <= 0;
@@ -2447,12 +2498,12 @@
     if (isProviderNeedsLogin(pState)) return null;
     const snap = pState?.snapshot;
     if (!snap) return null;
-    const balInfo = getMinimaxBalanceInfo(snap);
+    const balInfo = getBalanceInfo(snap);
     if (balInfo) {
       return {
         text: t().apiBalanceBadge,
         pct: null,
-        low: isMinimaxBalanceDepleted(balInfo),
+        low: isBalanceDepleted(balInfo),
         isApi: true,
       };
     }
@@ -2483,7 +2534,7 @@
 
   function getScanPathHint() {
     if (state.tokenScope === "all") {
-      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork";
+      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions";
     }
     return getProviderMeta(getActiveProvider()).logHint;
   }
@@ -2555,6 +2606,7 @@
     if (s === "commandcode") return "CmdCode";
     if (s === "workbuddy") return "WorkBuddy";
     if (s === "doubaowork") return t().srcDoubaowork;
+    if (s === "dsh") return "DSH";
     return s || "";
   }
 
@@ -2769,6 +2821,7 @@
       el.textContent = doubaoName;
     });
     setPlaceholder("opt-commandcode-path", dict.cliPathPlaceholder("command-code"));
+    setPlaceholder("opt-dsh-path", dict.cliPathPlaceholder("dsh"));
     setText("btn-save-paths", dict.saveBtn);
     setText("btn-back", dict.backBtn);
     setText("btn-quit", dict.quitBtn);
@@ -3052,6 +3105,10 @@
           subEl.textContent = `${dict.checkingShort}…`;
         } else if (staleQuota) {
           subEl.textContent = dict.kpiStale;
+        } else if (pState?.snapshot?.balance) {
+          subEl.textContent = getBalanceInfo(pState.snapshot)?.amount || dict.apiBalanceChip;
+        } else if (isLocalTokenOnlyMode(pState?.snapshot) && pid === "dsh") {
+          subEl.textContent = dict.obsidianLocalOnly;
         } else if (planInfo) {
           subEl.textContent = planInfo.label;
         } else if (!detected) {
@@ -3225,7 +3282,7 @@
       accountEl.disabled = !rawEmail;
       accountEl.setAttribute("aria-pressed", String(rawEmail ? mask : false));
       accountEl.title = rawEmail ? dict.maskAccountClickHint : "";
-      const fallbackAccountLabel = isLocalTokenOnlyMode(effectiveSnap)
+      const fallbackAccountLabel = isLocalTokenOnlyMode(effectiveSnap) || effectiveSnap?.balance
         ? effectiveSnap?.cli_version
           ? `${meta.cliName} v${effectiveSnap.cli_version}`
           : meta.logHint
@@ -3252,7 +3309,11 @@
     if (planInfo) {
       planEl.className = `tag-pill tag-plan ${planInfo.tierClass}`;
       planEl.innerHTML = `${planInfo.icon}<span class="tag-text">${escapeHtml(planInfo.label)}</span>`;
-      planEl.title = isLocalTokenOnlyMode(effectiveSnap) ? getLocalOnlySub(activePid, dict) : dict.planTooltip(meta.engineBadge, planInfo.raw);
+      planEl.title = effectiveSnap?.balance
+        ? dict.apiBalanceChip
+        : isLocalTokenOnlyMode(effectiveSnap)
+          ? getLocalOnlySub(activePid, dict)
+          : dict.planTooltip(meta.engineBadge, planInfo.raw);
     } else {
       planEl.className = "tag-pill tag-plan hidden";
       planEl.textContent = "";
@@ -3274,7 +3335,7 @@
     const wkPct = primary?.weekly?.remaining_percent;
     const rangeData = getActiveRangeData();
     const totals = getSourceTotals(rangeData);
-    const balInfo = getMinimaxBalanceInfo(effectiveSnap);
+    const balInfo = getBalanceInfo(effectiveSnap);
     const isLocalOnly = isLocalTokenOnlyMode(effectiveSnap);
     const isMinimaxNo5h =
       activePid === "minimax" && !!primary?.weekly && !primary?.five_hour;
@@ -3332,17 +3393,24 @@
             localTurns != null ? String(localTurns) : activeScanning ? "…" : "--"
           )}</span>`;
       slot2Label = dict.kpiTurns(getRangeLabel(state.tokenRange));
+    } else if (activePid === "dsh" && !balInfo) {
+      slot1Label = dict.cashBalance;
+      slot2Label = dict.bonusBalance;
+      slot1ValRowHtml = slot2ValRowHtml = quotaLoading
+        ? `<span class="skel kpi-val-skel"></span>`
+        : `<span class="kpi-val">—</span>`;
     } else if (balInfo) {
-      const balDepleted = isMinimaxBalanceDepleted(balInfo);
+      const balDepleted = isBalanceDepleted(balInfo);
       const balBadge = isStaleCached
         ? `<span class="kpi-badge stale" title="${escapeHtml(staleTitle)}">${escapeHtml(dict.kpiStale)}</span>`
         : balDepleted
           ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiLow)}</span>`
           : `<span class="kpi-badge ok">${escapeHtml(dict.apiBalanceBadge)}</span>`;
       slot1ValRowHtml = `<span class="kpi-val">${escapeHtml(balInfo.amount || "--")}</span>${balBadge}`;
-      slot1Label = dict.apiBalanceTitle;
-      slot2ValRowHtml = `<span class="kpi-val">${escapeHtml(dict.noLimitVal)}</span>`;
-      slot2Label = dict.noFiveHourLimit;
+      slot1Label = effectiveSnap.balance ? dict.cashBalance : dict.apiBalanceTitle;
+      const secondary = effectiveSnap.balance ? balInfo.bonus || "—" : dict.noLimitVal;
+      slot2ValRowHtml = `<span class="kpi-val">${escapeHtml(secondary)}</span>`;
+      slot2Label = effectiveSnap.balance ? dict.bonusBalance : dict.noFiveHourLimit;
     } else {
       const fiveVal = isMinimaxNo5h
         ? dict.noLimitVal
@@ -3533,8 +3601,8 @@
       return;
     }
 
-    // Case 1: MiniMax pay-as-you-go API Balance, API Key / cloud API billing mode, Team plan without personal quota window, or Local Token mode (e.g. CodeBuddy)
-    const balInfo = getMinimaxBalanceInfo(snap);
+    // Case 1: Pay-as-you-go API balance, API Key / cloud API billing mode, Team plan without personal quota window, or Local Token mode (e.g. CodeBuddy)
+    const balInfo = getBalanceInfo(snap);
     if (balInfo || isApiKeyMode(snap) || isTeamNoPersonalQuota(snap) || isLocalTokenOnlyMode(snap)) {
       state.lastGaugePct = null;
       const isBalance = !!balInfo;
@@ -3549,7 +3617,7 @@
           : String(snap?.plan || (isTeam ? "Team" : "API Key")).trim() ||
             (isTeam ? "Team" : "API Key");
       const stateTitle = isBalance
-        ? dict.apiBalanceTitle
+        ? (snap.balance ? dict.cashBalance : dict.apiBalanceTitle)
         : isLocalOnly
           ? dict.localOnlyTitle
           : isTeam
@@ -3558,7 +3626,7 @@
               ? dict.apiKeyTitle
               : planLabel;
       const stateDesc = isBalance
-        ? dict.apiBalanceDesc
+        ? (snap.balance ? `${dict.bonusBalance} · ${balInfo.bonus || "—"}` : dict.apiBalanceDesc)
         : isLocalOnly
           ? getLocalOnlyDesc(activePid, dict)
           : isTeam
@@ -3876,7 +3944,7 @@
       (pid) => !!getProviderState(view, pid)?.detected_path
     ).length;
 
-    const balInfo = getMinimaxBalanceInfo(snap);
+    const balInfo = getBalanceInfo(snap);
     let badgeText = dict.obsidianZeroOauth;
     if (groups.length) {
       badgeText = dict.obsidianPoolsCount(groups.length);
@@ -4455,6 +4523,7 @@
         { key: "commandcode", label: dict.srcCommandcode },
         { key: "workbuddy", label: dict.srcWorkbuddy },
         { key: "doubaowork", label: dict.srcDoubaowork },
+        { key: "dsh", label: dict.srcDsh },
       ];
       return `
         <div class="source-tabs" role="tablist">
@@ -5415,6 +5484,7 @@
       pState?.detected_path || "",
       pState?.last_error || "",
       snap?.plan || "",
+      snap?.balance,
       snap?.fetched_at || "",
       groups,
     ]);
@@ -5427,7 +5497,7 @@
       state.lastPoolsRenderKey = poolsRenderKey;
       poolsCard.dataset.provider = activePid;
 
-      const balInfo = getMinimaxBalanceInfo(snap);
+      const balInfo = getBalanceInfo(snap);
       if (isProviderNeedsLogin(pState)) {
         const loginDesc =
           state.lang === "zh"
@@ -5463,7 +5533,7 @@
             : String(snap?.plan || (isTeam ? "Team" : "API Key")).trim() ||
               (isTeam ? "Team" : "API Key");
         const stateTitle = isBalance
-          ? dict.apiBalanceTitle
+          ? (snap.balance ? dict.cashBalance : dict.apiBalanceTitle)
           : isLocalOnly
             ? dict.localOnlyTitle
             : isTeam
@@ -5472,7 +5542,7 @@
                 ? dict.apiKeyTitle
                 : planLabel;
         const stateDesc = isBalance
-          ? dict.apiBalanceDesc
+          ? (snap.balance ? `${dict.bonusBalance} · ${balInfo.bonus || "—"}` : dict.apiBalanceDesc)
           : isLocalOnly
             ? getLocalOnlyDesc(activePid, dict)
             : isTeam
@@ -7010,7 +7080,7 @@
       const snap = pState?.snapshot;
       const primary = getPrimaryGroup(snap, activePid);
       const hasModeCard = Boolean(
-        isMinimaxBalanceMode(snap) ||
+        isBalanceMode(snap) ||
           isApiKeyMode(snap) ||
           isTeamNoPersonalQuota(snap) ||
           isLocalTokenOnlyMode(snap)
@@ -9670,6 +9740,7 @@
     const qoderVal = ($("opt-qoder-path")?.value || "").trim();
     const traeVal = ($("opt-trae-path")?.value || "").trim();
     const commandcodeVal = ($("opt-commandcode-path")?.value || "").trim();
+    const dshVal = ($("opt-dsh-path")?.value || "").trim();
     state.dirtyPathInputs.clear();
     await saveSettingsPatch({
       custom_agy_path: agyVal || null,
@@ -9682,6 +9753,7 @@
       custom_qoder_path: qoderVal || null,
       custom_trae_path: traeVal || null,
       custom_commandcode_path: commandcodeVal || null,
+      custom_dsh_path: dshVal || null,
     });
   }
 
@@ -10415,6 +10487,7 @@
       "opt-qoder-path",
       "opt-trae-path",
       "opt-commandcode-path",
+      "opt-dsh-path",
     ].forEach((id) => {
       const el = $(id);
       if (el) {

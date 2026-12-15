@@ -33,13 +33,14 @@ use crate::codebuddy_quota;
 use crate::codex_quota;
 use crate::commandcode_quota;
 use crate::desktop_usage;
+use crate::dsh_quota;
 use crate::grok_quota;
 use crate::kimi_quota;
 use crate::minimax_quota;
 use crate::qoder_quota;
 use crate::storage::{
     self, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY, PROVIDER_CODEX,
-    PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
+    PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
     PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
 };
 use crate::token_index::ScanRoots;
@@ -105,6 +106,7 @@ fn expected_parser_version(provider: &str) -> i64 {
         PROVIDER_QODER => 2,
         PROVIDER_TRAE => 1,
         PROVIDER_COMMANDCODE => 2,
+        PROVIDER_DSH => 2,
         _ => 2,
     }
 }
@@ -112,7 +114,7 @@ fn expected_parser_version(provider: &str) -> i64 {
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default)]
 pub struct RequestMetricsQuery {
-    /// "all" or one of the 7 provider IDs.
+    /// "all" or an individual provider ID.
     pub provider: Option<String>,
     /// Providers hidden by the user (excluded when `provider == "all"`).
     pub hidden_providers: Vec<String>,
@@ -950,6 +952,11 @@ enum ParseJob {
         stamp: FileSyncStamp,
         path: PathBuf,
     },
+    Dsh {
+        file_key: String,
+        stamp: FileSyncStamp,
+        path: PathBuf,
+    },
     CommandCode {
         file_key: String,
         stamp: FileSyncStamp,
@@ -1278,6 +1285,18 @@ fn prepare_sync_batches(
         }
     }
 
+    let mut dsh_candidates = Vec::new();
+    if let Some(root) = &roots.dsh_sessions_dir {
+        let ver = expected_parser_version(PROVIDER_DSH);
+        for path in dsh_quota::candidates(root, cutoff_sys) {
+            let file_key = format!("dsh:{}", path.to_string_lossy());
+            if let Some(stamp) = build_stamp(&path, None, ver, scan_now_secs) {
+                seen_file_keys.insert(file_key.clone());
+                dsh_candidates.push((file_key, stamp, path));
+            }
+        }
+    }
+
     // When running a short-horizon scan (< RETENTION_DAYS), only prune missing files whose last
     // observed mtime fell inside the collector window so older 3..35d indexed files stay intact.
     let stale_file_keys: Vec<String> = existing
@@ -1310,6 +1329,17 @@ fn prepare_sync_batches(
                 stamp,
                 path,
             });
+        }
+    }
+
+    // DSH appends to one generation. If a log disappears, a surviving
+    // fork can become the owner of a request previously attributed to it.
+    if !dsh_candidates.is_empty() {
+        let deleted = stale_file_keys.iter().any(|k| k.starts_with("dsh:"));
+        for (file_key, stamp, path) in dsh_candidates {
+            if deleted || !stamp_unchanged(existing.get(&file_key), &stamp) {
+                jobs.push(ParseJob::Dsh { file_key, stamp, path });
+            }
         }
     }
 
@@ -1936,6 +1966,45 @@ fn run_parse_job(job: ParseJob, cutoff_ms: i64) -> ParsedFileBatch {
             ParsedFileBatch {
                 file_key,
                 provider: PROVIDER_TRAE,
+                stamp,
+                events,
+                commit_stamp: true,
+            }
+        }
+        ParseJob::Dsh { file_key, stamp, path } => {
+            let events = dsh_quota::parse_file(&path).turns.into_iter()
+                .filter(|t| t.ts_ms >= cutoff_ms)
+                .map(|turn| {
+                    let totals = turn.event.totals;
+                    let latency_ms = turn.start_ms.and_then(|start| {
+                        clamp_latency(start, turn.ts_ms, MAX_PLAUSIBLE_LATENCY_MS)
+                    });
+                    ParsedRequestEvent {
+                        request_id: format!("dsh:{}", turn.id),
+                        provider: PROVIDER_DSH,
+                        source: PROVIDER_DSH,
+                        model: turn.event.model,
+                        ts_ms: turn.ts_ms,
+                        input_tokens: totals.input_tokens,
+                        cached_input_tokens: totals.cached_input_tokens,
+                        output_tokens: totals.output_tokens,
+                        reasoning_tokens: totals.reasoning_tokens,
+                        total_tokens: totals.total_tokens,
+                        latency_ms,
+                        ttft_ms: None,
+                        decode_ms: None,
+                        // step/start precedes request preparation in Harness.
+                        timing_precision: if latency_ms.is_some() {
+                            PRECISION_ESTIMATED
+                        } else {
+                            PRECISION_NONE
+                        },
+                        model_calls: 1,
+                    }
+                }).collect();
+            ParsedFileBatch {
+                file_key,
+                provider: PROVIDER_DSH,
                 stamp,
                 events,
                 commit_stamp: true,
@@ -8367,6 +8436,53 @@ mod tests {
 
         drop(conn);
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn dsh_metrics_ignore_stream_duplicates_and_deduplicate_forks() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path();
+        let sessions = home.join(".dsh/sessions/project");
+        let end = Utc::now().timestamp_millis() - 2000;
+        let start = serde_json::json!({
+            "type": "step/start", "time": end - 500, "data": {"turn": 1, "step": 1}
+        });
+        let row = serde_json::json!({
+            "type": "assistant/message", "time": end,
+            "data": {
+                "turn": 1, "step": 1,
+                "message": {"id": "m1", "source": {"model": "deepseek-pro"}},
+                "usage": {"inputTokens": 20, "cacheReadTokens": 60, "outputTokens": 10},
+                "stream": [{"type":"chunk","chunk":{"type":"usage","usage":{"inputTokens":20,"outputTokens":2}}}]
+            }
+        });
+        let summary = serde_json::json!({
+            "type": "compaction/summary", "time": end + 100,
+            "data": {
+                "compactionId": "c1", "llmStreamCall": true, "model": "summary-model",
+                "usage": {"inputTokens": 80000, "outputTokens": 500, "totalTokens": 80500},
+                "shadowedTokenCount": 70000
+            }
+        });
+        for id in ["original", "fork"] {
+            let dir = sessions.join(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("session.v4.jsonl"), format!("{start}\n{row}\n{summary}")).unwrap();
+        }
+        let mgr = RequestMetricsManager::with_config(home.join("metrics.db"), ScanRoots::under_home(home));
+        let report = mgr.query(&RequestMetricsQuery {
+            provider: Some("dsh".into()), range: Some("7d".into()), force: true,
+            ..Default::default()
+        }).unwrap();
+        assert_eq!(report.summary.total_requests, 2);
+        let message = report.rows.iter().find(|r| r.model == "deepseek-pro").unwrap();
+        assert_eq!(message.total_tokens, 90);
+        assert_eq!(message.latency_ms, Some(500));
+        assert_eq!(message.timing_precision, PRECISION_ESTIMATED);
+        let summary = report.rows.iter().find(|r| r.model == "summary-model").unwrap();
+        assert_eq!(summary.total_tokens, 80500);
+        assert_eq!(summary.latency_ms, None);
+        assert_eq!(summary.timing_precision, PRECISION_NONE);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 <h1 align="center">VibeBar</h1>
 
 <p align="center">
-  <strong>零 OAuth、零封号风险的跨平台 AI 编程 CLI 桌面与托盘监控器 —— 支持 10 款官方 CLI 与 2 款桌面助手（6 款实时额度、6 款仅本地统计）、文件级增量 Token 与缓存命中分析、单次请求测速、热力图分享卡片及验签在线更新。</strong>
+  <strong>零 OAuth、零封号风险的跨平台 AI 编程 CLI 桌面与托盘监控器 —— 支持 11 款官方 CLI 与 2 款桌面助手（6 款实时额度、1 款按量余额、6 款仅本地统计）、文件级增量 Token 与缓存命中分析、单次请求测速、热力图分享卡片及验签在线更新。</strong>
 </p>
 
 <p align="center">
@@ -57,6 +57,10 @@
       <img src="./ui/icons/commandcode-color.svg" width="28" height="28" alt="Command Code" /><br />
       <strong>Command Code</strong><br /><sub><code>command-code</code></sub>
     </td>
+    <td align="center" width="144">
+      <img src="./ui/icons/dsh-color.svg" width="28" height="28" alt="DeepSeek Harness" /><br />
+      <strong>DeepSeek Harness</strong><br /><sub><code>dsh</code></sub>
+    </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
@@ -90,7 +94,7 @@
 ## 核心特性
 
 - **原生 Rust + Tauri v2**：零 `node_modules`、零前端打包器、约 11 MB 轻量体积，macOS 版经 Developer ID 签名与 Apple 公证（支持 Windows x64 / ARM64 与 Linux x64）；支持独立 Dock/任务栏桌面应用与后台托盘常驻（可选仅托盘模式）、浅色/深色/跟随系统主题，配合持久化本地缓存实现秒开即显。
-- **10 款官方 CLI 与 2 款桌面助手统一侧栏（支持自定义隐藏）**：支持 **Google Antigravity (`agy` · `gemini`)**、**OpenAI Codex (`codex`)**、**Anthropic Claude Code (`claude`)**、**xAI Grok (`grok`)**、**Kimi Code (`kimi`)** 与 **MiniMax (`mmx`)** 实时额度 + 离线 Token，同时支持 **CodeBuddy (`codebuddy`)**、**Qoder / Qoder CN (`qodercli`)**、**TRAE CLI (`traecli`)** 与 **Command Code (`command-code`)** 纯离线本地 Token 与请求测速。**WorkBuddy** 和 **豆包工作** 可独立查看桌面端本地用量。全新安装默认展示 Antigravity、Codex、Claude Code 及本机已检测到的来源，其余可通过 **+ 添加更多来源** 或 **设置 → 显示数据来源**（含「隐藏未检测到的来源」）随时增删。
+- **11 款官方 CLI 与 2 款桌面助手统一侧栏（支持自定义隐藏）**：支持 **Google Antigravity (`agy` · `gemini`)**、**OpenAI Codex (`codex`)**、**Anthropic Claude Code (`claude`)**、**xAI Grok (`grok`)**、**Kimi Code (`kimi`)** 与 **MiniMax (`mmx`)** 实时额度 + 离线 Token、**DeepSeek Harness (`dsh`)** 账户余额与本地会话用量，同时支持 **CodeBuddy (`codebuddy`)**、**Qoder / Qoder CN (`qodercli`)**、**TRAE CLI (`traecli`)** 与 **Command Code (`command-code`)** 纯离线本地 Token 与请求测速。**WorkBuddy** 和 **豆包工作** 可独立查看桌面端本地用量。全新安装默认展示 Antigravity、Codex、Claude Code 及本机已检测到的来源，其余可通过 **+ 添加更多来源** 或 **设置 → 显示数据来源**（含「隐藏未检测到的来源」）随时增删。
 - **统一文件级增量 Token 索引与 >30 天留存引导（不伤机器性能）**：采用 zstd 压缩的文件级增量索引（`token-index-v1.json.zst`），基于 `(mtime, size)` 精确跳过未变动的历史会话文件，并支持超过 25 天的历史数据按日压实归档（即便 Claude Code / Gemini CLI 30 天自动清理旧日志也不会丢失已统计历史），**最多 4 线程温和并发**、**Single-Flight 合并**、**150 秒新鲜度 TTL**、**空闲 0 写盘**。概览（今日/7D/30D/180D）、模型详情排行（支持直接切换 今日/7D/30D/180D）、分享热力图（30D/90D/180D）与顶栏今日统计共用同一套索引，内置纯只读的 **>30 天 CLI 会话留存检测与引导**（Claude Code / Gemini CLI / CodeBuddy / Qoder）。
 - **单次请求测速与 TTFT 基准（「请求」页）**：纯离线解析每次请求的 tok/s、TTFT、总耗时与缓存命中率，拆清 **端到端 / 流式吐字** 双测速口径，支持 `近15m` / `近20次` 实时速、时段柱状图下钻、异常筛选与 15 秒静默增量刷新。
 - **macOS 顶部状态栏显示（额度 + 今日 Token）**：支持 **关闭 / 额度 / Token / 额度+Token** 四档切换，可实时展示所有 CLI 今日 Token 总消耗（与「全部 → 今日」完全一致）。
@@ -127,6 +131,7 @@ VibeBar **绝不向任何 AI 厂商发起 HTTP 请求**，也**不读取系统�
 | <img src="./ui/icons/qoder-color.svg" width="16" height="16" align="absmiddle" alt="Qoder" /> **阿里 Qoder / Qoder CN** | `qodercli` | 离线本地统计模式：仅通过 `qodercli --version` / `qoderclicn --version` 校验本机 CLI（不调用厂商额度接口）。 | `~/.qoder-cn/projects/` 与 `~/.qoder/projects/`（支持精确用量与托管模型内容长度估算，只读 `sessionMigration.sqlite` 避免外部导入记录重复统计） |
 | <img src="./ui/icons/trae-color.svg" width="16" height="16" align="absmiddle" alt="TRAE CLI" /> **字节 TRAE CLI** | `traecli` | 离线本地统计模式：通过 `--version` 识别 `traecli` / `trae-cli` / `traex`（避开 IDE `trae` 启动器，不调用厂商额度接口）。 | `~/.trae/cli/sessions/` 与 `archived_sessions/`（支持 `.jsonl` 与 `.jsonl.zst`，兼容 `TRAECLI_HOME`） |
 | <img src="./ui/icons/commandcode-color.svg" width="16" height="16" align="absmiddle" alt="Command Code" /> **Command Code** | `command-code` | 离线本地统计模式：带 `CMD_LOCAL_ONLY=1` 调用 `command-code --version` 校验本机 CLI（不调用厂商额度接口）。 | `~/.commandcode/projects/`（解析 `/rewind` 活跃分支、`/fork` 跨文件去重及缓存口径归一化） |
+| <img src="./ui/icons/dsh-color.svg" width="16" height="16" align="absmiddle" alt="DeepSeek Harness" /> **DeepSeek Harness** | `dsh` | 官方 CLI 在临时目录调用账户服务 `getBalance()`，按币种分开展示充值余额和赠金。CLI 对登录记录的原子替换仅作用于临时文件链接。 | `$DSH_HOME/sessions`（默认 `~/.dsh/sessions`）中每个会话最新的 JSONL 或 Zstandard 日志。分叉共享的请求只计一次，按会话自身新增用量统计会话数。计入有用量记录的重试和上下文压缩请求，耗时由日志估算。 |
 | <img src="./ui/icons/workbuddy-color.png" width="16" height="16" alt="" /> **腾讯 WorkBuddy** | 桌面端 | 仅本地统计，与 CodeBuddy 分开。 | 读取 `~/.workbuddy/projects/**/*.jsonl` 的 `message.usage`，为空时回退到 `providerData.rawUsage`，从 `workbuddy.db` 的 `sessions` 表补充模型名。输入已含缓存命中，按记录 ID 去重。 |
 | <img src="./ui/icons/doubaowork-color.png" width="16" height="16" alt="" /> **豆包工作** | 桌面端 | 仅统计可捕获的输入 Token。 | 只读 DoubaoWork 各配置目录中 `chrome_doubaowork-chat_0`、`chrome_doubao-chat_0` 两种 IndexedDB 的 WAL、表文件和同名 `.blob`。同一回复的每种上下文用量组合计一次。 |
 
@@ -139,7 +144,7 @@ VibeBar **绝不向任何 AI 厂商发起 HTTP 请求**，也**不读取系统�
 ## 配置 CLI 或桌面助手
 
 > [!IMPORTANT]
-> 只需安装你使用的工具。查询实时额度时，请先在对应的官方 CLI 登录。WorkBuddy 和豆包工作只需桌面端生成的本地日志。可在 **设置 → 显示数据来源** 中按需开启或隐藏。
+> 只需安装你使用的工具。查询实时额度和 API 余额时，请先在对应的官方 CLI 登录。WorkBuddy 和豆包工作只需桌面端生成的本地日志。可在 **设置 → 显示数据来源** 中按需开启或隐藏。
 
 1. **Google Antigravity (`agy`)** — 前往 [antigravity.google](https://antigravity.google) 安装，终端运行 `agy` 登录并验证 `/usage`。
 2. **OpenAI Codex (`codex`)** — `npm i -g @openai/codex && codex login`（Windows 同步自动识别 Microsoft Store / Codex Desktop CLI）
@@ -151,10 +156,20 @@ VibeBar **绝不向任何 AI 厂商发起 HTTP 请求**，也**不读取系统�
 8. **阿里 Qoder / Qoder CN (`qodercli`)** — `curl -fsSL https://qoder.com/install | bash`（Windows：`irm https://qoder.com/install.ps1 | iex`）*（离线本地 Token 统计）*
 9. **字节 TRAE CLI (`traecli`)** — `curl -fsSL https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/install_v2.sh | sh`（Windows：`irm https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/install_v2.ps1 | iex`）*（离线本地 Token 统计）*
 10. **Command Code (`command-code`)** — `npm i -g command-code@latest && cmd login`（Windows 为 `cmdc login`）*（离线本地 Token 统计）*
-11. **[腾讯 WorkBuddy](https://www.codebuddy.cn/docs/enterprise/215235198401355776)** — 在桌面端发起一次本地任务。只安装 `codebuddy` 不会产生 WorkBuddy 日志。会话当前使用的上下文和窗口上限不计入累计用量。
-12. **[豆包工作](https://www.doubao.com/work)** — 保持 VibeBar 运行，再到豆包工作桌面端发起任务。macOS 检测 `~/Library/Application Support/DoubaoWork/<profile>`，Windows 检测 `%LOCALAPPDATA%\DoubaoWork\User Data\<profile>`。独立的 `doubao` 命令行会话不在此范围内。
+11. **DeepSeek Harness (`dsh`)** — 安装桌面版，或执行 `npm i -g @deepseek-ai/dsh` 后运行 `dsh web`。在 Harness 中登录 DeepSeek 账号即可查看平台余额。仅配置 API Key 时仍可离线统计用量。余额属于已登录的平台账号，可能涵盖其他应用的消费。
+12. **[腾讯 WorkBuddy](https://www.codebuddy.cn/docs/enterprise/215235198401355776)** — 在桌面端发起一次本地任务。只安装 `codebuddy` 不会产生 WorkBuddy 日志。会话当前使用的上下文和窗口上限不计入累计用量。
+13. **[豆包工作](https://www.doubao.com/work)** — 保持 VibeBar 运行，再到豆包工作桌面端发起任务。macOS 检测 `~/Library/Application Support/DoubaoWork/<profile>`，Windows 检测 `%LOCALAPPDATA%\DoubaoWork\User Data\<profile>`。独立的 `doubao` 命令行会话不在此范围内。
 
 两个桌面来源均可从侧栏或设置中开启。它们不查询 5 小时或每周订阅额度，也不估算请求耗时。豆包工作有数据目录时，VibeBar 每 3 秒检查变化，从 `context_window_usage` 读取输入量，分项为系统提示、消息、技能和工具，排除窗口容量。客户端未披露的输出和缓存量显示为 0。任务结束后记录可能被清除，启动前或两次扫描之间已清除的记录无法恢复。VibeBar 在自己的数据目录中保留 `doubaowork-usage.sqlite`，仅含散列标识、时间、模型和输入量。格式参考 [token-watcher 的桌面采集器](https://github.com/luwill/token-watcher/tree/main/src/collectors)。
+
+Harness 的缓存明细不完整时，VibeBar 保留模型报告的 Token 总数。未分类的部分只计入总量，因此各项明细之和可能小于总数。
+
+<details>
+<summary>查看 DeepSeek Harness 余额和用量（模拟数据）</summary>
+
+![DeepSeek Harness](./assets/readme/dsh.zh-CN.png)
+
+</details>
 
 <details>
 <summary>查看 WorkBuddy 和豆包工作的界面示例（模拟数据）</summary>
@@ -191,8 +206,8 @@ VibeBar **绝不向任何 AI 厂商发起 HTTP 请求**，也**不读取系统�
    负责系统托盘与 macOS 顶栏显示、多屏 DPI 浮窗定位、不抢焦点的低余额桌面浮窗、`sys-locale` 自动中英双语、基于 `Condvar` 的低频额度调度器（默认**智能随机梯度刷新**，支持固定周期与零唤醒手动模式），以及带系统代理自适应的 Ed25519 验签在线更新。
 2. **统一文件级增量索引、请求测速与留存检测引擎（`token_index.rs`、`token_usage.rs`、`request_metrics.rs`、`retention_audit.rs`）**
    维护单份 zstd 压缩文件戳索引（`token-index-v1.json.zst`）并支持 25 天按日压实归档，由概览、模型详情、分享热力图（SWR 缓存秒开 + `heatmap-scan-progress` 实时进度）与顶栏今日统计共用；严格限定 4 线程工作池、Single-Flight 合并、150s 新鲜度 TTL 与空闲 0 写盘，同时提供单次请求 tok/s &amp; TTFT 离线分析与纯只读 >30 天留存配置检测。
-3. **零 OAuth 官方 CLI 适配器（`pty_quota.rs`、`codex_quota.rs`、`claude_quota.rs`、`grok_quota.rs`、`kimi_quota.rs`、`minimax_quota.rs`、`codebuddy_quota.rs`、`qoder_quota.rs`、`trae_quota.rs`、`commandcode_quota.rs`）**
-   分别通过跨平台 PTY/VT100、stdio JSON-RPC/ACP、官方 CLI 结构化 JSON 与本地离线日志扫描对接 10 款原版 CLI 和 2 款桌面助手，具备严格超时与 RAII 进程组清理保护。
+3. **零 OAuth 官方 CLI 适配器（`pty_quota.rs`、`codex_quota.rs`、`claude_quota.rs`、`grok_quota.rs`、`kimi_quota.rs`、`minimax_quota.rs`、`codebuddy_quota.rs`、`qoder_quota.rs`、`trae_quota.rs`、`commandcode_quota.rs`、`dsh_quota.rs`）**
+   分别通过跨平台 PTY/VT100、stdio JSON-RPC/ACP、官方 CLI 结构化 JSON 与本地离线日志扫描对接 11 款原版 CLI 和 2 款桌面助手，具备严格超时与 RAII 进程组清理保护。
 4. **零 OAuth 信任边界（Trust Wall）**
    所有钥匙串读取、OAuth 刷新、User-Agent、TLS 指纹与 AI 厂商后端通信 **100% 留在各官方原版 CLI 内部**。
 

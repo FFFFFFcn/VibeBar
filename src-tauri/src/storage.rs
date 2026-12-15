@@ -25,6 +25,7 @@ pub const PROVIDER_TRAE: &str = "trae";
 pub const PROVIDER_COMMANDCODE: &str = "commandcode";
 pub const PROVIDER_WORKBUDDY: &str = "workbuddy";
 pub const PROVIDER_DOUBAOWORK: &str = "doubaowork";
+pub const PROVIDER_DSH: &str = "dsh";
 pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_ANTIGRAVITY,
     PROVIDER_CODEX,
@@ -38,6 +39,7 @@ pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_COMMANDCODE,
     PROVIDER_WORKBUDDY,
     PROVIDER_DOUBAOWORK,
+    PROVIDER_DSH,
 ];
 
 /// Core global CLIs shown by default on a fresh install; additional providers are
@@ -77,6 +79,7 @@ pub fn normalize_provider(raw: &str) -> &'static str {
         "doubaowork" | "doubao-work" => PROVIDER_DOUBAOWORK,
         "qoder" | "qodercli" | "qodercn" | "qoderclicn" | "qoder-cn" => PROVIDER_QODER,
         "trae" | "traecli" | "trae-cli" | "traex" => PROVIDER_TRAE,
+        "dsh" | "deepseek" | "deepseek-harness" => PROVIDER_DSH,
         "commandcode" | "command-code" | "cmdc" => PROVIDER_COMMANDCODE,
         _ => PROVIDER_ANTIGRAVITY,
     }
@@ -211,6 +214,8 @@ pub struct AppSettings {
     pub custom_trae_path: Option<String>,
     /// Optional explicit path to the official `command-code` (Command Code) binary.
     pub custom_commandcode_path: Option<String>,
+    /// Optional path to the official DeepSeek Harness CLI.
+    pub custom_dsh_path: Option<String>,
     /// Show compact percentage next to the macOS menu bar icon.
     pub show_tray_title: bool,
     /// Show today's total local token usage (all CLIs) next to the macOS menu bar icon.
@@ -264,6 +269,7 @@ impl Default for AppSettings {
             custom_qoder_path: None,
             custom_trae_path: None,
             custom_commandcode_path: None,
+            custom_dsh_path: None,
             show_tray_title: true,
             show_tray_tokens: false,
             tray_provider: "active".to_string(),
@@ -321,6 +327,7 @@ impl AppSettings {
         self.custom_qoder_path = sanitize_optional_path(self.custom_qoder_path);
         self.custom_trae_path = sanitize_optional_path(self.custom_trae_path);
         self.custom_commandcode_path = sanitize_optional_path(self.custom_commandcode_path);
+        self.custom_dsh_path = sanitize_optional_path(self.custom_dsh_path);
         self.alert_thresholds = sanitize_thresholds(self.alert_thresholds);
         self.update_proxy_mode = normalize_update_proxy_mode(&self.update_proxy_mode).to_string();
         self.update_custom_proxy = sanitize_optional_path(self.update_custom_proxy);
@@ -397,6 +404,7 @@ fn cache_filename_for(provider: &str) -> Option<&'static str> {
         PROVIDER_COMMANDCODE => Some("last-quota-commandcode.json"),
         PROVIDER_WORKBUDDY => Some("last-quota-workbuddy.json"),
         PROVIDER_DOUBAOWORK => Some("last-quota-doubaowork.json"),
+        PROVIDER_DSH => Some("last-quota-dsh.json"),
         _ => None,
     }
 }
@@ -419,6 +427,7 @@ fn token_cache_filename_for(provider_filter: &str) -> &'static str {
         PROVIDER_COMMANDCODE => "last-tokens-commandcode.json",
         PROVIDER_WORKBUDDY => "last-tokens-workbuddy.json",
         PROVIDER_DOUBAOWORK => "last-tokens-doubaowork.json",
+        PROVIDER_DSH => "last-tokens-dsh.json",
         _ => "last-tokens-all.json",
     }
 }
@@ -569,6 +578,7 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_COMMANDCODE => PROVIDER_COMMANDCODE,
         PROVIDER_WORKBUDDY => PROVIDER_WORKBUDDY,
         PROVIDER_DOUBAOWORK => PROVIDER_DOUBAOWORK,
+        PROVIDER_DSH => PROVIDER_DSH,
         _ => return None,
     };
     let file_name = cache_filename_for(normalized)?;
@@ -886,6 +896,7 @@ mod tests {
                 "commandcode".to_string(),
                 "workbuddy".to_string(),
                 "doubaowork".to_string(),
+                "dsh".to_string(),
             ],
             ..AppSettings::default()
         }
@@ -903,7 +914,8 @@ mod tests {
                 "trae",
                 "commandcode",
                 "workbuddy",
-                "doubaowork"
+                "doubaowork",
+                "dsh"
             ]
         );
         assert_eq!(all_hidden.active_provider, "codex");

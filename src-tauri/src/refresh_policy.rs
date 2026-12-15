@@ -230,7 +230,7 @@ pub fn lowest_remaining_across_providers<'a>(
 /// Ignores `resets_in` countdown strings so passive time passing counts as idle.
 pub fn quota_usage_changed(prev: &QuotaSnapshot, next: &QuotaSnapshot) -> bool {
     const EPS: f64 = 0.01;
-    if prev.groups.len() != next.groups.len() {
+    if prev.balance != next.balance || prev.groups.len() != next.groups.len() {
         return true;
     }
     for (a, b) in prev.groups.iter().zip(next.groups.iter()) {
@@ -267,6 +267,7 @@ mod tests {
             provider: "antigravity".to_string(),
             source: "official_agy_cli_usage".to_string(),
             agy_binary: "/bin/agy".to_string(),
+            balance: None,
             cli_version: Some("1.5.21".to_string()),
             account: None,
             plan: None,

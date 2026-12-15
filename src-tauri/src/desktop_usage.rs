@@ -139,6 +139,7 @@ impl Roots {
             source: format!("{provider}_desktop_local"),
             agy_binary: path.to_string_lossy().into_owned(),
             cli_version: None,
+            balance: None,
             account: None,
             plan: Some("Local Tokens".into()),
             fetched_at: Utc::now().to_rfc3339(),

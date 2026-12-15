@@ -436,6 +436,7 @@ mod tests {
             provider: provider.to_string(),
             source: format!("official-{provider}-cli"),
             agy_binary: format!("/usr/local/bin/{provider}"),
+            balance: None,
             cli_version: Some("1.5.21".to_string()),
             account: Some("dev@example.com".to_string()),
             plan: Some("Pro".to_string()),

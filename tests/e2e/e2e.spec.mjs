@@ -224,6 +224,28 @@ function installMockTauriInitScript(mockOptions = {}) {
       cooldown_remaining_secs: null,
       detected_path: "/usr/local/bin/command-code",
     },
+    dsh: {
+      provider: "dsh",
+      snapshot: {
+        provider: "dsh",
+        source: opts.dshSignedOut ? "official_dsh_cli_local" : "official_dsh_cli",
+        agy_binary: "/usr/local/bin/dsh",
+        cli_version: "0.3.0",
+        account: null,
+        plan: opts.dshSignedOut ? null : "API Balance",
+        balance: opts.dshSignedOut ? null : opts.dshBalance ?? {
+          recharge: [{ currency: "CNY", balance: "42.1875000000000000" }, { currency: "USD", balance: "0E-16" }],
+          bonus: [{ currency: "CNY", balance: "7.50" }],
+        },
+        fetched_at: nowIso,
+        cached: false,
+        groups: [],
+      },
+      refreshing: false,
+      last_error: null,
+      cooldown_remaining_secs: null,
+      detected_path: "/usr/local/bin/dsh",
+    },
   };
 
   for (const [id, dir] of [
@@ -298,6 +320,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     custom_qoder_path: null,
     custom_trae_path: null,
     custom_commandcode_path: null,
+    custom_dsh_path: null,
     show_tray_title: true,
     show_tray_tokens: true,
     tray_provider: "active",
@@ -389,6 +412,8 @@ function installMockTauriInitScript(mockOptions = {}) {
         commandcode_tokens: 0,
         workbuddy_tokens: 3200 * wave,
         doubaowork_tokens: 321 * wave,
+        dsh_tokens: 1_500 * wave * scale,
+        dsh: makeTotals(800 * wave * scale, 500 * wave * scale, 200 * wave * scale, 0, wave, 0),
         totals: tot,
         antigravity: agyTok,
         gemini: zeroTok(),
@@ -409,11 +434,11 @@ function installMockTauriInitScript(mockOptions = {}) {
 
   const makeRangeSummary = (mult, days = 7, provider = "all") => {
     const daily = makeCalendarDaily(days, 1);
-    const desktop = {};
-    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"]]) {
+    const bySource = {};
+    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"], ["dsh", "deepseek-flash"]]) {
       const sum = (key) => daily.reduce((n, day) => n + day[id][key], 0);
       const totals = makeTotals(sum("input_tokens"), sum("cached_input_tokens"), sum("output_tokens"), 0, sum("turns"), 0);
-      desktop[id] = totals;
+      bySource[id] = totals;
       if (provider === id) {
         return {
           [id]: totals, totals,
@@ -422,10 +447,10 @@ function installMockTauriInitScript(mockOptions = {}) {
         };
       }
     }
-    return makeCombinedSummary(mult, desktop, daily);
+    return makeCombinedSummary(mult, bySource, daily);
   };
 
-  const makeCombinedSummary = (mult, desktop, daily) => ({
+  const makeCombinedSummary = (mult, bySource, daily) => ({
     totals: makeTotals(120_000 * mult, 980_000 * mult, 45_000 * mult, 12_000 * mult, 48 * mult, 6 * mult),
     antigravity: makeTotals(60_000 * mult, 520_000 * mult, 22_000 * mult, 6_000 * mult, 20 * mult, 2 * mult),
     gemini: makeTotals(0, 0, 0, 0, 0, 0),
@@ -437,7 +462,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     codebuddy: makeTotals(0, 0, 0, 0, 0, 0),
     qoder: makeTotals(4_000 * mult, 18_000 * mult, 1_200 * mult, 300 * mult, 3 * mult, 0),
     trae: makeTotals(3_500 * mult, 14_000 * mult, 1_100 * mult, 400 * mult, 2 * mult, 0),
-    ...desktop,
+    ...bySource,
     commandcode: makeTotals(2_500 * mult, 9_000 * mult, 900 * mult, 150 * mult, 2 * mult, 0),
     models: [
       {
@@ -470,6 +495,11 @@ function installMockTauriInitScript(mockOptions = {}) {
         source: "commandcode",
         totals: makeTotals(2_500 * mult, 9_000 * mult, 900 * mult, 150 * mult, 2 * mult, 0),
       },
+      {
+        model: "deepseek-flash",
+        source: "dsh",
+        totals: bySource.dsh,
+      },
     ],
     daily,
   });
@@ -489,6 +519,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     qoder_sessions: 4,
     trae_sessions: 3,
     commandcode_sessions: 2,
+    dsh_sessions: 8,
     workbuddy_sessions: 8,
     doubaowork_sessions: 6,
     today: makeRangeSummary(1, 1, providerFilter),
@@ -499,7 +530,7 @@ function installMockTauriInitScript(mockOptions = {}) {
   const makeHeatmapReport = () => {
     const baseNow = new Date(nowMs);
     return {
-      schema_version: 8,
+      schema_version: 10,
       today: todayStr,
       days_scanned: 189,
       scanned_at: nowIso,
@@ -550,6 +581,7 @@ function installMockTauriInitScript(mockOptions = {}) {
           commandcode: ccTok,
           workbuddy: makeTotals(1000, 2000, 200, 0, 1, 0),
           doubaowork: makeTotals(321, 0, 0, 0, 1, 0),
+          dsh: makeTotals(800 * base, 500 * base, 200 * base, 0, base, 0),
         };
       }),
       models_30d: makeRangeSummary(18, 30).models,
@@ -1100,6 +1132,12 @@ function installMockTauriInitScript(mockOptions = {}) {
               weekly: { remaining_percent: 78, resets_in: "4d 6h" },
               five_hour: { remaining_percent: 84, resets_in: "2h 15m" },
               mode_kind: "quota",
+              ...(opts.hoverDsh ? {
+                provider: "dsh", provider_name: "DeepSeek Harness",
+                mode_kind: "balance", plan: "API Balance", group_name: null,
+                primary_remaining_percent: null, weekly: null, five_hour: null,
+                balance: providers.dsh.snapshot.balance,
+              } : {}),
               refreshing: false,
               stale: Boolean(opts.hoverStale || opts.hoverErrorHint),
               error_hint: opts.hoverErrorHint || null,
@@ -1594,7 +1632,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       const shareRailClipped = await page.evaluate(() => {
         const rail = document.querySelector(".share-rail");
         const railRect = rail.getBoundingClientRect();
-        // `#share-scope-seg` intentionally scrolls horizontally across 12 sources when narrow,
+        // `#share-scope-seg` intentionally scrolls horizontally across 13 sources when narrow,
         // while the scope container itself and every range / theme / copy / save control must stay unclipped.
         const items = [
           document.querySelector("#share-scope-seg"),
@@ -1675,8 +1713,8 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       "index.html",
       { width: 984, height: 584 },
       {
-        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork"],
-        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork"],
+        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"],
+        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"],
         activeProvider: "antigravity",
         language: "zh",
       },
@@ -1690,7 +1728,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         (els) => els.map((el) => el.dataset.provider),
       );
       assert.deepEqual(visibleProviders, ["antigravity", "codex", "claude"]);
-      assert.equal(await page.textContent("#btn-manage-providers"), "+9 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+10 更多");
       await page.waitForSelector("#btn-add-more-providers:not(.hidden)");
       assert.equal(
         await page.locator("#sidebar-add-more-icons .sidebar-add-more-icon").count(),
@@ -1754,7 +1792,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
       await page.click('#provider-vis-chips [data-vis-provider="kimi"]');
       await page.waitForSelector("#prov-kimi:not(.hidden)");
-      assert.equal(await page.textContent("#btn-manage-providers"), "+8 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+9 更多");
 
       // 5. Simulate installing Antigravity CLI, return to Overview, click Re-check -> live quota gauge!
       await page.click("#prov-antigravity");
@@ -2212,6 +2250,90 @@ describe("VibeBar UI Headless Chromium E2E", () => {
     }
   });
 
+  it("shows separate DeepSeek Harness wallets and keeps offline usage when signed out", async () => {
+    for (const dshSignedOut of [false, true]) {
+      const { context, page, errors } = await openPage(
+        "index.html", { width: 984, height: 584 },
+        { activeProvider: "dsh", language: "zh", dshSignedOut },
+      );
+      try {
+        await page.waitForSelector("#view-overview:not(.hidden)");
+        const gauge = await page.innerText("#gauge-card");
+        const kpis = await page.innerText("#inline-kpis");
+        if (dshSignedOut) {
+          assert.match(gauge, /登录平台账号/);
+          assert.doesNotMatch(gauge, /¥|赠金余额/);
+          assert.match(kpis, /本地会话/);
+        } else {
+          assert.match(gauge, /¥42\.18 · \$0\.00/);
+          assert.match(gauge, /赠金余额 · ¥7\.50/);
+          assert.match(kpis, /充值余额/);
+          assert.match(kpis, /¥7\.50/);
+          assert.doesNotMatch(kpis, /5小时|周额度|无限制/);
+          assert.equal(await page.locator("#prov-bar-dsh").evaluate((el) => el.style.width), "0%");
+          await assertNoHorizontalOverflow(page, "DSH wallets");
+          await page.click('.nav-pill[data-view="models"]');
+          await page.waitForSelector("#pools-card .gauge-balance-amount");
+          assert.match(await page.innerText("#pools-card"), /赠金余额 · ¥7\.50/);
+          await page.click("#nav-overview");
+        }
+        await page.click('.scope-link-btn[data-scope="all"]');
+        await page.click('.source-pill[data-src="dsh"]');
+        await page.waitForSelector('.source-pill[data-src="dsh"].active');
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  it("distinguishes an empty Harness account from a failed lookup or signed-out state", async () => {
+    const options = { activeProvider: "dsh", language: "zh", dshBalance: { recharge: [], bonus: [] } };
+    const { context, page, errors } = await openPage("index.html", { width: 1220, height: 740 }, options);
+    try {
+      await page.waitForSelector("#view-overview:not(.hidden)");
+      assert.match(await page.innerText("#gauge-card"), /暂无钱包/);
+      assert.match(await page.innerText("#inline-kpis"), /暂无钱包/);
+      assert.equal(await page.locator("#gauge-stale-badge, #inline-kpis .critical").count(), 0);
+      assert.doesNotMatch(await page.innerText("#gauge-card"), /登录平台账号|¥|\$/);
+      assert.equal(await page.textContent('[data-share-scope="dsh"] .share-seg-label'), "DSH");
+      assert.equal(await page.textContent('[data-req-scope="dsh"] .share-seg-label'), "DSH");
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+    const tray = await openPage("hover.html", { width: 320, height: 304 }, { ...options, hoverDsh: true });
+    try {
+      assert.equal(await tray.page.innerText("#hp-primary-val"), "暂无钱包");
+      assert.deepEqual(tray.errors, []);
+    } finally {
+      await tray.context.close();
+    }
+  });
+
+  it("matches Harness decimal, sub-cent, exponent and debt display rules", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 984, height: 584 }, {
+      activeProvider: "dsh", language: "en",
+      dshBalance: {
+        recharge: [{ currency: "CNY", balance: "1.9999999999999999" }],
+        bonus: [{ currency: "USD", balance: "0.00999999" }],
+      },
+    });
+    try {
+      await page.waitForSelector("#gauge-card .gauge-balance-amount");
+      assert.match(await page.innerText("#gauge-card"), /¥1\.99/);
+      assert.match(await page.innerText("#gauge-card"), /Bonus · <\$0\.01/);
+      const result = await page.evaluate(() =>
+        ["0E-16", "1e-16", ".02", "1.999e1", "23.4567890000000000", "-.00001", "-1.005"]
+          .map((balance) => window.formatWallets([{ balance, currency: "CNY" }]))
+      );
+      assert.deepEqual(result, ["¥0.00", "<¥0.01", "¥0.02", "¥19.99", "¥23.45", "-¥0.01", "-¥1.01"]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
   it("keeps WorkBuddy independent of CodeBuddy and guides users without desktop logs", async () => {
     const { context, page, errors } = await openPage("index.html", { width: 984, height: 584 }, {
       language: "zh", activeProvider: "doubaowork", missingProviders: ["doubaowork"],
@@ -2239,6 +2361,30 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
+    }
+  });
+
+  it("marks a stale Harness balance and renders both wallets in the tray preview", async () => {
+    const cached = await openPage("index.html", { width: 984, height: 584 }, {
+      activeProvider: "dsh", language: "en",
+      staleProviders: { dsh: { last_error: "Balance unavailable", fetched_at: "2026-01-01T00:00:00Z" } },
+    });
+    try {
+      await cached.page.waitForSelector("#gauge-stale-badge");
+      assert.match(await cached.page.innerText("#gauge-card"), /Bonus · ¥7\.50/);
+      assert.deepEqual(cached.errors, []);
+    } finally {
+      await cached.context.close();
+    }
+    const tray = await openPage("hover.html", { width: 320, height: 304 }, {
+      hoverDsh: true, language: "zh",
+    });
+    try {
+      assert.match(await tray.page.innerText("#hp-primary-val"), /¥42\.18/);
+      assert.match(await tray.page.innerText("#hp-metrics"), /赠金.*¥7\.50/);
+      assert.deepEqual(tray.errors, []);
+    } finally {
+      await tray.context.close();
     }
   });
 
@@ -2292,32 +2438,33 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       // 3. Share Studio scope pills work for the local providers without overflow or runtime errors
       await page.click("#nav-share");
       await page.waitForSelector("#view-share:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"]) {
         await page.click(`#share-scope-seg [data-share-scope="${pid}"]`);
         await page.waitForSelector(`#share-scope-seg [data-share-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "share (12 providers)");
+      await assertNoHorizontalOverflow(page, "share (13 providers)");
 
       // 4. Requests view scope pills work for the local providers without overflow
       await page.click("#nav-requests");
       await page.waitForSelector("#view-requests:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"]) {
         await page.click(`#req-scope-seg [data-req-scope="${pid}"]`);
         await page.waitForSelector(`#req-scope-seg [data-req-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "requests (12 providers)");
+      await assertNoHorizontalOverflow(page, "requests (13 providers)");
 
-      // 5. Settings -> CLIs & Updates lists 12/12 visible providers and persists custom CLI paths
+      // 5. Settings -> CLIs & Updates lists 13/13 visible providers and persists custom CLI paths
       await page.click("#nav-settings");
       await page.click("#tab-settings-clis");
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
-      assert.equal(await page.textContent("#badge-visible-count"), "12/12");
+      assert.equal(await page.textContent("#badge-visible-count"), "13/13");
       await page.evaluate(() => {
         const d = document.getElementById("cli-paths-disclosure");
         if (d) d.open = true;
       });
       await page.fill("#opt-qoder-path", "/opt/bin/qodercli");
       await page.fill("#opt-trae-path", "/opt/bin/traecli");
+      await page.fill("#opt-dsh-path", "/opt/bin/dsh");
       await page.fill("#opt-commandcode-path", "/opt/bin/command-code");
       await page.click("#btn-save-paths");
       const lastSaved = await page.evaluate(() => {
@@ -2326,6 +2473,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       });
       assert.equal(lastSaved.custom_qoder_path, "/opt/bin/qodercli");
       assert.equal(lastSaved.custom_trae_path, "/opt/bin/traecli");
+      assert.equal(lastSaved.custom_dsh_path, "/opt/bin/dsh");
       assert.equal(lastSaved.custom_commandcode_path, "/opt/bin/command-code");
 
       assert.deepEqual(errors, [], `New local-token providers E2E errors:\n${errors.join("\n")}`);

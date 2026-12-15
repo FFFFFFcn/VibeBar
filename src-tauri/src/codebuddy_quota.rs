@@ -479,6 +479,7 @@ pub fn fetch_codebuddy_quota(
         provider: "codebuddy".to_string(),
         source: CODEBUDDY_LOCAL_SOURCE.to_string(),
         agy_binary: binary_display,
+        balance: None,
         cli_version: Some(cli_version),
         account: None,
         plan: Some("Local Tokens".to_string()),
