@@ -13,12 +13,16 @@
     "qoder",
     "trae",
     "commandcode",
+    "workbuddy",
+    "doubaowork",
   ];
   const LOCAL_TOKEN_PROVIDERS = new Set([
     "codebuddy",
     "qoder",
     "trae",
     "commandcode",
+    "workbuddy",
+    "doubaowork",
   ]);
   const QUOTA_TRAY_PROVIDERS = [
     "antigravity",
@@ -284,6 +288,47 @@
       statusId: "cli-status-commandcode",
       installBtnId: "cli-install-commandcode",
     },
+    workbuddy: {
+      id: "workbuddy",
+      name: "WorkBuddy",
+      shortName: "WorkBuddy",
+      cliName: "WorkBuddy",
+      desktop: true,
+      iconSrc: "./icons/workbuddy-color.png",
+      engineBadge: "WorkBuddy Desktop",
+      engineBadgeZh: "WorkBuddy 桌面端",
+      poolsBadge: "Local Logs",
+      poolsBadgeZh: "本地日志",
+      logHint: "~/.workbuddy/projects · workbuddy.db",
+      localOnlyDescEn: "Reads WorkBuddy requests from ~/.workbuddy/projects and fills in missing models from workbuddy.db. Cached input is counted once.",
+      localOnlyDescZh: "从 ~/.workbuddy/projects 读取请求，用 workbuddy.db 补全缺失的模型名。缓存命中的输入只计一次。",
+      localOnlySubEn: "Offline logs · WorkBuddy",
+      localOnlySubZh: "本地日志 · WorkBuddy",
+      dotId: "cli-dot-workbuddy",
+      statusId: "cli-status-workbuddy",
+      installBtnId: "cli-install-workbuddy",
+    },
+    doubaowork: {
+      id: "doubaowork",
+      name: "Doubao Work",
+      nameZh: "豆包工作",
+      shortName: "Doubao",
+      cliName: "Doubao Work",
+      desktop: true,
+      iconSrc: "./icons/doubaowork-color.png",
+      engineBadge: "Doubao Work Desktop",
+      engineBadgeZh: "豆包工作桌面端",
+      poolsBadge: "IndexedDB",
+      poolsBadgeZh: "本地数据库",
+      logHint: IS_WINDOWS ? "%LOCALAPPDATA%/DoubaoWork/User Data" : "~/Library/Application Support/DoubaoWork",
+      localOnlyDescEn: "Input tokens only. Keep VibeBar running during tasks. Doubao Work can delete local records when a task ends.",
+      localOnlyDescZh: "只统计输入 Token。请在任务进行时保持 VibeBar 运行，豆包工作可能在任务结束后清除本地记录。",
+      localOnlySubEn: "Input only · Doubao Work",
+      localOnlySubZh: "仅输入 · 豆包工作",
+      dotId: "cli-dot-doubaowork",
+      statusId: "cli-status-doubaowork",
+      installBtnId: "cli-install-doubaowork",
+    },
   };
 
   const I18N = {
@@ -295,13 +340,13 @@
       replay: "Year in review",
       navRequests: "Requests",
       navSettings: "Settings",
-      sidebarProviders: "CLI Providers",
+      sidebarProviders: "Usage Sources",
       sidebarHiddenBadge: (n) => `+${n} more`,
-      sidebarManageTitle: "Add or manage more CLI providers in Settings",
-      sidebarAddMore: "Add more CLIs",
+      sidebarManageTitle: "Add or manage usage sources in Settings",
+      sidebarAddMore: "Add more sources",
       hideProviderTitle: (name) => `Hide ${name} from sidebar`,
-      settingsVisibleProviders: "Visible CLI Providers",
-      hideUninstalledBtn: "Hide Uninstalled",
+      settingsVisibleProviders: "Visible Sources",
+      hideUninstalledBtn: "Hide Undetected",
       showAllProvidersBtn: "Show All",
       settingsUpdates: "Software Updates",
       autoUpdateTitle: "Auto-check GitHub Releases for new versions",
@@ -339,8 +384,9 @@
       githubTitle: "GitHub · NanmiCoder/VibeBar",
       pinTitle: "Pin on top",
       refreshTitle: (cli) => `Refresh ${cli} quota & rescan local logs`,
+      refreshLocal: (name) => `Rescan local ${name} logs`,
       refreshAllLabel: "Refresh All",
-      refreshAllTitle: "Refresh all detected CLIs in parallel & rescan local logs",
+      refreshAllTitle: "Refresh detected sources and rescan local logs",
       minimizeTitle: "Minimize window",
       hideTitle: "Hide to tray",
       accountUnchecked: "Not checked",
@@ -356,6 +402,8 @@
         qoder: "Local Logs",
         trae: "Local Logs",
         commandcode: "Local Logs",
+        workbuddy: "Local Logs",
+        doubaowork: "Input only",
       },
       kpiWeekly: "Weekly Pool",
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
@@ -400,6 +448,10 @@
         "Tracked purely offline from ~/.codebuddy/projects (aligned with `/cost`) — input, output & cache breakdown on the right.",
       recheckBtn: "Re-check",
       cliNotFoundTitle: (name) => `${name} CLI not found`,
+      desktopMissing: (name) => `No local ${name} data found`,
+      desktopGuide: (name) => `Open the ${name} desktop app and start a task, then check again. Leave VibeBar running during the task.`,
+      srcWorkbuddy: "WorkBuddy",
+      srcDoubaowork: "Doubao",
       cliNotFoundAgy:
         "Zero-OAuth: install the official Antigravity CLI and run `agy` to sign in.",
       cliNotFoundGrok:
@@ -419,7 +471,7 @@
       cliNotFoundInstall: (name, loginCmd) =>
         `Zero-OAuth: install the official ${name} CLI and run \`${loginCmd}\` to sign in.`,
       installGuideBtn: "Install Guide",
-      installGuideTitle: (name) => `Open official ${name} CLI installation page`,
+      installGuideTitle: (name) => `Open the official ${name} installation page`,
       installShortBtn: "Install",
       recheckCliBtn: "Re-check",
       recheckingCliBtn: "Checking…",
@@ -452,7 +504,7 @@
       obsidianNotInstalled: "Not installed",
       obsidianNotInstalledSub: "Install official CLI",
       obsidianDetectedClis: (n) =>
-        n === 1 ? "1 official CLI ready" : `${n} official CLIs ready`,
+        n === 1 ? "1 source detected" : `${n} sources detected`,
       obsidianReady: "Ready for first check",
       obsidianDetailTitle: "Inspect all model pools",
       obsidianDetailsLink: "Details",
@@ -594,7 +646,7 @@
       toastCloseTitle: "Dismiss",
       trustTitle: "Zero-OAuth Compliance Guarantee",
       trustDesc:
-        "All 7 official CLIs run locally — zero credential reads, zero AI API calls; updates check GitHub only.",
+        "VibeBar uses official CLIs and local usage logs. It never reads credentials or calls AI vendor APIs. Update checks use GitHub Releases.",
       launchAtLoginLabel: "Launch at Login",
       launchAtLoginSub: "Start VibeBar in the background when you sign in",
       launchAtLoginFailed: (e) => `Failed to update launch at login: ${e}`,
@@ -606,7 +658,7 @@
         "Keep out of the taskbar even while open; still opens via system tray or launcher",
       maskAccountLabel: "Privacy Mode",
       maskAccountSub: "Mask account email or key for screenshots & demos",
-      cliPathsTitle: "Custom CLI Paths",
+      cliPathsTitle: "CLI & Desktop Paths",
       cliPathsSummaryAuto: (found, total) =>
         `Auto-detect · ${found}/${total} detected`,
       cliPathsSummaryCustom: (custom, found, total) =>
@@ -825,13 +877,13 @@
       replay: "年度报告",
       navRequests: "请求",
       navSettings: "设置",
-      sidebarProviders: "CLI 厂商",
+      sidebarProviders: "数据来源",
       sidebarHiddenBadge: (n) => `+${n} 更多`,
-      sidebarManageTitle: "在设置中按需添加或管理更多 CLI 厂商",
-      sidebarAddMore: "添加更多 CLI",
+      sidebarManageTitle: "在设置中添加或管理数据来源",
+      sidebarAddMore: "添加更多来源",
       hideProviderTitle: (name) => `从侧边栏隐藏 ${name}`,
-      settingsVisibleProviders: "显示 CLI 厂商",
-      hideUninstalledBtn: "隐藏未安装",
+      settingsVisibleProviders: "显示数据来源",
+      hideUninstalledBtn: "隐藏未检测到的来源",
       showAllProvidersBtn: "全部显示",
       settingsUpdates: "在线更新",
       autoUpdateTitle: "启动与定时自动检查 GitHub 新版本",
@@ -869,8 +921,9 @@
       githubTitle: "打开 GitHub 仓库 (NanmiCoder/VibeBar)",
       pinTitle: "置顶悬浮",
       refreshTitle: (cli) => `刷新 ${cli} 官方额度并重新扫描本地日志`,
+      refreshLocal: (name) => `重新扫描 ${name} 本地日志`,
       refreshAllLabel: "全部刷新",
-      refreshAllTitle: "并行刷新所有已安装的官方 CLI 并重扫本地日志",
+      refreshAllTitle: "并行刷新已检测到的来源并重扫本地日志",
       minimizeTitle: "最小化窗口",
       hideTitle: "收起到托盘",
       accountUnchecked: "未查询账号",
@@ -886,6 +939,8 @@
         qoder: "本地统计",
         trae: "本地统计",
         commandcode: "本地统计",
+        workbuddy: "本地统计",
+        doubaowork: "仅输入",
       },
       kpiWeekly: "每周总额度",
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
@@ -930,6 +985,10 @@
         "纯离线解析 ~/.codebuddy/projects 会话日志（对齐 `/cost` 口径），按天与模型汇总输入、输出及缓存用量。",
       recheckBtn: "重新检查",
       cliNotFoundTitle: (name) => `未检测到 ${name} CLI`,
+      desktopMissing: (name) => `未检测到${name}本地数据`,
+      desktopGuide: (name) => `请保持 VibeBar 运行，在${name}桌面端发起任务后重新检测。`,
+      srcWorkbuddy: "WorkBuddy",
+      srcDoubaowork: "豆包工作",
       cliNotFoundAgy:
         "零 OAuth 架构：需先安装官方 Antigravity CLI 并运行 `agy` 登录后即可查询额度。",
       cliNotFoundGrok:
@@ -949,7 +1008,7 @@
       cliNotFoundInstall: (name, loginCmd) =>
         `零 OAuth 架构：需先安装官方 ${name} CLI 并运行 \`${loginCmd}\` 登录后即可查询额度。`,
       installGuideBtn: "前往官网安装",
-      installGuideTitle: (name) => `打开 ${name} 官方 CLI 安装页面`,
+      installGuideTitle: (name) => `打开 ${name} 官方安装页面`,
       installShortBtn: "安装",
       recheckCliBtn: "重新检测",
       recheckingCliBtn: "检测中…",
@@ -981,7 +1040,7 @@
       obsidianLocalOnlySub: "本地日志 · 对齐 /cost",
       obsidianNotInstalled: "未安装",
       obsidianNotInstalledSub: "需安装官方 CLI",
-      obsidianDetectedClis: (n) => `已检测到 ${n} 个官方 CLI`,
+      obsidianDetectedClis: (n) => `已检测到 ${n} 个来源`,
       obsidianReady: "等待首次查询",
       obsidianDetailTitle: "查看全部模型明细",
       obsidianDetailsLink: "查看明细",
@@ -1120,7 +1179,7 @@
       toastCloseTitle: "关闭提醒",
       trustTitle: "零封号风险 · 合规架构保障",
       trustDesc:
-        "全部 7 款官方 CLI 均在本地直接运行，零凭据读取、绝不请求 AI 厂商接口；仅在线更新访问 GitHub Releases。",
+        "VibeBar 使用官方 CLI 和本地用量日志，不读取凭据，不调用 AI 厂商接口。在线更新仅访问 GitHub Releases。",
       launchAtLoginLabel: "开机自启动",
       launchAtLoginSub: "登录系统后自动静默常驻顶部状态栏 / 系统托盘",
       launchAtLoginFailed: (e) => `设置开机自启动失败: ${e}`,
@@ -1130,7 +1189,7 @@
       hideTaskbarIconSub: "关闭后主窗口会显示在任务栏和 Alt+Tab；开启后仅保留系统托盘入口",
       maskAccountLabel: "隐私模式",
       maskAccountSub: "截图或录屏时自动遮罩真实账号或密钥标识",
-      cliPathsTitle: "自定义 CLI 路径",
+      cliPathsTitle: "CLI 与桌面端路径",
       cliPathsSummaryAuto: (found, total) =>
         `自动探测 · 已检测到 ${found}/${total} 款`,
       cliPathsSummaryCustom: (custom, found, total) =>
@@ -1522,7 +1581,7 @@
     dirtyPathInputs: new Set(),
     cooldownDeadlines: new Map(),
     cooldownClearTimer: null,
-    shareScope: "all", // "all" | "antigravity" | "codex" | "claude" | "grok" | "kimi" | "minimax" | "codebuddy" | "qoder" | "trae" | "commandcode"
+    shareScope: "all", // "all" | "antigravity" | "codex" | "claude" | "grok" | "kimi" | "minimax" | "codebuddy" | "qoder" | "trae" | "commandcode" | "workbuddy" | "doubaowork"
     shareRange: "30d", // "30d" | "90d" | "180d"
     shareRangeLocked: false,
     shareTheme: resolveShareTheme(initialResolvedTheme), // "alabaster" | "obsidian"
@@ -1960,6 +2019,7 @@
     if (state.lang === "zh") {
       return {
         ...base,
+        name: base.nameZh || base.name,
         engineBadge: base.engineBadgeZh || base.engineBadge,
         poolsBadge: base.poolsBadgeZh || base.poolsBadge,
       };
@@ -1976,6 +2036,7 @@
   }
 
   function getCliNotFoundGuidance(activePid, meta, dict) {
+    if (meta.desktop) return dict.desktopGuide(meta.name);
     if (activePid === "antigravity") return dict.cliNotFoundAgy;
     if (activePid === "grok") return dict.cliNotFoundGrok;
     if (activePid === "kimi") return dict.cliNotFoundKimi;
@@ -2316,28 +2377,7 @@
 
   function getProviderSessionCount(report, providerId) {
     if (!report) return 0;
-    switch (providerId) {
-      case "codex":
-        return Number(report.codex_sessions || 0);
-      case "grok":
-        return Number(report.grok_sessions || 0);
-      case "kimi":
-        return Number(report.kimi_sessions || 0);
-      case "minimax":
-        return Number(report.minimax_sessions || 0);
-      case "codebuddy":
-        return Number(report.codebuddy_sessions || 0);
-      case "qoder":
-        return Number(report.qoder_sessions || 0);
-      case "trae":
-        return Number(report.trae_sessions || 0);
-      case "commandcode":
-        return Number(report.commandcode_sessions || 0);
-      case "claude":
-        return Number(report.claude_sessions || 0);
-      default:
-        return 0;
-    }
+    return PROVIDERS.includes(providerId) ? Number(report[`${providerId}_sessions`] || 0) : 0;
   }
 
   function getPrimaryGroup(snapshot, providerId = getActiveProvider()) {
@@ -2443,29 +2483,14 @@
 
   function getScanPathHint() {
     if (state.tokenScope === "all") {
-      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode";
+      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork";
     }
     return getProviderMeta(getActiveProvider()).logHint;
   }
 
   function getEffectiveTokenSource() {
     if (state.tokenScope === "all") {
-      if (
-        [
-          "all",
-          "antigravity",
-          "gemini",
-          "codex",
-          "claude",
-          "grok",
-          "kimi",
-          "minimax",
-          "codebuddy",
-          "qoder",
-          "trae",
-          "commandcode",
-        ].includes(state.tokenSource)
-      ) {
+      if (["all", "gemini", ...PROVIDERS].includes(state.tokenSource)) {
         return state.tokenSource;
       }
       return "all";
@@ -2507,17 +2532,7 @@
 
   function getSourceTotalsByKey(rangeData, key) {
     if (!rangeData) return null;
-    if (key === "antigravity") return rangeData.antigravity || null;
-    if (key === "gemini") return rangeData.gemini || null;
-    if (key === "codex") return rangeData.codex || null;
-    if (key === "claude") return rangeData.claude || null;
-    if (key === "grok") return rangeData.grok || null;
-    if (key === "kimi") return rangeData.kimi || null;
-    if (key === "minimax") return rangeData.minimax || null;
-    if (key === "codebuddy") return rangeData.codebuddy || null;
-    if (key === "qoder") return rangeData.qoder || null;
-    if (key === "trae") return rangeData.trae || null;
-    if (key === "commandcode") return rangeData.commandcode || null;
+    if (key === "gemini" || PROVIDERS.includes(key)) return rangeData[key] || null;
     return rangeData.totals || null;
   }
 
@@ -2538,6 +2553,8 @@
     if (s === "qoder") return "Qoder";
     if (s === "trae") return "TRAE";
     if (s === "commandcode") return "CmdCode";
+    if (s === "workbuddy") return "WorkBuddy";
+    if (s === "doubaowork") return t().srcDoubaowork;
     return s || "";
   }
 
@@ -2558,7 +2575,6 @@
 
   function applyStaticStrings() {
     const dict = t();
-    const activeMeta = getProviderMeta(getActiveProvider());
     document.documentElement.lang = dict.htmlLang;
 
     $("nav-overview-label").textContent = dict.navOverview;
@@ -2612,6 +2628,8 @@
     }
     const sidebarLbl = $("sidebar-providers-label");
     if (sidebarLbl) sidebarLbl.textContent = dict.sidebarProviders;
+    $("sidebar").setAttribute("aria-label", dict.sidebarProviders);
+    $("provider-pills").setAttribute("aria-label", dict.sidebarProviders);
     $("hero-page-title").textContent = dict.pageTitle;
 
     const ghBtn = $("btn-github");
@@ -2627,9 +2645,6 @@
       accBtn.title = dict.maskAccountClickHint;
       accBtn.setAttribute("aria-label", dict.maskAccountClickHint);
     }
-    const refreshBtn = $("btn-refresh");
-    refreshBtn.title = dict.refreshTitle(activeMeta.cliName);
-    refreshBtn.setAttribute("aria-label", dict.refreshTitle(activeMeta.cliName));
     const minimizeBtn = $("btn-minimize");
     minimizeBtn.title = dict.minimizeTitle;
     minimizeBtn.setAttribute("aria-label", dict.minimizeTitle);
@@ -2749,6 +2764,10 @@
     setPlaceholder("opt-codebuddy-path", dict.cliPathPlaceholder("codebuddy"));
     setPlaceholder("opt-qoder-path", dict.cliPathPlaceholder("qodercli"));
     setPlaceholder("opt-trae-path", dict.cliPathPlaceholder("traecli"));
+    const doubaoName = getProviderMeta("doubaowork").name;
+    document.querySelectorAll("#prov-doubaowork .prov-name, [data-vis-provider='doubaowork'] span:first-of-type").forEach((el) => {
+      el.textContent = doubaoName;
+    });
     setPlaceholder("opt-commandcode-path", dict.cliPathPlaceholder("command-code"));
     setText("btn-save-paths", dict.saveBtn);
     setText("btn-back", dict.backBtn);
@@ -2860,10 +2879,10 @@
       void thumb.offsetWidth;
       thumb.classList.remove("no-anim");
     }
-    if (ensureVisible && typeof activeItem.scrollIntoView === "function") {
+    if ((ensureVisible || !state.sidebarThumbInitialized) && typeof activeItem.scrollIntoView === "function") {
       activeItem.scrollIntoView({
         block: "nearest",
-        behavior: immediate || prefersReducedMotion() ? "auto" : "smooth",
+        behavior: snap ? "auto" : "smooth",
       });
     }
     state.sidebarThumbInitialized = true;
@@ -3036,7 +3055,7 @@
         } else if (planInfo) {
           subEl.textContent = planInfo.label;
         } else if (!detected) {
-          subEl.textContent = dict.sidebarNotInstalledSub;
+          subEl.textContent = getProviderMeta(pid).desktop ? dict.cliNotDetected : dict.sidebarNotInstalledSub;
         } else if (summary) {
           subEl.textContent =
             summary.windowKind === "5h"
@@ -3223,12 +3242,17 @@
       accountEl.innerHTML = `<span class="tag-text">${escapeHtml(shownEmail)}</span>`;
     }
 
+    const refresh = $("btn-refresh");
+    refresh.title = LOCAL_TOKEN_PROVIDERS.has(activePid)
+      ? dict.refreshLocal(meta.name) : dict.refreshTitle(meta.cliName);
+    refresh.setAttribute("aria-label", refresh.title);
+
     const planEl = $("tag-plan");
     const planInfo = formatPlanTier(effectiveSnap?.plan, activePid);
     if (planInfo) {
       planEl.className = `tag-pill tag-plan ${planInfo.tierClass}`;
       planEl.innerHTML = `${planInfo.icon}<span class="tag-text">${escapeHtml(planInfo.label)}</span>`;
-      planEl.title = dict.planTooltip(meta.engineBadge, planInfo.raw);
+      planEl.title = isLocalTokenOnlyMode(effectiveSnap) ? getLocalOnlySub(activePid, dict) : dict.planTooltip(meta.engineBadge, planInfo.raw);
     } else {
       planEl.className = "tag-pill tag-plan hidden";
       planEl.textContent = "";
@@ -3625,7 +3649,7 @@
               <path d="M5.6 7.5l2 1.8-2 1.8M9.5 11.1h2.8" stroke="#FF4522" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </span>
-          <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
+          <span class="gauge-state-title">${escapeHtml(meta.desktop ? dict.desktopMissing(meta.name) : dict.cliNotFoundTitle(meta.name))}</span>
           <p class="gauge-empty-sub">${escapeHtml(guidance)}</p>
           ${buildCopyCmdButtonHtml(installCmd, dict)}
           <div class="gauge-state-actions">
@@ -3637,7 +3661,7 @@
               ${escapeHtml(recheckLabel)}
             </button>
           </div>
-          <button type="button" class="gauge-link-btn" id="btn-inline-settings">
+          <button type="button" class="gauge-link-btn ${meta.desktop ? "hidden" : ""}" id="btn-inline-settings">
             ${escapeHtml(dict.setCustomPathLink)}
           </button>
         </div>
@@ -3920,7 +3944,7 @@
             : isLocalTokenOnlyMode(snap)
               ? getLocalOnlySub(activePid, dict)
               : !pState?.detected_path
-                ? dict.obsidianNotInstalledSub
+                ? (meta.desktop ? dict.cliNotDetected : dict.obsidianNotInstalledSub)
                 : dict.obsidianReady;
       bodyHtml = `
         <div class="obsidian-pools">
@@ -4129,36 +4153,8 @@
     const daily = rangeData.daily || [];
     const todayYmd = getLocalTodayYmd();
     const src = getEffectiveTokenSource();
-    const pickVal = (d) => {
-      if (src === "antigravity") return d.antigravity_tokens || 0;
-      if (src === "gemini") return d.gemini_tokens || 0;
-      if (src === "codex") return d.codex_tokens || 0;
-      if (src === "claude") return d.claude_tokens || 0;
-      if (src === "grok") return d.grok_tokens || 0;
-      if (src === "kimi") return d.kimi_tokens || 0;
-      if (src === "minimax") return d.minimax_tokens || 0;
-      if (src === "codebuddy") return d.codebuddy_tokens || 0;
-      if (src === "qoder") return d.qoder_tokens || 0;
-      if (src === "trae") return d.trae_tokens || 0;
-      if (src === "commandcode") return d.commandcode_tokens || 0;
-      return d.total_tokens || 0;
-    };
-
-    const pickDayTotals = (d) => {
-      if (!d) return null;
-      if (src === "antigravity") return d.antigravity || null;
-      if (src === "gemini") return d.gemini || null;
-      if (src === "codex") return d.codex || null;
-      if (src === "claude") return d.claude || null;
-      if (src === "grok") return d.grok || null;
-      if (src === "kimi") return d.kimi || null;
-      if (src === "minimax") return d.minimax || null;
-      if (src === "codebuddy") return d.codebuddy || null;
-      if (src === "qoder") return d.qoder || null;
-      if (src === "trae") return d.trae || null;
-      if (src === "commandcode") return d.commandcode || null;
-      return d.totals || null;
-    };
+    const pickVal = (d) => (src === "all" ? d.total_tokens : d[`${src}_tokens`]) || 0;
+    const pickDayTotals = (d) => d ? getSourceTotalsByKey(d, src) : null;
 
     const sumSliceTotals = (slice) => {
       const acc = {
@@ -4194,19 +4190,10 @@
 
     const collectBreakdown = (slice) => {
       if (src !== "all") return [];
-      const sums = [
-        { label: "Agy", value: slice.reduce((a, d) => a + (d.antigravity_tokens || 0), 0) },
-        { label: "Gemini", value: slice.reduce((a, d) => a + (d.gemini_tokens || 0), 0) },
-        { label: "Codex", value: slice.reduce((a, d) => a + (d.codex_tokens || 0), 0) },
-        { label: "Claude", value: slice.reduce((a, d) => a + (d.claude_tokens || 0), 0) },
-        { label: "Grok", value: slice.reduce((a, d) => a + (d.grok_tokens || 0), 0) },
-        { label: "Kimi", value: slice.reduce((a, d) => a + (d.kimi_tokens || 0), 0) },
-        { label: "MMX", value: slice.reduce((a, d) => a + (d.minimax_tokens || 0), 0) },
-        { label: "Buddy", value: slice.reduce((a, d) => a + (d.codebuddy_tokens || 0), 0) },
-        { label: "Qoder", value: slice.reduce((a, d) => a + (d.qoder_tokens || 0), 0) },
-        { label: "TRAE", value: slice.reduce((a, d) => a + (d.trae_tokens || 0), 0) },
-        { label: "CmdCode", value: slice.reduce((a, d) => a + (d.commandcode_tokens || 0), 0) },
-      ].filter((x) => x.value > 0);
+      const sums = [...PROVIDERS, "gemini"].map((id) => ({
+        label: formatSourceShortTag(id),
+        value: slice.reduce((sum, d) => sum + (d[`${id}_tokens`] || 0), 0),
+      })).filter((x) => x.value > 0);
       sums.sort((a, b) => b.value - a.value);
       return sums.length >= 2 ? sums.slice(0, 3) : [];
     };
@@ -4466,6 +4453,8 @@
         { key: "qoder", label: dict.srcQoder },
         { key: "trae", label: dict.srcTrae },
         { key: "commandcode", label: dict.srcCommandcode },
+        { key: "workbuddy", label: dict.srcWorkbuddy },
+        { key: "doubaowork", label: dict.srcDoubaowork },
       ];
       return `
         <div class="source-tabs" role="tablist">
@@ -5530,7 +5519,7 @@
             <span class="chip-muted">${escapeHtml(meta.cliName)}</span>
           </div>
           <div class="inline-state-box">
-            <span class="gauge-state-title">${escapeHtml(dict.cliNotFoundTitle(meta.name))}</span>
+            <span class="gauge-state-title">${escapeHtml(meta.desktop ? dict.desktopMissing(meta.name) : dict.cliNotFoundTitle(meta.name))}</span>
             <span>${escapeHtml(guidance)}</span>
             ${buildCopyCmdButtonHtml(installCmd, dict)}
             <div class="gauge-state-actions">
@@ -5542,7 +5531,7 @@
                 ${escapeHtml(recheckLabel)}
               </button>
             </div>
-            <button type="button" class="gauge-link-btn" id="btn-models-settings">
+            <button type="button" class="gauge-link-btn ${meta.desktop ? "hidden" : ""}" id="btn-models-settings">
               ${escapeHtml(dict.setCustomPathLink)}
             </button>
           </div>
@@ -6230,11 +6219,11 @@
     PROVIDERS.forEach((pid) => {
       const meta = getProviderMeta(pid);
       const pState = getProviderState(view, pid);
-      const input = $(meta.inputId);
+      const input = meta.inputId ? $(meta.inputId) : null;
       const dot = $(meta.dotId);
       const statusEl = $(meta.statusId);
       const installBtn = $(meta.installBtnId);
-      const customPath = String(s[meta.customPathKey] || "").trim();
+      const customPath = meta.customPathKey ? String(s[meta.customPathKey] || "").trim() : "";
       if (customPath) customCount += 1;
       if (pState?.detected_path) detectedCount += 1;
 
@@ -7883,16 +7872,7 @@
   function providerIconPath(src) {
     const s = String(src || "").toLowerCase();
     if (s === "gemini") return "./icons/gemini-color.svg";
-    if (s === "codex") return "./icons/codex-color.svg";
-    if (s === "claude") return "./icons/claude-color.svg";
-    if (s === "grok") return "./icons/grok-color.svg";
-    if (s === "kimi") return "./icons/kimi-color.svg";
-    if (s === "minimax") return "./icons/minimax-color.svg";
-    if (s === "codebuddy") return "./icons/codebuddy-color.svg";
-    if (s === "qoder") return "./icons/qoder-color.svg";
-    if (s === "trae") return "./icons/trae-color.svg";
-    if (s === "commandcode") return "./icons/commandcode-color.svg";
-    return "./icons/antigravity-color.svg";
+    return getProviderMeta(s).iconSrc;
   }
 
   function formatTpsNum(val) {

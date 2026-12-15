@@ -10,8 +10,8 @@
   </head>
   <body>
     <div class="shell" id="app">
-      <!-- Left Primary Sidebar: Brand + CLI Providers + Global Actions -->
-      <aside class="sidebar" id="sidebar" aria-label="CLI Providers">
+      <!-- Left Primary Sidebar: Brand + Usage Sources + Global Actions -->
+      <aside class="sidebar" id="sidebar" aria-label="Usage Sources">
         <div class="sidebar-brand" data-tauri-drag-region>
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
@@ -29,7 +29,7 @@
         </div>
 
         <div class="sidebar-providers-scroll">
-        <div class="sidebar-providers" id="provider-pills" role="tablist" aria-label="CLI Providers">
+        <div class="sidebar-providers" id="provider-pills" role="tablist" aria-label="Usage Sources">
           <div class="sidebar-active-thumb" id="sidebar-active-thumb" aria-hidden="true"></div>
           <button type="button" class="provider-nav-item active" id="prov-antigravity" data-provider="antigravity" role="tab" aria-selected="true">
             <span class="prov-hide-btn" data-hide-provider="antigravity" role="button" tabindex="-1" aria-label="Hide Antigravity">
@@ -228,6 +228,44 @@
             </div>
             <div class="prov-mini-track" aria-hidden="true">
               <div class="prov-mini-fill" id="prov-bar-commandcode" style="width:0%"></div>
+            </div>
+          </button>
+          <button type="button" class="provider-nav-item" id="prov-workbuddy" data-provider="workbuddy" role="tab" aria-selected="false">
+            <span class="prov-hide-btn" data-hide-provider="workbuddy" role="button" tabindex="-1" aria-label="Hide WorkBuddy">
+              <svg viewBox="0 0 12 12" width="9" height="9" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </span>
+            <div class="prov-nav-top">
+              <span class="prov-logo-well">
+                <img class="prov-logo" src="./icons/workbuddy-color.png" width="17" height="17" alt="" />
+                <span class="prov-dot" id="prov-dot-workbuddy"></span>
+              </span>
+              <div class="prov-nav-meta">
+                <span class="prov-name">WorkBuddy</span>
+                <span class="prov-sub" id="prov-sub-workbuddy">--</span>
+              </div>
+              <span class="prov-pct hidden" id="prov-pct-workbuddy"></span>
+            </div>
+            <div class="prov-mini-track" aria-hidden="true">
+              <div class="prov-mini-fill" id="prov-bar-workbuddy" style="width:0%"></div>
+            </div>
+          </button>
+          <button type="button" class="provider-nav-item" id="prov-doubaowork" data-provider="doubaowork" role="tab" aria-selected="false">
+            <span class="prov-hide-btn" data-hide-provider="doubaowork" role="button" tabindex="-1" aria-label="Hide Doubao Work">
+              <svg viewBox="0 0 12 12" width="9" height="9" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3L3 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </span>
+            <div class="prov-nav-top">
+              <span class="prov-logo-well">
+                <img class="prov-logo" src="./icons/doubaowork-color.png" width="17" height="17" alt="" />
+                <span class="prov-dot" id="prov-dot-doubaowork"></span>
+              </span>
+              <div class="prov-nav-meta">
+                <span class="prov-name">Doubao Work</span>
+                <span class="prov-sub" id="prov-sub-doubaowork">--</span>
+              </div>
+              <span class="prov-pct hidden" id="prov-pct-doubaowork"></span>
+            </div>
+            <div class="prov-mini-track" aria-hidden="true">
+              <div class="prov-mini-fill" id="prov-bar-doubaowork" style="width:0%"></div>
             </div>
           </button>
         </div>
@@ -439,6 +477,14 @@
                 <img class="share-mini-icon share-mini-icon-commandcode" src="./icons/commandcode-color.svg" width="13" height="13" alt="" />
                 <span class="share-seg-label">Cmd</span>
               </button>
+              <button type="button" class="share-seg-btn" data-share-scope="workbuddy" title="WorkBuddy" aria-label="WorkBuddy" role="radio" aria-checked="false">
+                <img class="share-mini-icon share-mini-icon-workbuddy" src="./icons/workbuddy-color.png" width="13" height="13" alt="" />
+                <span class="share-seg-label">Work</span>
+              </button>
+              <button type="button" class="share-seg-btn" data-share-scope="doubaowork" title="Doubao Work" aria-label="Doubao Work" role="radio" aria-checked="false">
+                <img class="share-mini-icon share-mini-icon-doubaowork" src="./icons/doubaowork-color.png" width="13" height="13" alt="" />
+                <span class="share-seg-label">Doubao</span>
+              </button>
             </div>
 
             <div class="share-seg share-seg-range" id="share-range-seg" role="radiogroup" aria-label="Time Window">
@@ -552,6 +598,14 @@
               <button type="button" class="share-seg-btn" data-req-scope="commandcode" title="Command Code" aria-label="Command Code" role="radio" aria-checked="false">
                 <img class="share-mini-icon share-mini-icon-commandcode" src="./icons/commandcode-color.svg" width="13" height="13" alt="" />
                 <span class="share-seg-label">Cmd</span>
+              </button>
+              <button type="button" class="share-seg-btn" data-req-scope="workbuddy" title="WorkBuddy" aria-label="WorkBuddy" role="radio" aria-checked="false">
+                <img class="share-mini-icon share-mini-icon-workbuddy" src="./icons/workbuddy-color.png" width="13" height="13" alt="" />
+                <span class="share-seg-label">Work</span>
+              </button>
+              <button type="button" class="share-seg-btn" data-req-scope="doubaowork" title="Doubao Work" aria-label="Doubao Work" role="radio" aria-checked="false">
+                <img class="share-mini-icon share-mini-icon-doubaowork" src="./icons/doubaowork-color.png" width="13" height="13" alt="" />
+                <span class="share-seg-label">Doubao</span>
               </button>
             </div>
 
@@ -881,6 +935,16 @@
                       <span>Command Code</span>
                       <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
                     </button>
+                    <button type="button" class="prov-vis-chip active" data-vis-provider="workbuddy" aria-pressed="true">
+                      <img class="cli-mini-logo" src="./icons/workbuddy-color.png" width="13" height="13" alt="" />
+                      <span>WorkBuddy</span>
+                      <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </button>
+                    <button type="button" class="prov-vis-chip active" data-vis-provider="doubaowork" aria-pressed="true">
+                      <img class="cli-mini-logo" src="./icons/doubaowork-color.png" width="13" height="13" alt="" />
+                      <span>Doubao Work</span>
+                      <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1024,6 +1088,30 @@
                       <div class="cli-path-status-cell">
                         <span class="cli-path-detected" id="cli-status-commandcode"></span>
                         <button type="button" class="cli-install-link hidden" id="cli-install-commandcode" data-install-provider="commandcode"></button>
+                      </div>
+                    </div>
+                    <div class="cli-path-item">
+                      <span class="cli-path-name">
+                        <img class="cli-mini-logo" src="./icons/workbuddy-color.png" width="13" height="13" alt="" />
+                        <span class="prov-dot" id="cli-dot-workbuddy"></span>
+                        <span>WorkBuddy</span>
+                      </span>
+                      <span class="desktop-log-hint">~/.workbuddy</span>
+                      <div class="cli-path-status-cell">
+                        <span class="cli-path-detected" id="cli-status-workbuddy"></span>
+                        <button type="button" class="cli-install-link hidden" id="cli-install-workbuddy" data-install-provider="workbuddy"></button>
+                      </div>
+                    </div>
+                    <div class="cli-path-item">
+                      <span class="cli-path-name">
+                        <img class="cli-mini-logo" src="./icons/doubaowork-color.png" width="13" height="13" alt="" />
+                        <span class="prov-dot" id="cli-dot-doubaowork"></span>
+                        <span>Doubao Work</span>
+                      </span>
+                      <span class="desktop-log-hint">DoubaoWork / IndexedDB</span>
+                      <div class="cli-path-status-cell">
+                        <span class="cli-path-detected" id="cli-status-doubaowork"></span>
+                        <button type="button" class="cli-install-link hidden" id="cli-install-doubaowork" data-install-provider="doubaowork"></button>
                       </div>
                     </div>
                   </div>

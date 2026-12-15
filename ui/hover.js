@@ -52,6 +52,8 @@
     qoder: "./icons/qoder-color.svg",
     trae: "./icons/trae-color.svg",
     commandcode: "./icons/commandcode-color.svg",
+    workbuddy: "./icons/workbuddy-color.png",
+    doubaowork: "./icons/doubaowork-color.png",
   };
 
   const SHORT_NAMES = {
@@ -65,6 +67,8 @@
     qoder: "Qoder",
     trae: "TRAE",
     commandcode: "Cmd",
+    workbuddy: "Work",
+    doubaowork: "Doubao",
   };
 
   const TEXT = {

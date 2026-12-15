@@ -74,6 +74,8 @@
     qoder: "Qoder",
     trae: "TRAE CLI",
     commandcode: "Command Code",
+    workbuddy: "WorkBuddy",
+    doubaowork: "Doubao Work",
   };
 
   const TEXT = {
