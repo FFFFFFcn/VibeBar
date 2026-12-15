@@ -52,6 +52,8 @@
     qoder: "./icons/qoder-color.svg",
     trae: "./icons/trae-color.svg",
     commandcode: "./icons/commandcode-color.svg",
+    workbuddy: "./icons/workbuddy-color.png",
+    doubaowork: "./icons/doubaowork-color.png",
     dsh: "./icons/dsh-color.svg",
   };
 
@@ -66,6 +68,8 @@
     qoder: "Qoder",
     trae: "TRAE",
     commandcode: "Cmd",
+    workbuddy: "Work",
+    doubaowork: "Doubao",
     dsh: "DSH",
   };
 

@@ -5,6 +5,8 @@ mod cli_proxy;
 mod codebuddy_quota;
 mod codex_quota;
 mod commandcode_quota;
+mod desktop_usage;
+mod doubaowork_quota;
 mod dsh_quota;
 mod grok_quota;
 mod hover_preview;
@@ -28,6 +30,7 @@ mod token_usage;
 mod trae_quota;
 mod tray_render;
 mod updater;
+mod workbuddy_quota;
 
 use alerts::{AlertTracker, QuotaAlertPayload};
 use chrono::{DateTime, Utc};
@@ -50,7 +53,7 @@ use std::time::{Duration, Instant};
 use storage::{
     AppSettings, CachedHeatmapUsage, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE,
     PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI,
-    PROVIDER_MINIMAX, PROVIDER_QODER, PROVIDER_TRAE,
+    PROVIDER_MINIMAX, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
 };
 use tauri::image::Image;
 #[cfg(target_os = "macos")]
@@ -138,6 +141,7 @@ fn is_networked_provider(provider_id: &str) -> bool {
     !matches!(
         provider_id,
         PROVIDER_CODEBUDDY | PROVIDER_QODER | PROVIDER_TRAE | PROVIDER_COMMANDCODE
+            | PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK
     )
 }
 
@@ -449,7 +453,7 @@ async fn apply_app_theme_on_main_thread(app: &AppHandle, state: &AppStateHandle,
     }
 }
 
-fn detect_provider_binary(provider: &str, settings: &AppSettings) -> Option<String> {
+fn detect_provider_path(provider: &str, settings: &AppSettings) -> Option<String> {
     let found = match provider {
         PROVIDER_ANTIGRAVITY => {
             pty_quota::find_agy_binary(settings.custom_agy_path.as_deref()).ok()
@@ -483,6 +487,9 @@ fn detect_provider_binary(provider: &str, settings: &AppSettings) -> Option<Stri
             commandcode_quota::find_commandcode_binary(settings.custom_commandcode_path.as_deref())
                 .ok()
         }
+        PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
+            desktop_usage::Roots::from_env().detected_path(provider)
+        }
         _ => None,
     };
     found.map(|p| p.to_string_lossy().into_owned())
@@ -515,22 +522,25 @@ fn is_provider_refreshable_with(
 /// existing session logs on disk.
 fn is_provider_refreshable(provider: &str, settings: &AppSettings) -> bool {
     is_provider_refreshable_with(
-        detect_provider_binary(provider, settings).is_some(),
+        detect_provider_path(provider, settings).is_some(),
         has_custom_provider_path(provider, settings),
         has_local_provider_logs(provider),
     )
 }
 
-/// Follow provider order on a fresh install. Keep the core CLIs visible even
-/// if absent, and surface other CLIs only when installed or backed by logs.
-fn initial_providers(detected: &[&str]) -> (&'static str, Vec<String>) {
-    let active = ALL_PROVIDERS.iter().copied()
-        .find(|p| detected.contains(p)).unwrap_or(PROVIDER_ANTIGRAVITY);
-    let hidden = ALL_PROVIDERS.iter().copied()
-        .filter(|p| !storage::DEFAULT_VISIBLE_PROVIDERS.contains(p) && !detected.contains(p))
+/// Keep the core three visible on first launch, then add installed CLIs and local desktop logs.
+fn configure_first_launch(settings: &mut AppSettings, detected: &[&str]) {
+    settings.active_provider = detected
+        .first()
+        .copied()
+        .unwrap_or(PROVIDER_ANTIGRAVITY)
+        .into();
+    settings.hidden_providers = ALL_PROVIDERS
+        .iter()
+        .copied()
+        .filter(|id| !storage::DEFAULT_VISIBLE_PROVIDERS.contains(id) && !detected.contains(id))
         .map(str::to_owned)
         .collect();
-    (active, hidden)
 }
 
 fn provider_display_name(provider: &str) -> &'static str {
@@ -544,6 +554,8 @@ fn provider_display_name(provider: &str) -> &'static str {
         PROVIDER_QODER => "Qoder",
         PROVIDER_TRAE => "TRAE CLI",
         PROVIDER_COMMANDCODE => "Command Code",
+        PROVIDER_WORKBUDDY => "WorkBuddy",
+        PROVIDER_DOUBAOWORK => "Doubao Work",
         PROVIDER_DSH => "DeepSeek Harness",
         _ => "Antigravity",
     }
@@ -640,7 +652,7 @@ impl AppStateHandle {
                 .get(id)
                 .cloned()
                 .unwrap_or((None, false, None, None));
-            let detected_path = detect_provider_binary(id, &settings);
+            let detected_path = detect_provider_path(id, &settings);
             providers.insert(
                 id.to_string(),
                 ProviderQuotaState {
@@ -1447,7 +1459,7 @@ fn emit_state(app: &AppHandle, state: &AppStateHandle) -> AppStateSnapshot {
 
 fn build_hover_preview_payload(state: &AppStateHandle, seq: u64) -> TrayHoverPreviewPayload {
     let today_ymd = local_today_ymd();
-    // Clone lightweight state and drop the mutex BEFORE running `detect_provider_binary` disk probes.
+    // Clone lightweight state and drop the mutex BEFORE running `detect_provider_path` disk probes.
     let (
         settings,
         lang,
@@ -2273,6 +2285,9 @@ fn fetch_provider_quota_once(
         PROVIDER_QODER => qoder_quota::fetch_qoder_quota(custom_path, timeout),
         PROVIDER_TRAE => trae_quota::fetch_trae_quota(custom_path, timeout),
         PROVIDER_COMMANDCODE => commandcode_quota::fetch_commandcode_quota(custom_path, timeout),
+        PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
+            desktop_usage::Roots::from_env().snapshot(provider_id)
+        }
         PROVIDER_DSH => dsh_quota::fetch_dsh_quota(custom_path, timeout),
         _ => pty_quota::fetch_live_quota(custom_path, timeout),
     }
@@ -2289,6 +2304,7 @@ fn provider_custom_path<'a>(settings: &'a AppSettings, provider_id: &str) -> Opt
         PROVIDER_QODER => settings.custom_qoder_path.as_deref(),
         PROVIDER_TRAE => settings.custom_trae_path.as_deref(),
         PROVIDER_COMMANDCODE => settings.custom_commandcode_path.as_deref(),
+        PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => None,
         PROVIDER_DSH => settings.custom_dsh_path.as_deref(),
         _ => settings.custom_agy_path.as_deref(),
     };
@@ -2751,7 +2767,7 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
         guard.settings.clone()
     };
 
-    if detect_provider_binary(provider_id, &settings_for_detect).is_some() {
+    if detect_provider_path(provider_id, &settings_for_detect).is_some() {
         trigger_refresh_provider(
             app.clone(),
             state.clone(),
@@ -2761,7 +2777,7 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
     }
 }
 
-/// Bootstrap a local-only provider (`codebuddy` / `qoder` / `trae` / `commandcode`) when it is
+/// Bootstrap a local-only provider when it is
 /// visible, has no snapshot or error yet, and either its binary or local logs are available.
 /// Purely offline (zero network calls) so it also heals upgraded installs and newly unhidden tabs.
 fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, provider: &str) {
@@ -2785,7 +2801,7 @@ fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, 
 
     // DSH may have retained sessions without a CLI. With a CLI, respect
     // the usual network refresh policy, including manual-only settings.
-    if provider_id == PROVIDER_DSH && detect_provider_binary(provider_id, &settings).is_some() {
+    if provider_id == PROVIDER_DSH && detect_provider_path(provider_id, &settings).is_some() {
         return;
     }
     if is_provider_refreshable(provider_id, &settings) {
@@ -4522,6 +4538,8 @@ fn provider_install_url(provider: &str, lang: &str) -> &'static str {
             }
         }
         PROVIDER_COMMANDCODE => "https://commandcode.ai/docs/quickstart",
+        PROVIDER_WORKBUDDY => "https://www.workbuddy.cn/",
+        PROVIDER_DOUBAOWORK => "https://www.doubao.com/work",
         PROVIDER_DSH => "https://github.com/deepseek-ai/deepseek-harness",
         _ => "https://antigravity.google/download",
     }
@@ -4886,12 +4904,12 @@ pub fn run() {
     let settings_existed = storage::settings_file_exists();
     let mut initial_settings = storage::load_settings();
     if !settings_existed {
-        let detected: Vec<_> = ALL_PROVIDERS.iter().copied()
-            .filter(|p| is_provider_refreshable(p, &initial_settings))
+        let detected: Vec<_> = ALL_PROVIDERS
+            .iter()
+            .copied()
+            .filter(|id| is_provider_refreshable(id, &initial_settings))
             .collect();
-        let (active, hidden) = initial_providers(&detected);
-        initial_settings.hidden_providers = hidden;
-        initial_settings.active_provider = active.to_owned();
+        configure_first_launch(&mut initial_settings, &detected);
         initial_settings = initial_settings.sanitize();
     }
 
@@ -5248,6 +5266,7 @@ pub fn run() {
                 }
             }
             start_low_freq_scheduler(app.handle().clone(), shared.clone());
+            doubaowork_quota::start_watcher();
             start_tray_token_watcher(app.handle().clone(), shared.clone(), token_index_setup.clone());
 
             // Gentle background warmup for request-metrics SQLite index after initial launch settles
@@ -5431,18 +5450,27 @@ mod tests {
 
     #[test]
     fn smart_startup_provider_selection() {
-        let (active, hidden) = initial_providers(&[]);
-        assert_eq!(active, PROVIDER_ANTIGRAVITY);
-        assert_eq!(hidden, vec!["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "dsh"]);
-        for (i, provider) in ALL_PROVIDERS.iter().enumerate() {
-            let (active, hidden) = initial_providers(&ALL_PROVIDERS[i..]);
-            assert_eq!(active, *provider);
-            assert!(!hidden.iter().any(|h| h == provider));
-            assert_eq!(storage::normalize_provider(provider), *provider);
+        let mut settings = AppSettings::default();
+        configure_first_launch(&mut settings, &[]);
+        assert_eq!(settings.active_provider, PROVIDER_ANTIGRAVITY);
+        assert_eq!(settings.hidden_providers.len(), ALL_PROVIDERS.len() - 3);
+        for (i, &provider) in ALL_PROVIDERS.iter().enumerate() {
+            configure_first_launch(&mut settings, &ALL_PROVIDERS[i..]);
+            assert_eq!(settings.active_provider, provider);
+            assert_eq!(storage::normalize_provider(provider), provider);
+            for (j, &id) in ALL_PROVIDERS.iter().enumerate() {
+                assert_eq!(
+                    settings.hidden_providers.iter().any(|p| p == id),
+                    j < i && !storage::DEFAULT_VISIBLE_PROVIDERS.contains(&id)
+                );
+            }
         }
-        assert_eq!(initial_providers(&["kimi", "codebuddy", "qoder", "trae", "dsh"]).1,
-            vec!["grok", "minimax", "commandcode"]);
-        assert!(initial_providers(ALL_PROVIDERS).1.is_empty());
+        configure_first_launch(&mut settings, &[PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK]);
+        assert!(settings
+            .hidden_providers
+            .iter()
+            .any(|id| id == PROVIDER_CODEBUDDY));
+        assert_eq!(settings.sanitize().active_provider, PROVIDER_WORKBUDDY);
     }
 
     #[test]
@@ -5649,6 +5677,8 @@ mod tests {
         assert!(!is_networked_provider(PROVIDER_QODER));
         assert!(!is_networked_provider(PROVIDER_TRAE));
         assert!(!is_networked_provider(PROVIDER_COMMANDCODE));
+        assert!(!is_networked_provider(PROVIDER_WORKBUDDY));
+        assert!(!is_networked_provider(PROVIDER_DOUBAOWORK));
         assert!(is_networked_provider(PROVIDER_ANTIGRAVITY));
         assert!(is_networked_provider(PROVIDER_MINIMAX));
         assert!(is_networked_provider(PROVIDER_DSH));

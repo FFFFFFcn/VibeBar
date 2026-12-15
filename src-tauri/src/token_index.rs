@@ -22,6 +22,7 @@ use crate::claude_quota;
 use crate::codebuddy_quota;
 use crate::codex_quota;
 use crate::commandcode_quota;
+use crate::desktop_usage;
 use crate::dsh_quota;
 use crate::grok_quota;
 use crate::kimi_quota;
@@ -30,7 +31,7 @@ use crate::qoder_quota::{self, QoderMigrationLedger};
 use crate::storage::{
     ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY, PROVIDER_CODEX,
     PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
-    PROVIDER_TRAE,
+    PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
 };
 use crate::trae_quota;
 use crate::token_usage::{
@@ -76,6 +77,7 @@ pub fn expected_parser_version(provider: &str) -> u32 {
         PROVIDER_KIMI => 2,
         PROVIDER_MINIMAX => 2,
         PROVIDER_CODEBUDDY => 3,
+        PROVIDER_WORKBUDDY => 2,
         PROVIDER_QODER => 2,
         PROVIDER_TRAE => 1,
         PROVIDER_COMMANDCODE => 2,
@@ -106,6 +108,7 @@ pub struct TokenScanStats {
 #[derive(Debug, Clone)]
 pub struct ScanRoots {
     pub home_dir: Option<PathBuf>,
+    pub desktop: desktop_usage::Roots,
     pub codex_dir: Option<PathBuf>,
     pub claude_projects_dir: Option<PathBuf>,
     pub grok_roots: Vec<PathBuf>,
@@ -123,6 +126,7 @@ impl ScanRoots {
     pub fn from_env() -> Self {
         Self {
             home_dir: dirs::home_dir(),
+            desktop: desktop_usage::Roots::from_env(),
             codex_dir: codex_quota::default_codex_dir(),
             claude_projects_dir: claude_quota::default_claude_projects_dir(),
             grok_roots: grok_quota::default_grok_session_roots(),
@@ -141,6 +145,11 @@ impl ScanRoots {
     pub fn under_home(home: &Path) -> Self {
         Self {
             home_dir: Some(home.to_path_buf()),
+            desktop: desktop_usage::Roots::new(
+                Some(home),
+                Some(&home.join("AppData/Local")),
+                &home.join("vibebar"),
+            ),
             codex_dir: Some(home.join(".codex")),
             claude_projects_dir: Some(home.join(".claude").join("projects")),
             grok_roots: vec![
@@ -241,6 +250,9 @@ pub struct GrokIndexedTurn {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "k")]
 pub enum IndexedPayload {
+    Desktop {
+        records: Vec<desktop_usage::Record>,
+    },
     Antigravity {
         db_path: String,
         daily: Vec<DailyModelTotals>,
@@ -337,6 +349,25 @@ pub struct ProviderIndexSection {
 pub struct TokenIndex {
     pub format_version: u32,
     pub providers: BTreeMap<String, ProviderIndexSection>,
+}
+
+// Before WorkBuddy had its own provider a custom CodeBuddy root could
+// point at these logs. Even compacted summaries survive normal file removal.
+// Only retire an alias if the original transcript can still be read.
+fn discard_workbuddy_aliases(index: &mut TokenIndex, roots: &ScanRoots) {
+    let Some(projects) = roots
+        .desktop
+        .workbuddy
+        .as_ref()
+        .and_then(|p| fs::canonicalize(p.join("projects")).ok())
+    else {
+        return;
+    };
+    if let Some(section) = index.providers.get_mut(PROVIDER_CODEBUDDY) {
+        section.entries.retain(|key, _| {
+            !fs::canonicalize(key).is_ok_and(|path| path.starts_with(&projects) && path.is_file())
+        });
+    }
 }
 
 impl Default for TokenIndex {
@@ -507,6 +538,13 @@ where
 }
 
 enum DirtyJobSpec {
+    Desktop {
+        entry_key: String,
+        file: desktop_usage::SourceFile,
+        stamp: Vec<Option<FileStamp>>,
+        mtime: (i64, u32),
+        hot: bool,
+    },
     Antigravity {
         entry_key: String,
         cand: AntigravityCandidate,
@@ -599,6 +637,31 @@ impl DirtyJob {
         retention_cutoff_date: NaiveDate,
     ) -> Option<(&'static str, String, IndexedEntry)> {
         match &self.spec {
+            DirtyJobSpec::Desktop {
+                entry_key,
+                file,
+                stamp,
+                mtime,
+                hot,
+            } => {
+                let mut records = file.read(self.provider)?;
+                let mut stamp = stamp.clone();
+                if let Some(Some(model)) = stamp.get_mut(1) {
+                    model.byte_len = file.parsed_model_stamp(&records);
+                }
+                records.retain(|r| r.date().is_some_and(|d| d >= retention_cutoff_date));
+                Some((
+                    self.provider,
+                    entry_key.clone(),
+                    IndexedEntry {
+                        stamp,
+                        mtime_secs: mtime.0,
+                        mtime_nanos: mtime.1,
+                        hot_on_last_scan: *hot,
+                        payload: IndexedPayload::Desktop { records },
+                    },
+                ))
+            }
             DirtyJobSpec::Antigravity {
                 entry_key,
                 cand,
@@ -1359,6 +1422,39 @@ fn discover_provider_plan(
                             hot,
                         });
                     }
+                }
+            }
+        }
+        PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
+            for file in roots.desktop.files(provider, scan_cutoff_sys) {
+                let entry_key = file.path.to_string_lossy().into_owned();
+                let (mut stamp, mtime, hot) = inspect_composite_paths(&[&file.path], scan_started);
+                if mtime.0 == i64::MIN {
+                    continue;
+                }
+                if provider == PROVIDER_WORKBUDDY {
+                    let previous = existing_meta
+                        .get(&entry_key)
+                        .and_then(|m| m.stamp.get(1)?.as_ref())
+                        .map_or(0, |s| s.byte_len);
+                    stamp.push(Some(FileStamp {
+                        mtime_secs: 0,
+                        mtime_nanos: 0,
+                        byte_len: file.model_stamp(previous),
+                        inode: 0,
+                    }));
+                }
+                seen_keys.insert(entry_key.clone());
+                if is_meta_cache_hit(existing_meta.get(&entry_key), &stamp, hot) {
+                    cached_hits += 1;
+                } else {
+                    dirty_specs.push(DirtyJobSpec::Desktop {
+                        entry_key,
+                        file,
+                        stamp,
+                        mtime,
+                        hot,
+                    });
                 }
             }
         }
@@ -2270,6 +2366,8 @@ struct ProjectedData {
     qoder_sessions: u64,
     trae_sessions: u64,
     commandcode_sessions: u64,
+    workbuddy_sessions: u64,
+    doubaowork_sessions: u64,
     dsh_sessions: u64,
 }
 
@@ -2309,6 +2407,26 @@ fn project_with_usage(
     let want_codebuddy = filter == "all" || filter == PROVIDER_CODEBUDDY;
     let want_qoder = filter == "all" || filter == PROVIDER_QODER;
     let want_trae = filter == "all" || filter == PROVIDER_TRAE;
+
+    for (provider, sessions) in [
+        (PROVIDER_WORKBUDDY, &mut out.workbuddy_sessions),
+        (PROVIDER_DOUBAOWORK, &mut out.doubaowork_sessions),
+    ] {
+        if filter != "all" && filter != provider {
+            continue;
+        }
+        if let Some(sec) = index.providers.get(provider) {
+            let rows = sec
+                .entries
+                .values()
+                .filter_map(|e| match &e.payload {
+                    IndexedPayload::Desktop { records } => Some(records.as_slice()),
+                    _ => None,
+                })
+                .flatten();
+            *sessions = desktop_usage::project(provider, rows, query_cutoff_date, &mut out.events);
+        }
+    }
 
     if want_agy {
         if let Some(sec) = index.providers.get(PROVIDER_ANTIGRAVITY) {
@@ -3247,6 +3365,7 @@ impl TokenIndexManager {
                 }
             }
         }
+        discard_workbuddy_aliases(&mut scratch, &roots);
         for &provider in providers {
             scan.check()?;
             let plan = discover_provider_plan(
@@ -3330,20 +3449,11 @@ impl TokenIndexManager {
     }
 
     fn providers_for_filter(filter: &str) -> Vec<&'static str> {
-        match filter {
-            PROVIDER_ANTIGRAVITY => vec![PROVIDER_ANTIGRAVITY],
-            PROVIDER_CODEX => vec![PROVIDER_CODEX],
-            PROVIDER_CLAUDE => vec![PROVIDER_CLAUDE],
-            PROVIDER_GROK => vec![PROVIDER_GROK],
-            PROVIDER_KIMI => vec![PROVIDER_KIMI],
-            PROVIDER_MINIMAX => vec![PROVIDER_MINIMAX],
-            PROVIDER_CODEBUDDY => vec![PROVIDER_CODEBUDDY],
-            PROVIDER_QODER => vec![PROVIDER_QODER],
-            PROVIDER_TRAE => vec![PROVIDER_TRAE],
-            PROVIDER_COMMANDCODE => vec![PROVIDER_COMMANDCODE],
-            PROVIDER_DSH => vec![PROVIDER_DSH],
-            _ => ALL_PROVIDERS.to_vec(),
-        }
+        ALL_PROVIDERS
+            .iter()
+            .copied()
+            .find(|&p| p == filter)
+            .map_or_else(|| ALL_PROVIDERS.to_vec(), |id| vec![id])
     }
 
     fn provider_needs_sync(
@@ -3389,7 +3499,8 @@ impl TokenIndexManager {
                 guard.scan_in_flight = true;
                 let path = self.index_path.clone();
                 drop(guard);
-                let disk_index = load_index_from_disk(&path).unwrap_or_default();
+                let mut disk_index = load_index_from_disk(&path).unwrap_or_default();
+                discard_workbuddy_aliases(&mut disk_index, &self.resolve_roots());
                 guard = lock.lock().unwrap();
                 guard.index = disk_index;
                 guard.loaded = true;
@@ -3632,6 +3743,8 @@ impl TokenIndexManager {
             qoder_sessions: projected.qoder_sessions,
             trae_sessions: projected.trae_sessions,
             commandcode_sessions: projected.commandcode_sessions,
+            workbuddy_sessions: projected.workbuddy_sessions,
+            doubaowork_sessions: projected.doubaowork_sessions,
             dsh_sessions: projected.dsh_sessions,
             today: token_usage::aggregate_range(&projected.events, today, 1),
             last_7d: token_usage::aggregate_range(&projected.events, today, 7),

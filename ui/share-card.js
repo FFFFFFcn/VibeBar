@@ -32,6 +32,8 @@
     "qoder",
     "trae",
     "commandcode",
+    "workbuddy",
+    "doubaowork",
     "dsh",
   ];
 
@@ -82,6 +84,8 @@
         qoder: "#22C55E",
         trae: "#10B981",
         commandcode: "#334155",
+        workbuddy: "#006BFF",
+        doubaowork: "#7359DA",
         dsh: "#4D6BFE",
       },
       watermarkAlpha: 0.9,
@@ -144,6 +148,8 @@
         qoder: "#2ADB5C",
         trae: "#32F08C",
         commandcode: "#E2E8F0",
+        workbuddy: "#61ABFF",
+        doubaowork: "#B4A6FF",
         dsh: "#8BA3FF",
       },
       watermarkAlpha: 0.92,
@@ -183,6 +189,8 @@
     qoder: { name: "Qoder", short: "Qoder", icon: "./icons/qoder-color.svg" },
     trae: { name: "TRAE CLI", short: "TRAE", icon: "./icons/trae-color.svg" },
     commandcode: { name: "Command Code", short: "Cmd", icon: "./icons/commandcode-color.svg" },
+    workbuddy: { name: "WorkBuddy", short: "Work", icon: "./icons/workbuddy-color.png" },
+    doubaowork: { name: "Doubao Work", short: "Doubao", icon: "./icons/doubaowork-color.png" },
     dsh: { name: "DeepSeek Harness", short: "DSH", icon: "./icons/dsh-color.svg" },
   };
 
@@ -198,6 +206,8 @@
     qoder: "Qoder",
     trae: "TRAE",
     commandcode: "Cmd",
+    workbuddy: "Work",
+    doubaowork: "Doubao",
     dsh: "DSH",
   };
 
@@ -331,6 +341,8 @@
     if (scope === "qoder") return addTotals(emptyTotals(), dayPoint.qoder);
     if (scope === "trae") return addTotals(emptyTotals(), dayPoint.trae);
     if (scope === "commandcode") return addTotals(emptyTotals(), dayPoint.commandcode);
+    if (scope === "workbuddy") return addTotals(emptyTotals(), dayPoint.workbuddy);
+    if (scope === "doubaowork") return addTotals(emptyTotals(), dayPoint.doubaowork);
     if (scope === "dsh") return addTotals(emptyTotals(), dayPoint.dsh);
     return addTotals(emptyTotals(), dayPoint.totals);
   }
@@ -434,6 +446,8 @@
       qoder: 0,
       trae: 0,
       commandcode: 0,
+      workbuddy: 0,
+      doubaowork: 0,
       dsh: 0,
     };
 
@@ -467,6 +481,8 @@
           agentTotals.qoder += Number(pt.qoder?.total_tokens) || 0;
           agentTotals.trae += Number(pt.trae?.total_tokens) || 0;
           agentTotals.commandcode += Number(pt.commandcode?.total_tokens) || 0;
+          agentTotals.workbuddy += Number(pt.workbuddy?.total_tokens) || 0;
+          agentTotals.doubaowork += Number(pt.doubaowork?.total_tokens) || 0;
           agentTotals.dsh += Number(pt.dsh?.total_tokens) || 0;
         }
 
@@ -510,6 +526,8 @@
             agentTotals.qoder += Number(pt.qoder?.total_tokens) || 0;
             agentTotals.trae += Number(pt.trae?.total_tokens) || 0;
             agentTotals.commandcode += Number(pt.commandcode?.total_tokens) || 0;
+            agentTotals.workbuddy += Number(pt.workbuddy?.total_tokens) || 0;
+            agentTotals.doubaowork += Number(pt.doubaowork?.total_tokens) || 0;
             agentTotals.dsh += Number(pt.dsh?.total_tokens) || 0;
           }
 
@@ -564,6 +582,8 @@
       { id: "qoder", tokens: agentTotals.qoder },
       { id: "trae", tokens: agentTotals.trae },
       { id: "commandcode", tokens: agentTotals.commandcode },
+      { id: "workbuddy", tokens: agentTotals.workbuddy },
+      { id: "doubaowork", tokens: agentTotals.doubaowork },
       { id: "dsh", tokens: agentTotals.dsh },
     ]
       .filter((a) => a.tokens > 0)

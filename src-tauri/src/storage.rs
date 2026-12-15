@@ -23,6 +23,8 @@ pub const PROVIDER_CODEBUDDY: &str = "codebuddy";
 pub const PROVIDER_QODER: &str = "qoder";
 pub const PROVIDER_TRAE: &str = "trae";
 pub const PROVIDER_COMMANDCODE: &str = "commandcode";
+pub const PROVIDER_WORKBUDDY: &str = "workbuddy";
+pub const PROVIDER_DOUBAOWORK: &str = "doubaowork";
 pub const PROVIDER_DSH: &str = "dsh";
 pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_ANTIGRAVITY,
@@ -35,6 +37,8 @@ pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_QODER,
     PROVIDER_TRAE,
     PROVIDER_COMMANDCODE,
+    PROVIDER_WORKBUDDY,
+    PROVIDER_DOUBAOWORK,
     PROVIDER_DSH,
 ];
 
@@ -70,7 +74,9 @@ pub fn normalize_provider(raw: &str) -> &'static str {
         "grok" => PROVIDER_GROK,
         "kimi" => PROVIDER_KIMI,
         "minimax" | "mmx" => PROVIDER_MINIMAX,
-        "codebuddy" | "cbc" | "workbuddy" => PROVIDER_CODEBUDDY,
+        "codebuddy" | "cbc" => PROVIDER_CODEBUDDY,
+        "workbuddy" => PROVIDER_WORKBUDDY,
+        "doubaowork" | "doubao-work" => PROVIDER_DOUBAOWORK,
         "qoder" | "qodercli" | "qodercn" | "qoderclicn" | "qoder-cn" => PROVIDER_QODER,
         "trae" | "traecli" | "trae-cli" | "traex" => PROVIDER_TRAE,
         "dsh" | "deepseek" | "deepseek-harness" => PROVIDER_DSH,
@@ -396,6 +402,8 @@ fn cache_filename_for(provider: &str) -> Option<&'static str> {
         PROVIDER_QODER => Some("last-quota-qoder.json"),
         PROVIDER_TRAE => Some("last-quota-trae.json"),
         PROVIDER_COMMANDCODE => Some("last-quota-commandcode.json"),
+        PROVIDER_WORKBUDDY => Some("last-quota-workbuddy.json"),
+        PROVIDER_DOUBAOWORK => Some("last-quota-doubaowork.json"),
         PROVIDER_DSH => Some("last-quota-dsh.json"),
         _ => None,
     }
@@ -417,6 +425,8 @@ fn token_cache_filename_for(provider_filter: &str) -> &'static str {
         PROVIDER_QODER => "last-tokens-qoder.json",
         PROVIDER_TRAE => "last-tokens-trae.json",
         PROVIDER_COMMANDCODE => "last-tokens-commandcode.json",
+        PROVIDER_WORKBUDDY => "last-tokens-workbuddy.json",
+        PROVIDER_DOUBAOWORK => "last-tokens-doubaowork.json",
         PROVIDER_DSH => "last-tokens-dsh.json",
         _ => "last-tokens-all.json",
     }
@@ -566,6 +576,8 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_QODER => PROVIDER_QODER,
         PROVIDER_TRAE => PROVIDER_TRAE,
         PROVIDER_COMMANDCODE => PROVIDER_COMMANDCODE,
+        PROVIDER_WORKBUDDY => PROVIDER_WORKBUDDY,
+        PROVIDER_DOUBAOWORK => PROVIDER_DOUBAOWORK,
         PROVIDER_DSH => PROVIDER_DSH,
         _ => return None,
     };
@@ -882,6 +894,8 @@ mod tests {
                 "qoder".to_string(),
                 "trae".to_string(),
                 "commandcode".to_string(),
+                "workbuddy".to_string(),
+                "doubaowork".to_string(),
                 "dsh".to_string(),
             ],
             ..AppSettings::default()
@@ -899,6 +913,8 @@ mod tests {
                 "qoder",
                 "trae",
                 "commandcode",
+                "workbuddy",
+                "doubaowork",
                 "dsh"
             ]
         );

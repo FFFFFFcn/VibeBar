@@ -32,6 +32,7 @@ use crate::claude_quota;
 use crate::codebuddy_quota;
 use crate::codex_quota;
 use crate::commandcode_quota;
+use crate::desktop_usage;
 use crate::dsh_quota;
 use crate::grok_quota;
 use crate::kimi_quota;
@@ -40,7 +41,7 @@ use crate::qoder_quota;
 use crate::storage::{
     self, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY, PROVIDER_CODEX,
     PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
-    PROVIDER_TRAE,
+    PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
 };
 use crate::token_index::ScanRoots;
 use crate::token_usage;
@@ -101,6 +102,7 @@ fn expected_parser_version(provider: &str) -> i64 {
         PROVIDER_KIMI => 3,
         PROVIDER_MINIMAX => 3,
         PROVIDER_CODEBUDDY => 2,
+        PROVIDER_WORKBUDDY => 3,
         PROVIDER_QODER => 2,
         PROVIDER_TRAE => 1,
         PROVIDER_COMMANDCODE => 2,
@@ -733,6 +735,20 @@ fn open_metrics_db(path: &Path) -> Result<Connection, String> {
              aux_byte_len INTEGER NOT NULL DEFAULT 0,
              hot_on_last_scan INTEGER NOT NULL DEFAULT 0
          );
+         CREATE TABLE IF NOT EXISTS workbuddy_candidates (
+             request_id TEXT NOT NULL,
+             file_key TEXT NOT NULL,
+             model TEXT NOT NULL,
+             ts_ms INTEGER NOT NULL,
+             input_tokens INTEGER NOT NULL,
+             cached_input_tokens INTEGER NOT NULL,
+             output_tokens INTEGER NOT NULL,
+             reasoning_tokens INTEGER NOT NULL,
+             total_tokens INTEGER NOT NULL,
+             priority BLOB NOT NULL,
+             PRIMARY KEY (request_id, file_key)
+         ) WITHOUT ROWID;
+         CREATE INDEX IF NOT EXISTS idx_wb_file ON workbuddy_candidates(file_key);
          CREATE TABLE IF NOT EXISTS request_events (
              request_id TEXT PRIMARY KEY,
              provider TEXT NOT NULL,
@@ -877,6 +893,12 @@ fn stamp_unchanged(existing: Option<&FileSyncStamp>, current: &FileSyncStamp) ->
 }
 
 enum ParseJob {
+    Desktop {
+        provider: &'static str,
+        file_key: String,
+        stamp: FileSyncStamp,
+        file: desktop_usage::SourceFile,
+    },
     Antigravity {
         file_key: String,
         stamp: FileSyncStamp,
@@ -1131,6 +1153,31 @@ fn prepare_sync_batches(
         }
     }
 
+    for provider in [PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK] {
+        for file in roots.desktop.files(provider, cutoff_sys) {
+            let file_key = format!("{provider}:{}", file.path.to_string_lossy());
+            let prev = existing.get(&file_key);
+            let previous = prev.map_or(0, |s| s.aux_byte_len as u64);
+            if let Some(stamp) = build_stamp_with_aux_aggregate(
+                &file.path,
+                0,
+                file.model_stamp(previous) as i64,
+                expected_parser_version(provider),
+                scan_now_secs,
+            ) {
+                seen_file_keys.insert(file_key.clone());
+                if !stamp_unchanged(prev, &stamp) {
+                    jobs.push(ParseJob::Desktop {
+                        provider,
+                        file_key,
+                        stamp,
+                        file,
+                    });
+                }
+            }
+        }
+    }
+
     // 7. CodeBuddy
     if !roots.codebuddy_projects_dirs.is_empty() {
         let ver = expected_parser_version(PROVIDER_CODEBUDDY);
@@ -1341,6 +1388,92 @@ fn prepare_sync_batches(
     };
 
     (cutoff_ms, stale_file_keys, batches)
+}
+
+// A larger file can still be a rewrite that dropped the winning copy.
+// Keep one normalized candidate per file and ID, so unchanged siblings can
+// take over without reparsing the entire history on every append.
+fn sync_workbuddy_candidates(
+    tx: &rusqlite::Transaction<'_>,
+    stale: &[String],
+    batches: &[ParsedFileBatch],
+    cutoff_ms: i64,
+) -> rusqlite::Result<()> {
+    let changed = batches
+        .iter()
+        .filter(|b| b.provider == PROVIDER_WORKBUDDY && b.commit_stamp);
+    let mut files = stale
+        .iter()
+        .filter(|k| k.starts_with("workbuddy:"))
+        .chain(changed.clone().map(|b| &b.file_key))
+        .peekable();
+    if files.peek().is_none() {
+        return Ok(());
+    }
+    let mut affected = HashSet::<String>::new();
+    let mut lookup =
+        tx.prepare("SELECT request_id FROM workbuddy_candidates WHERE file_key = ?1")?;
+    let mut remove = tx.prepare("DELETE FROM workbuddy_candidates WHERE file_key = ?1")?;
+    for key in files {
+        for id in lookup.query_map([key], |row| row.get(0))? {
+            affected.insert(id?);
+        }
+        remove.execute([key])?;
+    }
+    let mut insert = tx.prepare(
+        "INSERT INTO workbuddy_candidates
+         (request_id, file_key, model, ts_ms, input_tokens, cached_input_tokens,
+          output_tokens, reasoning_tokens, total_tokens, priority)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+         ON CONFLICT(request_id, file_key) DO UPDATE SET
+           model=excluded.model, ts_ms=excluded.ts_ms, input_tokens=excluded.input_tokens,
+           cached_input_tokens=excluded.cached_input_tokens, output_tokens=excluded.output_tokens,
+           reasoning_tokens=excluded.reasoning_tokens, total_tokens=excluded.total_tokens,
+           priority=excluded.priority WHERE excluded.priority > workbuddy_candidates.priority",
+    )?;
+    for batch in changed {
+        for ev in &batch.events {
+            affected.insert(ev.request_id.clone());
+            // SQLite compares blobs bytewise. Big-endian preserves the tuple ordering.
+            let priority = desktop_usage::record_rank(
+                ev.output_tokens,
+                ev.reasoning_tokens,
+                ev.total_tokens,
+                &ev.model,
+                ev.cached_input_tokens,
+                ev.ts_ms,
+            )
+            .map(u64::to_be_bytes);
+            insert.execute(params![
+                ev.request_id,
+                batch.file_key,
+                token_usage::pretty_model_name(&ev.model),
+                ev.ts_ms,
+                ev.input_tokens,
+                ev.cached_input_tokens,
+                ev.output_tokens,
+                ev.reasoning_tokens,
+                ev.total_tokens,
+                priority.as_flattened()
+            ])?;
+        }
+    }
+    tx.execute(
+        "DELETE FROM workbuddy_candidates WHERE ts_ms < ?1",
+        [cutoff_ms],
+    )?;
+    let mut select = tx.prepare(
+        "INSERT OR REPLACE INTO request_events
+         (request_id, provider, source, model, ts_ms, input_tokens, cached_input_tokens,
+          output_tokens, reasoning_tokens, total_tokens, timing_precision, model_calls, file_key)
+         SELECT request_id, 'workbuddy', 'workbuddy', model, ts_ms, input_tokens, cached_input_tokens,
+                output_tokens, reasoning_tokens, total_tokens, 'none', 1, file_key
+         FROM workbuddy_candidates WHERE request_id = ?1 ORDER BY priority DESC, file_key LIMIT 1"
+    )?;
+    for id in affected {
+        select.execute([id])?;
+    }
+    Ok(())
 }
 
 fn commit_sync_batches(
@@ -1582,9 +1715,16 @@ fn commit_sync_batches(
             }
         }
 
+        sync_workbuddy_candidates(&tx, stale_file_keys, &batches, cutoff_ms)
+            .map_err(|e| format!("Failed syncing WorkBuddy request copies: {e}"))?;
+
         // Pass 2: upsert freshly parsed events and commit sync stamps atomically.
         for batch in batches {
-            for ev in batch.events {
+            for ev in batch
+                .events
+                .into_iter()
+                .filter(|_| batch.provider != PROVIDER_WORKBUDDY)
+            {
                 if ev.ts_ms < cutoff_ms {
                     continue;
                 }
@@ -1747,6 +1887,47 @@ fn run_parse_job(job: ParseJob, cutoff_ms: i64) -> ParsedFileBatch {
                 commit_stamp: ok,
             }
         }
+        ParseJob::Desktop {
+            provider,
+            file_key,
+            mut stamp,
+            file,
+        } => {
+            let records = file.read(provider);
+            if let (PROVIDER_WORKBUDDY, Some(rows)) = (provider, &records) {
+                stamp.aux_byte_len = file.parsed_model_stamp(rows) as i64;
+            }
+            let commit_stamp = records.is_some();
+            let events = records
+                .into_iter()
+                .flatten()
+                .filter(|r| r.ts_ms >= cutoff_ms)
+                .map(|r| ParsedRequestEvent {
+                    request_id: format!("{provider}:{}", r.id),
+                    provider,
+                    source: provider,
+                    model: r.model,
+                    ts_ms: r.ts_ms,
+                    input_tokens: r.totals.input_tokens,
+                    cached_input_tokens: r.totals.cached_input_tokens,
+                    output_tokens: r.totals.output_tokens,
+                    reasoning_tokens: r.totals.reasoning_tokens,
+                    total_tokens: r.totals.total_tokens,
+                    latency_ms: None,
+                    ttft_ms: None,
+                    decode_ms: None,
+                    timing_precision: PRECISION_NONE,
+                    model_calls: 1,
+                })
+                .collect();
+            ParsedFileBatch {
+                file_key,
+                provider,
+                stamp,
+                events,
+                commit_stamp,
+            }
+        }
         ParseJob::Codebuddy {
             file_key,
             stamp,
@@ -1878,7 +2059,7 @@ fn clamp_duration_f64(val: &Value) -> Option<i64> {
         .then_some(ms.round() as i64)
 }
 
-fn read_capped_line<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>) -> Option<bool> {
+pub(crate) fn read_capped_line<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>) -> Option<bool> {
     buf.clear();
     let n = reader
         .take((MAX_JSONL_LINE_BYTES + 1) as u64)
