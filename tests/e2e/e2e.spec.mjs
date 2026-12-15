@@ -57,13 +57,13 @@ function installMockTauriInitScript(mockOptions = {}) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   })();
 
-  const makeTotals = (input, cached, output, reasoning, requests, sessions) => ({
+  const makeTotals = (input, cached, output, reasoning, turns, sessions) => ({
     input_tokens: input,
     cached_input_tokens: cached,
     output_tokens: output,
     reasoning_tokens: reasoning,
     total_tokens: input + cached + output + reasoning,
-    requests,
+    turns,
     sessions,
   });
 
@@ -226,6 +226,30 @@ function installMockTauriInitScript(mockOptions = {}) {
     },
   };
 
+  for (const [id, dir] of [
+    ["workbuddy", "/Users/demo/.workbuddy"],
+    ["doubaowork", "/Users/demo/Library/Application Support/DoubaoWork"],
+  ]) {
+    providers[id] = {
+      provider: id,
+      snapshot: {
+        provider: id,
+        source: `${id}_desktop_local`,
+        agy_binary: dir,
+        cli_version: null,
+        account: null,
+        plan: "Local Tokens",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [],
+      },
+      refreshing: false,
+      last_error: null,
+      cooldown_remaining_secs: null,
+      detected_path: dir,
+    };
+  }
+
   const missingSet = new Set(Array.isArray(opts.missingProviders) ? opts.missingProviders : []);
   for (const pid of missingSet) {
     if (providers[pid]) {
@@ -363,6 +387,8 @@ function installMockTauriInitScript(mockOptions = {}) {
         qoder_tokens: 0,
         trae_tokens: 0,
         commandcode_tokens: 0,
+        workbuddy_tokens: 3200 * wave,
+        doubaowork_tokens: 321 * wave,
         totals: tot,
         antigravity: agyTok,
         gemini: zeroTok(),
@@ -374,12 +400,32 @@ function installMockTauriInitScript(mockOptions = {}) {
         codebuddy: makeTotals(0, 0, 0, 0, 0, 0),
         qoder: makeTotals(1_000 * wave * scale, 4_000 * wave * scale, 400 * wave * scale, 100 * wave * scale, wave, 0),
         trae: makeTotals(900 * wave * scale, 3_500 * wave * scale, 350 * wave * scale, 120 * wave * scale, wave, 0),
+        workbuddy: makeTotals(1000 * wave, 2000 * wave, 200 * wave, 0, wave, 0),
+        doubaowork: makeTotals(321 * wave, 0, 0, 0, wave, 0),
         commandcode: makeTotals(700 * wave * scale, 2_500 * wave * scale, 250 * wave * scale, 50 * wave * scale, wave, 0),
       };
     });
   };
 
-  const makeRangeSummary = (mult, days = 7) => ({
+  const makeRangeSummary = (mult, days = 7, provider = "all") => {
+    const daily = makeCalendarDaily(days, 1);
+    const desktop = {};
+    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"]]) {
+      const sum = (key) => daily.reduce((n, day) => n + day[id][key], 0);
+      const totals = makeTotals(sum("input_tokens"), sum("cached_input_tokens"), sum("output_tokens"), 0, sum("turns"), 0);
+      desktop[id] = totals;
+      if (provider === id) {
+        return {
+          [id]: totals, totals,
+          models: [{ source: id, model, totals }],
+          daily: daily.map(day => ({ ...day, totals: day[id], total_tokens: day[id].total_tokens })),
+        };
+      }
+    }
+    return makeCombinedSummary(mult, desktop, daily);
+  };
+
+  const makeCombinedSummary = (mult, desktop, daily) => ({
     totals: makeTotals(120_000 * mult, 980_000 * mult, 45_000 * mult, 12_000 * mult, 48 * mult, 6 * mult),
     antigravity: makeTotals(60_000 * mult, 520_000 * mult, 22_000 * mult, 6_000 * mult, 20 * mult, 2 * mult),
     gemini: makeTotals(0, 0, 0, 0, 0, 0),
@@ -391,6 +437,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     codebuddy: makeTotals(0, 0, 0, 0, 0, 0),
     qoder: makeTotals(4_000 * mult, 18_000 * mult, 1_200 * mult, 300 * mult, 3 * mult, 0),
     trae: makeTotals(3_500 * mult, 14_000 * mult, 1_100 * mult, 400 * mult, 2 * mult, 0),
+    ...desktop,
     commandcode: makeTotals(2_500 * mult, 9_000 * mult, 900 * mult, 150 * mult, 2 * mult, 0),
     models: [
       {
@@ -424,7 +471,7 @@ function installMockTauriInitScript(mockOptions = {}) {
         totals: makeTotals(2_500 * mult, 9_000 * mult, 900 * mult, 150 * mult, 2 * mult, 0),
       },
     ],
-    daily: makeCalendarDaily(days, 1),
+    daily,
   });
 
   const makeTokenReport = (providerFilter = "all") => ({
@@ -442,9 +489,11 @@ function installMockTauriInitScript(mockOptions = {}) {
     qoder_sessions: 4,
     trae_sessions: 3,
     commandcode_sessions: 2,
-    today: makeRangeSummary(1, 1),
-    last_7d: makeRangeSummary(5, 7),
-    last_30d: makeRangeSummary(18, 30),
+    workbuddy_sessions: 8,
+    doubaowork_sessions: 6,
+    today: makeRangeSummary(1, 1, providerFilter),
+    last_7d: makeRangeSummary(5, 7, providerFilter),
+    last_30d: makeRangeSummary(18, 30, providerFilter),
   });
 
   const makeHeatmapReport = () => {
@@ -499,6 +548,8 @@ function installMockTauriInitScript(mockOptions = {}) {
           qoder: qoderTok,
           trae: traeTok,
           commandcode: ccTok,
+          workbuddy: makeTotals(1000, 2000, 200, 0, 1, 0),
+          doubaowork: makeTotals(321, 0, 0, 0, 1, 0),
         };
       }),
       models_30d: makeRangeSummary(18, 30).models,
@@ -940,7 +991,7 @@ function installMockTauriInitScript(mockOptions = {}) {
               days,
               scanned_at: nowIso,
               scan_duration_ms: 16,
-              summary: makeRangeSummary(82, days),
+              summary: makeRangeSummary(82, days, args.provider),
             };
           }
           case "get_cached_heatmap_usage":
@@ -1543,7 +1594,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       const shareRailClipped = await page.evaluate(() => {
         const rail = document.querySelector(".share-rail");
         const railRect = rail.getBoundingClientRect();
-        // `#share-scope-seg` intentionally scrolls horizontally across 10 CLIs when narrow,
+        // `#share-scope-seg` intentionally scrolls horizontally across 12 sources when narrow,
         // while the scope container itself and every range / theme / copy / save control must stay unclipped.
         const items = [
           document.querySelector("#share-scope-seg"),
@@ -1624,8 +1675,8 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       "index.html",
       { width: 984, height: 584 },
       {
-        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode"],
-        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode"],
+        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork"],
+        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork"],
         activeProvider: "antigravity",
         language: "zh",
       },
@@ -1639,7 +1690,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         (els) => els.map((el) => el.dataset.provider),
       );
       assert.deepEqual(visibleProviders, ["antigravity", "codex", "claude"]);
-      assert.equal(await page.textContent("#btn-manage-providers"), "+7 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+9 更多");
       await page.waitForSelector("#btn-add-more-providers:not(.hidden)");
       assert.equal(
         await page.locator("#sidebar-add-more-icons .sidebar-add-more-icon").count(),
@@ -1703,7 +1754,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
       await page.click('#provider-vis-chips [data-vis-provider="kimi"]');
       await page.waitForSelector("#prov-kimi:not(.hidden)");
-      assert.equal(await page.textContent("#btn-manage-providers"), "+6 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+8 更多");
 
       // 5. Simulate installing Antigravity CLI, return to Overview, click Re-check -> live quota gauge!
       await page.click("#prov-antigravity");
@@ -2161,8 +2212,38 @@ describe("VibeBar UI Headless Chromium E2E", () => {
     }
   });
 
-  it("renders Qoder, TRAE CLI, and Command Code local token analytics across all views", async () => {
-    const { context, page, errors } = await openPage("index.html", { width: 984, height: 640 });
+  it("keeps WorkBuddy independent of CodeBuddy and guides users without desktop logs", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 984, height: 584 }, {
+      language: "zh", activeProvider: "doubaowork", missingProviders: ["doubaowork"],
+    });
+    try {
+      await page.waitForSelector("#btn-inline-install");
+      assert.match(await page.innerText("#gauge-card"), /未检测到豆包工作本地数据/);
+      assert.ok(await page.evaluate(() => {
+        const item = document.querySelector("#prov-doubaowork").getBoundingClientRect();
+        const list = document.querySelector("#provider-pills").getBoundingClientRect();
+        return item.top >= list.top - 1 && item.bottom <= list.bottom + 1;
+      }), "the selected desktop source should be visible on first render");
+      assert.equal(await page.locator("#gauge-card [data-copy-cmd]").count(), 0);
+      assert.equal(await page.isVisible("#btn-inline-settings"), false);
+      await page.click("#btn-inline-install");
+      const install = await page.evaluate(() => window.__VIBEBAR_E2E_LOG__.find(e => e.cmd === "open_provider_install_page"));
+      assert.equal(install.args.provider, "doubaowork");
+      await page.click("#prov-workbuddy");
+      await page.waitForFunction(() => document.querySelector("#gauge-card").innerText.includes("workbuddy.db"));
+      await page.click("#nav-settings");
+      await page.click("#tab-settings-clis");
+      await page.click('[data-vis-provider="codebuddy"]');
+      await page.waitForSelector("#prov-codebuddy.hidden", { state: "hidden" });
+      assert.equal(await page.isVisible("#prov-workbuddy"), true);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("renders offline CLI and desktop token analytics across all views", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 984, height: 640 }, { language: "en" });
     try {
       await page.waitForSelector("#view-overview:not(.hidden)");
 
@@ -2170,6 +2251,8 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       const cases = [
         { pid: "qoder", descMatch: "qoder-cn", sessions: "4" },
         { pid: "trae", descMatch: "trae/cli", sessions: "3" },
+        { pid: "workbuddy", descMatch: "workbuddy.db", sessions: "8", tokens: "89.6K" },
+        { pid: "doubaowork", descMatch: "Input tokens only", sessions: "6", tokens: "9.0K" },
         { pid: "commandcode", descMatch: "commandcode", sessions: "2" },
       ];
       for (const c of cases) {
@@ -2178,6 +2261,13 @@ describe("VibeBar UI Headless Chromium E2E", () => {
           (match) => (document.getElementById("gauge-card")?.textContent || "").includes(match),
           c.descMatch,
         );
+        if (c.tokens) {
+          await page.waitForFunction(
+            total => document.querySelector(".chart-hero-total")?.textContent === total, c.tokens,
+          );
+          assert.doesNotMatch(await page.getAttribute("#btn-refresh", "title"), /quota/i);
+          assert.equal(await page.locator("#inline-kpis .kpi-val").nth(1).textContent(), "28");
+        }
         const kpiText = await page.textContent("#inline-kpis");
         assert.ok(
           kpiText && kpiText.includes(c.sessions),
@@ -2186,37 +2276,42 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         await assertNoHorizontalOverflow(page, `overview (${c.pid})`);
       }
 
-      // 2. Switch Token Analytics to "All" scope and verify Qoder / TRAE / CmdCode source pills work
+      // 2. Check per-source totals in the All view
       await page.click('.scope-link-btn[data-scope="all"]');
       await page.waitForSelector('.source-pill[data-src="qoder"]');
       await page.waitForSelector('.source-pill[data-src="trae"]');
       await page.waitForSelector('.source-pill[data-src="commandcode"]');
+      for (const pid of ["workbuddy", "doubaowork"]) {
+        await page.click(`.source-pill[data-src="${pid}"]`);
+        await page.waitForSelector(`.source-pill[data-src="${pid}"].active`);
+        assert.doesNotMatch(await page.getAttribute(`.source-pill[data-src="${pid}"]`, "title"), /: 0 /);
+      }
       await page.click('.source-pill[data-src="qoder"]');
       await page.waitForSelector('.source-pill[data-src="qoder"].active');
 
-      // 3. Share Studio scope pills work for all three new CLIs without overflow or runtime errors
+      // 3. Share Studio scope pills work for the local providers without overflow or runtime errors
       await page.click("#nav-share");
       await page.waitForSelector("#view-share:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork"]) {
         await page.click(`#share-scope-seg [data-share-scope="${pid}"]`);
         await page.waitForSelector(`#share-scope-seg [data-share-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "share (10 providers)");
+      await assertNoHorizontalOverflow(page, "share (12 providers)");
 
-      // 4. Requests view scope pills work for all three new CLIs without overflow
+      // 4. Requests view scope pills work for the local providers without overflow
       await page.click("#nav-requests");
       await page.waitForSelector("#view-requests:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork"]) {
         await page.click(`#req-scope-seg [data-req-scope="${pid}"]`);
         await page.waitForSelector(`#req-scope-seg [data-req-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "requests (10 providers)");
+      await assertNoHorizontalOverflow(page, "requests (12 providers)");
 
-      // 5. Settings -> CLIs & Updates lists 10/10 visible providers and persists custom CLI paths
+      // 5. Settings -> CLIs & Updates lists 12/12 visible providers and persists custom CLI paths
       await page.click("#nav-settings");
       await page.click("#tab-settings-clis");
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
-      assert.equal(await page.textContent("#badge-visible-count"), "10/10");
+      assert.equal(await page.textContent("#badge-visible-count"), "12/12");
       await page.evaluate(() => {
         const d = document.getElementById("cli-paths-disclosure");
         if (d) d.open = true;

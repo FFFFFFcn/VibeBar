@@ -333,6 +333,8 @@ pub fn classify_empty_groups_mode(snapshot: &QuotaSnapshot) -> Option<&'static s
             | "official_qoder_cli_local"
             | "official_trae_cli_local"
             | "official_commandcode_cli_local"
+            | "workbuddy_desktop_local"
+            | "doubaowork_desktop_local"
     ) || matches!(
         provider,
         PROVIDER_CODEBUDDY | PROVIDER_QODER | PROVIDER_TRAE | PROVIDER_COMMANDCODE

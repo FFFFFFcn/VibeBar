@@ -23,6 +23,8 @@ pub const PROVIDER_CODEBUDDY: &str = "codebuddy";
 pub const PROVIDER_QODER: &str = "qoder";
 pub const PROVIDER_TRAE: &str = "trae";
 pub const PROVIDER_COMMANDCODE: &str = "commandcode";
+pub const PROVIDER_WORKBUDDY: &str = "workbuddy";
+pub const PROVIDER_DOUBAOWORK: &str = "doubaowork";
 pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_ANTIGRAVITY,
     PROVIDER_CODEX,
@@ -34,6 +36,8 @@ pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_QODER,
     PROVIDER_TRAE,
     PROVIDER_COMMANDCODE,
+    PROVIDER_WORKBUDDY,
+    PROVIDER_DOUBAOWORK,
 ];
 
 /// Core global CLIs shown by default on a fresh install; additional providers are
@@ -68,7 +72,9 @@ pub fn normalize_provider(raw: &str) -> &'static str {
         "grok" => PROVIDER_GROK,
         "kimi" => PROVIDER_KIMI,
         "minimax" | "mmx" => PROVIDER_MINIMAX,
-        "codebuddy" | "cbc" | "workbuddy" => PROVIDER_CODEBUDDY,
+        "codebuddy" | "cbc" => PROVIDER_CODEBUDDY,
+        "workbuddy" => PROVIDER_WORKBUDDY,
+        "doubaowork" | "doubao-work" => PROVIDER_DOUBAOWORK,
         "qoder" | "qodercli" | "qodercn" | "qoderclicn" | "qoder-cn" => PROVIDER_QODER,
         "trae" | "traecli" | "trae-cli" | "traex" => PROVIDER_TRAE,
         "commandcode" | "command-code" | "cmdc" => PROVIDER_COMMANDCODE,
@@ -389,6 +395,8 @@ fn cache_filename_for(provider: &str) -> Option<&'static str> {
         PROVIDER_QODER => Some("last-quota-qoder.json"),
         PROVIDER_TRAE => Some("last-quota-trae.json"),
         PROVIDER_COMMANDCODE => Some("last-quota-commandcode.json"),
+        PROVIDER_WORKBUDDY => Some("last-quota-workbuddy.json"),
+        PROVIDER_DOUBAOWORK => Some("last-quota-doubaowork.json"),
         _ => None,
     }
 }
@@ -409,6 +417,8 @@ fn token_cache_filename_for(provider_filter: &str) -> &'static str {
         PROVIDER_QODER => "last-tokens-qoder.json",
         PROVIDER_TRAE => "last-tokens-trae.json",
         PROVIDER_COMMANDCODE => "last-tokens-commandcode.json",
+        PROVIDER_WORKBUDDY => "last-tokens-workbuddy.json",
+        PROVIDER_DOUBAOWORK => "last-tokens-doubaowork.json",
         _ => "last-tokens-all.json",
     }
 }
@@ -557,6 +567,8 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_QODER => PROVIDER_QODER,
         PROVIDER_TRAE => PROVIDER_TRAE,
         PROVIDER_COMMANDCODE => PROVIDER_COMMANDCODE,
+        PROVIDER_WORKBUDDY => PROVIDER_WORKBUDDY,
+        PROVIDER_DOUBAOWORK => PROVIDER_DOUBAOWORK,
         _ => return None,
     };
     let file_name = cache_filename_for(normalized)?;
@@ -858,7 +870,7 @@ mod tests {
         assert_eq!(s.active_provider, "antigravity");
         assert_eq!(s.tray_provider, "active");
 
-        // Attempting to hide all 10 providers keeps active_provider visible
+        // Attempting to hide all providers keeps active_provider visible
         let all_hidden = AppSettings {
             active_provider: "codex".to_string(),
             hidden_providers: vec![
@@ -872,6 +884,8 @@ mod tests {
                 "qoder".to_string(),
                 "trae".to_string(),
                 "commandcode".to_string(),
+                "workbuddy".to_string(),
+                "doubaowork".to_string(),
             ],
             ..AppSettings::default()
         }
@@ -887,7 +901,9 @@ mod tests {
                 "codebuddy",
                 "qoder",
                 "trae",
-                "commandcode"
+                "commandcode",
+                "workbuddy",
+                "doubaowork"
             ]
         );
         assert_eq!(all_hidden.active_provider, "codex");
