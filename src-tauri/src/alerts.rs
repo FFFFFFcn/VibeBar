@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use crate::pty_quota::{QuotaSnapshot, QuotaWindow};
 use crate::storage::{
     normalize_provider, normalize_theme, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY,
-    PROVIDER_CODEX, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX,
+    PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX,
+    PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
 };
 
 pub const DEFAULT_ALERT_THRESHOLDS: &[u32] = &[10, 5];
@@ -152,6 +153,27 @@ pub fn short_group_name_for(provider: &str, name: &str) -> String {
         PROVIDER_CODEBUDDY => {
             if upper.is_empty() || upper == "CODEBUDDY" || upper == "CODEBUDDY CLI" {
                 "CodeBuddy".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        PROVIDER_QODER => {
+            if upper.is_empty() || upper == "QODER" || upper == "QODER CLI" {
+                "Qoder".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        PROVIDER_TRAE => {
+            if upper.is_empty() || upper == "TRAE" || upper == "TRAE CLI" {
+                "TRAE CLI".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        PROVIDER_COMMANDCODE => {
+            if upper.is_empty() || upper == "COMMANDCODE" || upper == "COMMAND CODE" {
+                "Command Code".to_string()
             } else {
                 trimmed.to_string()
             }
@@ -354,6 +376,11 @@ impl AlertTracker {
             PROVIDER_KIMI => ("KIMI CODE", "Kimi Code", QuotaWindowKind::Weekly),
             PROVIDER_MINIMAX => ("MINIMAX GENERAL", "MiniMax", QuotaWindowKind::Weekly),
             PROVIDER_CODEBUDDY => ("CODEBUDDY", "CodeBuddy", QuotaWindowKind::Weekly),
+            PROVIDER_QODER => ("QODER", "Qoder", QuotaWindowKind::Weekly),
+            PROVIDER_TRAE => ("TRAE CLI", "TRAE CLI", QuotaWindowKind::Weekly),
+            PROVIDER_COMMANDCODE => ("COMMAND CODE", "Command Code", QuotaWindowKind::Weekly),
+            PROVIDER_WORKBUDDY => ("WORKBUDDY", "WorkBuddy", QuotaWindowKind::Weekly),
+            PROVIDER_DOUBAOWORK => ("DOUBAO WORK", "Doubao Work", QuotaWindowKind::Weekly),
             _ => ("GEMINI MODELS", "Gemini", QuotaWindowKind::FiveHour),
         };
 
@@ -409,6 +436,7 @@ mod tests {
             provider: provider.to_string(),
             source: format!("official-{provider}-cli"),
             agy_binary: format!("/usr/local/bin/{provider}"),
+            balance: None,
             cli_version: Some("1.5.21".to_string()),
             account: Some("dev@example.com".to_string()),
             plan: Some("Pro".to_string()),

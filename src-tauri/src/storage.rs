@@ -20,6 +20,12 @@ pub const PROVIDER_GROK: &str = "grok";
 pub const PROVIDER_KIMI: &str = "kimi";
 pub const PROVIDER_MINIMAX: &str = "minimax";
 pub const PROVIDER_CODEBUDDY: &str = "codebuddy";
+pub const PROVIDER_QODER: &str = "qoder";
+pub const PROVIDER_TRAE: &str = "trae";
+pub const PROVIDER_COMMANDCODE: &str = "commandcode";
+pub const PROVIDER_WORKBUDDY: &str = "workbuddy";
+pub const PROVIDER_DOUBAOWORK: &str = "doubaowork";
+pub const PROVIDER_DSH: &str = "dsh";
 pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_ANTIGRAVITY,
     PROVIDER_CODEX,
@@ -28,6 +34,12 @@ pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_KIMI,
     PROVIDER_MINIMAX,
     PROVIDER_CODEBUDDY,
+    PROVIDER_QODER,
+    PROVIDER_TRAE,
+    PROVIDER_COMMANDCODE,
+    PROVIDER_WORKBUDDY,
+    PROVIDER_DOUBAOWORK,
+    PROVIDER_DSH,
 ];
 
 /// Core global CLIs shown by default on a fresh install; additional providers are
@@ -62,7 +74,13 @@ pub fn normalize_provider(raw: &str) -> &'static str {
         "grok" => PROVIDER_GROK,
         "kimi" => PROVIDER_KIMI,
         "minimax" | "mmx" => PROVIDER_MINIMAX,
-        "codebuddy" | "cbc" | "workbuddy" => PROVIDER_CODEBUDDY,
+        "codebuddy" | "cbc" => PROVIDER_CODEBUDDY,
+        "workbuddy" => PROVIDER_WORKBUDDY,
+        "doubaowork" | "doubao-work" => PROVIDER_DOUBAOWORK,
+        "qoder" | "qodercli" | "qodercn" | "qoderclicn" | "qoder-cn" => PROVIDER_QODER,
+        "trae" | "traecli" | "trae-cli" | "traex" => PROVIDER_TRAE,
+        "dsh" | "deepseek" | "deepseek-harness" => PROVIDER_DSH,
+        "commandcode" | "command-code" | "cmdc" => PROVIDER_COMMANDCODE,
         _ => PROVIDER_ANTIGRAVITY,
     }
 }
@@ -170,10 +188,9 @@ pub struct AppSettings {
     pub theme: String,
     /// Refresh strategy: "random" (default), "fixed", or "manual".
     pub refresh_mode: String,
-    /// Random refresh cadence tier when `refresh_mode == "random"`:
-    /// "active" (12–24m), "balanced" (20–40m, default), or "relaxed" (40–70m).
+    /// Random refresh cadence tier, normalized by `normalize_random_tier`.
     pub random_refresh_tier: String,
-    /// Fixed auto-refresh interval in minutes when `refresh_mode == "fixed"`: 15, 30, or 60.
+    /// Fixed auto-refresh interval in minutes, one of `ALLOWED_FIXED_INTERVALS`.
     pub refresh_interval_minutes: u32,
     /// Currently selected provider tab: "antigravity", "codex", "claude", or "grok".
     pub active_provider: String,
@@ -191,6 +208,14 @@ pub struct AppSettings {
     pub custom_minimax_path: Option<String>,
     /// Optional explicit path to the official `codebuddy` (CodeBuddy) binary.
     pub custom_codebuddy_path: Option<String>,
+    /// Optional explicit path to the official `qodercli` / `qoderclicn` (Qoder) binary.
+    pub custom_qoder_path: Option<String>,
+    /// Optional explicit path to the official `traecli` (TRAE CLI) binary.
+    pub custom_trae_path: Option<String>,
+    /// Optional explicit path to the official `command-code` (Command Code) binary.
+    pub custom_commandcode_path: Option<String>,
+    /// Optional path to the official DeepSeek Harness CLI.
+    pub custom_dsh_path: Option<String>,
     /// Show compact percentage next to the macOS menu bar icon.
     pub show_tray_title: bool,
     /// Show today's total local token usage (all CLIs) next to the macOS menu bar icon.
@@ -241,6 +266,10 @@ impl Default for AppSettings {
             custom_kimi_path: None,
             custom_minimax_path: None,
             custom_codebuddy_path: None,
+            custom_qoder_path: None,
+            custom_trae_path: None,
+            custom_commandcode_path: None,
+            custom_dsh_path: None,
             show_tray_title: true,
             show_tray_tokens: false,
             tray_provider: "active".to_string(),
@@ -295,6 +324,10 @@ impl AppSettings {
         self.custom_kimi_path = sanitize_optional_path(self.custom_kimi_path);
         self.custom_minimax_path = sanitize_optional_path(self.custom_minimax_path);
         self.custom_codebuddy_path = sanitize_optional_path(self.custom_codebuddy_path);
+        self.custom_qoder_path = sanitize_optional_path(self.custom_qoder_path);
+        self.custom_trae_path = sanitize_optional_path(self.custom_trae_path);
+        self.custom_commandcode_path = sanitize_optional_path(self.custom_commandcode_path);
+        self.custom_dsh_path = sanitize_optional_path(self.custom_dsh_path);
         self.alert_thresholds = sanitize_thresholds(self.alert_thresholds);
         self.update_proxy_mode = normalize_update_proxy_mode(&self.update_proxy_mode).to_string();
         self.update_custom_proxy = sanitize_optional_path(self.update_custom_proxy);
@@ -304,7 +337,7 @@ impl AppSettings {
 }
 
 /// Parse persisted settings JSON with backward-compatible migration from pre-random configs:
-/// - Legacy configs lacking `refresh_mode` with an explicit fixed interval (15/30/60) keep `"fixed"`.
+/// - Legacy configs lacking `refresh_mode` with a supported fixed interval keep `"fixed"`.
 /// - Legacy configs lacking `refresh_mode` with `refresh_interval_minutes == 0` (old default)
 ///   upgrade to the new default `"random"` (`"balanced"` tier).
 pub fn parse_settings_json(raw: &str) -> Option<AppSettings> {
@@ -366,6 +399,12 @@ fn cache_filename_for(provider: &str) -> Option<&'static str> {
         PROVIDER_KIMI => Some("last-quota-kimi.json"),
         PROVIDER_MINIMAX => Some("last-quota-minimax.json"),
         PROVIDER_CODEBUDDY => Some("last-quota-codebuddy.json"),
+        PROVIDER_QODER => Some("last-quota-qoder.json"),
+        PROVIDER_TRAE => Some("last-quota-trae.json"),
+        PROVIDER_COMMANDCODE => Some("last-quota-commandcode.json"),
+        PROVIDER_WORKBUDDY => Some("last-quota-workbuddy.json"),
+        PROVIDER_DOUBAOWORK => Some("last-quota-doubaowork.json"),
+        PROVIDER_DSH => Some("last-quota-dsh.json"),
         _ => None,
     }
 }
@@ -383,6 +422,12 @@ fn token_cache_filename_for(provider_filter: &str) -> &'static str {
         PROVIDER_KIMI => "last-tokens-kimi.json",
         PROVIDER_MINIMAX => "last-tokens-minimax.json",
         PROVIDER_CODEBUDDY => "last-tokens-codebuddy.json",
+        PROVIDER_QODER => "last-tokens-qoder.json",
+        PROVIDER_TRAE => "last-tokens-trae.json",
+        PROVIDER_COMMANDCODE => "last-tokens-commandcode.json",
+        PROVIDER_WORKBUDDY => "last-tokens-workbuddy.json",
+        PROVIDER_DOUBAOWORK => "last-tokens-doubaowork.json",
+        PROVIDER_DSH => "last-tokens-dsh.json",
         _ => "last-tokens-all.json",
     }
 }
@@ -528,6 +573,12 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_KIMI => PROVIDER_KIMI,
         PROVIDER_MINIMAX => PROVIDER_MINIMAX,
         PROVIDER_CODEBUDDY => PROVIDER_CODEBUDDY,
+        PROVIDER_QODER => PROVIDER_QODER,
+        PROVIDER_TRAE => PROVIDER_TRAE,
+        PROVIDER_COMMANDCODE => PROVIDER_COMMANDCODE,
+        PROVIDER_WORKBUDDY => PROVIDER_WORKBUDDY,
+        PROVIDER_DOUBAOWORK => PROVIDER_DOUBAOWORK,
+        PROVIDER_DSH => PROVIDER_DSH,
         _ => return None,
     };
     let file_name = cache_filename_for(normalized)?;
@@ -768,12 +819,35 @@ mod tests {
     }
 
     #[test]
+    fn short_refresh_presets_survive_settings_round_trip() {
+        for tier in ["rapid", "quick"] {
+            let settings = AppSettings {
+                random_refresh_tier: tier.to_string(),
+                ..AppSettings::default()
+            };
+            let parsed = parse_settings_json(&serde_json::to_string(&settings).unwrap()).unwrap();
+            assert_eq!(parsed.refresh_mode, REFRESH_MODE_RANDOM);
+            assert_eq!(parsed.random_refresh_tier, tier);
+        }
+        for mins in [2, 5, 10] {
+            let settings = AppSettings {
+                refresh_mode: REFRESH_MODE_FIXED.to_string(),
+                refresh_interval_minutes: mins,
+                ..AppSettings::default()
+            };
+            let parsed = parse_settings_json(&serde_json::to_string(&settings).unwrap()).unwrap();
+            assert_eq!(parsed.refresh_mode, REFRESH_MODE_FIXED);
+            assert_eq!(parsed.refresh_interval_minutes, mins);
+        }
+    }
+
+    #[test]
     fn sanitizes_invalid_values() {
         let bad = AppSettings {
             language: "fr".to_string(),
             refresh_mode: "turbo".to_string(),
             random_refresh_tier: "instant".to_string(),
-            refresh_interval_minutes: 5,
+            refresh_interval_minutes: 1,
             custom_agy_path: Some("   ".to_string()),
             alert_thresholds: vec![0, 99],
             ..AppSettings::default()
@@ -806,7 +880,7 @@ mod tests {
         assert_eq!(s.active_provider, "antigravity");
         assert_eq!(s.tray_provider, "active");
 
-        // Attempting to hide all 7 providers keeps active_provider visible
+        // Attempting to hide all providers keeps active_provider visible
         let all_hidden = AppSettings {
             active_provider: "codex".to_string(),
             hidden_providers: vec![
@@ -817,6 +891,12 @@ mod tests {
                 "kimi".to_string(),
                 "minimax".to_string(),
                 "codebuddy".to_string(),
+                "qoder".to_string(),
+                "trae".to_string(),
+                "commandcode".to_string(),
+                "workbuddy".to_string(),
+                "doubaowork".to_string(),
+                "dsh".to_string(),
             ],
             ..AppSettings::default()
         }
@@ -829,7 +909,13 @@ mod tests {
                 "grok",
                 "kimi",
                 "minimax",
-                "codebuddy"
+                "codebuddy",
+                "qoder",
+                "trae",
+                "commandcode",
+                "workbuddy",
+                "doubaowork",
+                "dsh"
             ]
         );
         assert_eq!(all_hidden.active_provider, "codex");

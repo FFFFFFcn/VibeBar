@@ -49,6 +49,12 @@
     kimi: "./icons/kimi-color.svg",
     minimax: "./icons/minimax-color.svg",
     codebuddy: "./icons/codebuddy-color.svg",
+    qoder: "./icons/qoder-color.svg",
+    trae: "./icons/trae-color.svg",
+    commandcode: "./icons/commandcode-color.svg",
+    workbuddy: "./icons/workbuddy-color.png",
+    doubaowork: "./icons/doubaowork-color.png",
+    dsh: "./icons/dsh-color.svg",
   };
 
   const SHORT_NAMES = {
@@ -59,6 +65,12 @@
     kimi: "Kimi",
     minimax: "MiniMax",
     codebuddy: "Buddy",
+    qoder: "Qoder",
+    trae: "TRAE",
+    commandcode: "Cmd",
+    workbuddy: "Work",
+    doubaowork: "Doubao",
+    dsh: "DSH",
   };
 
   const TEXT = {
@@ -69,12 +81,16 @@
       resetsIn: (t) => `Resets in ${t}`,
       syncing: "Syncing…",
       syncFailed: "Sync failed",
+      staleShort: "Stale",
       notChecked: "Not checked",
       justNow: "just now",
       secsAgo: (n) => `${n}s ago`,
       minsAgo: (n) => `${n}m ago`,
       hoursAgo: (n) => `${n}h ago`,
       daysAgo: (n) => `${n}d ago`,
+      recharge: "Cash balance",
+      bonus: "Bonus",
+      noWallets: "No wallets",
       apiKeyBadge: "API Key",
       apiKeyNote: "API Key mode · Offline local token analytics active",
       teamBadge: "Team",
@@ -98,12 +114,16 @@
       resetsIn: (t) => `${t} 后重置`,
       syncing: "同步中…",
       syncFailed: "同步失败",
+      staleShort: "旧数据",
       notChecked: "未查询",
       justNow: "刚刚",
       secsAgo: (n) => `${n}s 前`,
       minsAgo: (n) => `${n}m 前`,
       hoursAgo: (n) => `${n}h 前`,
       daysAgo: (n) => `${n}d 前`,
+      recharge: "充值余额",
+      bonus: "赠金",
+      noWallets: "暂无钱包",
       apiKeyBadge: "API Key",
       apiKeyNote: "API Key 模式 · 本地离线 Token 统计正常运行",
       teamBadge: "Team",
@@ -194,6 +214,9 @@
     } else if (payload.mode_kind === "error") {
       updatedWrap.classList.add("is-error");
       updatedText.textContent = dict.syncFailed;
+    } else if ((payload.stale || payload.error_hint) && payload.fetched_at) {
+      updatedWrap.classList.add("is-error");
+      updatedText.textContent = `${dict.staleShort} · ${formatRelative(payload.fetched_at, dict)}`;
     } else if (!payload.fetched_at) {
       updatedWrap.classList.add("is-muted");
       updatedText.textContent = dict.notChecked;
@@ -231,6 +254,11 @@
       valEl.textContent = formatPct(pct);
       valEl.classList.add(levelClass(pct));
       unitEl.textContent = dict.left;
+    } else if (payload.mode_kind === "balance") {
+      valEl.textContent = window.formatWallets(payload.balance?.recharge) ||
+        (payload.balance?.bonus?.length ? "—" : dict.noWallets);
+      valEl.classList.add("level-tag");
+      unitEl.textContent = dict.recharge;
     } else if (payload.mode_kind === "api_key") {
       valEl.textContent = dict.apiKeyBadge;
       valEl.classList.add("level-tag");
@@ -269,7 +297,9 @@
     } else {
       let note = dict.uncheckedNote;
       let isErr = false;
-      if (payload.mode_kind === "api_key") note = dict.apiKeyNote;
+      if (payload.mode_kind === "balance") {
+        note = dict.bonus + "  " + (window.formatWallets(payload.balance?.bonus) || "—");
+      } else if (payload.mode_kind === "api_key") note = dict.apiKeyNote;
       else if (payload.mode_kind === "team") note = dict.teamNote;
       else if (payload.mode_kind === "local_only") note = dict.localNote;
       else if (payload.mode_kind === "refreshing") note = dict.refreshingNote;
@@ -334,20 +364,29 @@
         .map((item) => {
           const icon = PROVIDER_ICONS[item.provider] || PROVIDER_ICONS.antigravity;
           const shortName = SHORT_NAMES[item.provider] || item.name || item.provider;
+          const isStale = Boolean(item.stale);
           const hasPct = typeof item.remaining_percent === "number";
           const valText = hasPct
             ? formatPct(item.remaining_percent)
             : item.status_tag || "--";
-          const valCls = hasPct
-            ? `hp-other-val ${levelClass(item.remaining_percent)}`
-            : "hp-other-val is-tag";
+          const valCls = isStale
+            ? "hp-other-val is-stale"
+            : hasPct
+              ? `hp-other-val ${levelClass(item.remaining_percent)}`
+              : "hp-other-val is-tag";
+          const staleBadge = isStale
+            ? `<span class="hp-other-stale-tag">${escapeHtml(dict.staleShort)}</span>`
+            : "";
           return `
-            <div class="hp-other-pill">
+            <div class="hp-other-pill${isStale ? " is-stale" : ""}">
               <span class="hp-other-left">
                 <img class="hp-other-icon" src="${icon}" width="13" height="13" alt="" />
                 <span class="hp-other-name">${escapeHtml(shortName)}</span>
               </span>
-              <span class="${valCls}">${escapeHtml(valText)}</span>
+              <span class="hp-other-right">
+                ${staleBadge}
+                <span class="${valCls}">${escapeHtml(valText)}</span>
+              </span>
             </div>
           `;
         })

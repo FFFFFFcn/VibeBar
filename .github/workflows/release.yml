@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v0.1.15)"
+        description: "Release tag name (e.g. v0.1.17)"
         required: false
         default: ""
 
