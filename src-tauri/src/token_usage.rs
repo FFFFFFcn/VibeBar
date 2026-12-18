@@ -73,6 +73,8 @@ pub struct DailyUsagePoint {
     #[serde(default)]
     pub dsh_tokens: u64,
     #[serde(default)]
+    pub opencode_tokens: u64,
+    #[serde(default)]
     pub totals: TokenTotals,
     #[serde(default)]
     pub antigravity: TokenTotals,
@@ -102,6 +104,8 @@ pub struct DailyUsagePoint {
     pub doubaowork: TokenTotals,
     #[serde(default)]
     pub dsh: TokenTotals,
+    #[serde(default)]
+    pub opencode: TokenTotals,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,6 +135,8 @@ pub struct RangeUsageSummary {
     pub doubaowork: TokenTotals,
     #[serde(default)]
     pub dsh: TokenTotals,
+    #[serde(default)]
+    pub opencode: TokenTotals,
     pub models: Vec<ModelUsageRow>,
     pub daily: Vec<DailyUsagePoint>,
 }
@@ -164,6 +170,8 @@ pub struct LocalTokenUsageReport {
     pub doubaowork_sessions: u64,
     #[serde(default)]
     pub dsh_sessions: u64,
+    #[serde(default)]
+    pub opencode_sessions: u64,
     pub today: RangeUsageSummary,
     pub last_7d: RangeUsageSummary,
     pub last_30d: RangeUsageSummary,
@@ -206,6 +214,8 @@ pub struct HeatmapDayPoint {
     pub doubaowork: TokenTotals,
     #[serde(default)]
     pub dsh: TokenTotals,
+    #[serde(default)]
+    pub opencode: TokenTotals,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1406,8 +1416,9 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
     let mut workbuddy = TokenTotals::default();
     let mut doubaowork = TokenTotals::default();
     let mut dsh = TokenTotals::default();
+    let mut opencode = TokenTotals::default();
     let mut by_model: HashMap<(String, String), TokenTotals> = HashMap::new();
-    let mut by_day: BTreeMap<NaiveDate, [TokenTotals; 14]> = BTreeMap::new();
+    let mut by_day: BTreeMap<NaiveDate, [TokenTotals; 15]> = BTreeMap::new();
 
     for d in 0..days {
         let day = start_date + ChronoDuration::days(d);
@@ -1434,6 +1445,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
             "workbuddy" => workbuddy.add(&ev.totals),
             "doubaowork" => doubaowork.add(&ev.totals),
             "dsh" => dsh.add(&ev.totals),
+            "opencode" => opencode.add(&ev.totals),
             _ => {}
         }
         by_model
@@ -1457,6 +1469,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
                 "workbuddy" => entry[11].add(&ev.totals),
                 "doubaowork" => entry[12].add(&ev.totals),
                 "dsh" => entry[13].add(&ev.totals),
+                "opencode" => entry[14].add(&ev.totals),
                 _ => {}
             }
         }
@@ -1514,6 +1527,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
                     workbuddy_tot,
                     doubaowork_tot,
                     dsh_tot,
+                    opencode_tot,
                 ],
             )| {
                 let mut day_totals = TokenTotals::default();
@@ -1531,6 +1545,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
                 day_totals.add(&workbuddy_tot);
                 day_totals.add(&doubaowork_tot);
                 day_totals.add(&dsh_tot);
+                day_totals.add(&opencode_tot);
                 DailyUsagePoint {
                     date: d.format("%Y-%m-%d").to_string(),
                     total_tokens: day_totals.total_tokens,
@@ -1548,6 +1563,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
                     workbuddy_tokens: workbuddy_tot.total_tokens,
                     doubaowork_tokens: doubaowork_tot.total_tokens,
                     dsh_tokens: dsh_tot.total_tokens,
+                    opencode_tokens: opencode_tot.total_tokens,
                     totals: day_totals,
                     antigravity: agy_tot,
                     gemini: gem_tot,
@@ -1563,6 +1579,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
                     workbuddy: workbuddy_tot,
                     doubaowork: doubaowork_tot,
                     dsh: dsh_tot,
+                    opencode: opencode_tot,
                 }
             },
         )
@@ -1584,6 +1601,7 @@ pub(crate) fn aggregate_range(events: &[UsageEvent], today: NaiveDate, days: i64
         workbuddy,
         doubaowork,
         dsh,
+        opencode,
         models,
         daily,
     }
@@ -1608,6 +1626,9 @@ pub(crate) fn normalize_provider_filter(provider_filter: Option<&str>) -> &'stat
         Some("trae") | Some("traecli") | Some("trae-cli") | Some("traex") => "trae",
         Some("dsh") | Some("deepseek") | Some("deepseek-harness") => "dsh",
         Some("commandcode") | Some("command-code") | Some("cmdc") => "commandcode",
+        Some("opencode") | Some("open-code") | Some("opencode-desktop") | Some("opencode-cli") => {
+            "opencode"
+        }
         _ => "all",
     }
 }
@@ -1637,6 +1658,7 @@ pub fn scan_local_token_usage_for(provider_filter: Option<&str>) -> LocalTokenUs
     let mut trae_sessions = 0;
     let mut commandcode_sessions = 0;
     let mut dsh_sessions = 0;
+    let mut opencode_sessions = 0;
 
     let want_agy = filter == "all" || filter == "antigravity";
     let want_codex = filter == "all" || filter == "codex";
@@ -1649,6 +1671,7 @@ pub fn scan_local_token_usage_for(provider_filter: Option<&str>) -> LocalTokenUs
     let want_trae = filter == "all" || filter == "trae";
     let want_commandcode = filter == "all" || filter == "commandcode";
     let want_dsh = filter == "all" || filter == "dsh";
+    let want_opencode = filter == "all" || filter == "opencode";
 
     std::thread::scope(|s| {
         let agy_handle = want_agy.then(|| {
@@ -1686,6 +1709,9 @@ pub fn scan_local_token_usage_for(provider_filter: Option<&str>) -> LocalTokenUs
         });
         let commandcode_handle = want_commandcode.then(|| {
             s.spawn(move || crate::commandcode_quota::scan_local_usage(cutoff_date, cutoff_sys))
+        });
+        let opencode_handle = want_opencode.then(|| {
+            s.spawn(move || crate::opencode_quota::scan_local_usage(cutoff_date, cutoff_sys))
         });
 
         if let Some(h) = agy_handle {
@@ -1906,6 +1932,29 @@ pub fn scan_local_token_usage_for(provider_filter: Option<&str>) -> LocalTokenUs
                 }
             }
         }
+        if let Some(h) = opencode_handle {
+            if let Ok((sessions, records)) = h.join() {
+                opencode_sessions = sessions;
+                for rec in records {
+                    if rec.local_date < cutoff_date || rec.total_tokens == 0 {
+                        continue;
+                    }
+                    events.push(UsageEvent {
+                        local_date: rec.local_date,
+                        source: "opencode",
+                        model: pretty_model_name(&rec.model),
+                        totals: TokenTotals {
+                            input_tokens: rec.input_tokens,
+                            cached_input_tokens: rec.cached_input_tokens,
+                            output_tokens: rec.output_tokens,
+                            reasoning_tokens: rec.reasoning_tokens,
+                            total_tokens: rec.total_tokens,
+                            turns: rec.turns,
+                        },
+                    });
+                }
+            }
+        }
     });
 
     let [workbuddy_sessions, doubaowork_sessions] =
@@ -1928,6 +1977,7 @@ pub fn scan_local_token_usage_for(provider_filter: Option<&str>) -> LocalTokenUs
         workbuddy_sessions,
         doubaowork_sessions,
         dsh_sessions,
+        opencode_sessions,
         today: aggregate_range(&events, today, 1),
         last_7d: aggregate_range(&events, today, 7),
         last_30d: aggregate_range(&events, today, SCAN_DAYS),
@@ -1999,6 +2049,8 @@ pub fn scan_today_total_tokens() -> (String, u64) {
             s.spawn(move || crate::dsh_quota::scan_local_usage(cutoff_date, cutoff_sys));
         let commandcode_handle =
             s.spawn(move || crate::commandcode_quota::scan_local_usage(cutoff_date, cutoff_sys));
+        let opencode_handle =
+            s.spawn(move || crate::opencode_quota::scan_local_usage(cutoff_date, cutoff_sys));
 
         if let Ok(sum) = agy_handle.join() {
             total_tokens = total_tokens.saturating_add(sum);
@@ -2073,6 +2125,13 @@ pub fn scan_today_total_tokens() -> (String, u64) {
                 }
             }
         }
+        if let Ok((_, records)) = opencode_handle.join() {
+            for rec in records {
+                if rec.local_date == today {
+                    total_tokens = total_tokens.saturating_add(rec.total_tokens);
+                }
+            }
+        }
     });
 
     let mut desktop = Vec::new();
@@ -2089,7 +2148,7 @@ pub(crate) fn aggregate_heatmap_daily(
     days: i64,
 ) -> Vec<HeatmapDayPoint> {
     let start_date = today - ChronoDuration::days(days - 1);
-    let mut by_day: BTreeMap<NaiveDate, [TokenTotals; 14]> = BTreeMap::new();
+    let mut by_day: BTreeMap<NaiveDate, [TokenTotals; 15]> = BTreeMap::new();
 
     for d in 0..days {
         let day = start_date + ChronoDuration::days(d);
@@ -2116,6 +2175,7 @@ pub(crate) fn aggregate_heatmap_daily(
                 "workbuddy" => entry[11].add(&ev.totals),
                 "doubaowork" => entry[12].add(&ev.totals),
                 "dsh" => entry[13].add(&ev.totals),
+                "opencode" => entry[14].add(&ev.totals),
                 _ => {}
             }
         }
@@ -2141,6 +2201,7 @@ pub(crate) fn aggregate_heatmap_daily(
                     workbuddy_tot,
                     doubaowork_tot,
                     dsh_tot,
+                    opencode_tot,
                 ],
             )| {
                 let mut day_totals = TokenTotals::default();
@@ -2158,6 +2219,7 @@ pub(crate) fn aggregate_heatmap_daily(
                 day_totals.add(&workbuddy_tot);
                 day_totals.add(&doubaowork_tot);
                 day_totals.add(&dsh_tot);
+                day_totals.add(&opencode_tot);
                 HeatmapDayPoint {
                     date: d.format("%Y-%m-%d").to_string(),
                     totals: day_totals,
@@ -2175,6 +2237,7 @@ pub(crate) fn aggregate_heatmap_daily(
                     workbuddy: workbuddy_tot,
                     doubaowork: doubaowork_tot,
                     dsh: dsh_tot,
+                    opencode: opencode_tot,
                 }
             },
         )
@@ -2287,6 +2350,8 @@ pub fn scan_heatmap_token_usage() -> HeatmapUsageReport {
             s.spawn(move || crate::dsh_quota::scan_local_usage(cutoff_date, cutoff_sys));
         let commandcode_handle =
             s.spawn(move || crate::commandcode_quota::scan_local_usage(cutoff_date, cutoff_sys));
+        let opencode_handle =
+            s.spawn(move || crate::opencode_quota::scan_local_usage(cutoff_date, cutoff_sys));
 
         if let Ok(evs) = agy_handle.join() {
             events.extend(evs);
@@ -2462,6 +2527,26 @@ pub fn scan_heatmap_token_usage() -> HeatmapUsageReport {
                 events.push(UsageEvent {
                     local_date: rec.local_date,
                     source: "commandcode",
+                    model: pretty_model_name(&rec.model),
+                    totals: TokenTotals {
+                        input_tokens: rec.input_tokens,
+                        cached_input_tokens: rec.cached_input_tokens,
+                        output_tokens: rec.output_tokens,
+                        reasoning_tokens: rec.reasoning_tokens,
+                        total_tokens: rec.total_tokens,
+                        turns: rec.turns,
+                    },
+                });
+            }
+        }
+        if let Ok((_, opencode_records)) = opencode_handle.join() {
+            for rec in opencode_records {
+                if rec.local_date < cutoff_date || rec.total_tokens == 0 {
+                    continue;
+                }
+                events.push(UsageEvent {
+                    local_date: rec.local_date,
+                    source: "opencode",
                     model: pretty_model_name(&rec.model),
                     totals: TokenTotals {
                         input_tokens: rec.input_tokens,

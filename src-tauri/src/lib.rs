@@ -18,6 +18,7 @@ mod linux_tray;
 mod macos_window;
 mod minimax_quota;
 mod node_cli;
+mod opencode_quota;
 mod pty_quota;
 mod qoder_quota;
 mod refresh_policy;
@@ -52,8 +53,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use storage::{
     AppSettings, CachedHeatmapUsage, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE,
-    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI,
-    PROVIDER_MINIMAX, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
+    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DOUBAOWORK, PROVIDER_DSH,
+    PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_OPENCODE, PROVIDER_QODER,
+    PROVIDER_TRAE, PROVIDER_WORKBUDDY,
 };
 use tauri::image::Image;
 #[cfg(target_os = "macos")]
@@ -490,6 +492,7 @@ fn detect_provider_path(provider: &str, settings: &AppSettings) -> Option<String
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
             desktop_usage::Roots::from_env().detected_path(provider)
         }
+        PROVIDER_OPENCODE => opencode_quota::detect_provider_path(),
         _ => None,
     };
     found.map(|p| p.to_string_lossy().into_owned())
@@ -505,6 +508,7 @@ fn has_local_provider_logs(provider: &str) -> bool {
         PROVIDER_TRAE => trae_quota::has_local_trae_logs(),
         PROVIDER_DSH => dsh_quota::sessions_dir().is_some_and(|p| p.is_dir()),
         PROVIDER_COMMANDCODE => commandcode_quota::has_local_commandcode_logs(),
+        PROVIDER_OPENCODE => opencode_quota::has_local_opencode_db(),
         _ => false,
     }
 }
@@ -557,6 +561,7 @@ fn provider_display_name(provider: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "WorkBuddy",
         PROVIDER_DOUBAOWORK => "Doubao Work",
         PROVIDER_DSH => "DeepSeek Harness",
+        PROVIDER_OPENCODE => "OpenCode",
         _ => "Antigravity",
     }
 }
@@ -2289,6 +2294,7 @@ fn fetch_provider_quota_once(
             desktop_usage::Roots::from_env().snapshot(provider_id)
         }
         PROVIDER_DSH => dsh_quota::fetch_dsh_quota(custom_path, timeout),
+        PROVIDER_OPENCODE => opencode_quota::fetch_opencode_quota(timeout),
         _ => pty_quota::fetch_live_quota(custom_path, timeout),
     }
 }
@@ -2306,6 +2312,7 @@ fn provider_custom_path<'a>(settings: &'a AppSettings, provider_id: &str) -> Opt
         PROVIDER_COMMANDCODE => settings.custom_commandcode_path.as_deref(),
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => None,
         PROVIDER_DSH => settings.custom_dsh_path.as_deref(),
+        PROVIDER_OPENCODE => None,
         _ => settings.custom_agy_path.as_deref(),
     };
     raw.map(str::trim).filter(|s| !s.is_empty())
@@ -4541,6 +4548,7 @@ fn provider_install_url(provider: &str, lang: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "https://www.workbuddy.cn/",
         PROVIDER_DOUBAOWORK => "https://www.doubao.com/work",
         PROVIDER_DSH => "https://github.com/deepseek-ai/deepseek-harness",
+        PROVIDER_OPENCODE => "https://opencode.ai/docs/",
         _ => "https://antigravity.google/download",
     }
 }
@@ -5679,6 +5687,7 @@ mod tests {
         assert!(!is_networked_provider(PROVIDER_COMMANDCODE));
         assert!(!is_networked_provider(PROVIDER_WORKBUDDY));
         assert!(!is_networked_provider(PROVIDER_DOUBAOWORK));
+        assert!(is_networked_provider(PROVIDER_OPENCODE));
         assert!(is_networked_provider(PROVIDER_ANTIGRAVITY));
         assert!(is_networked_provider(PROVIDER_MINIMAX));
         assert!(is_networked_provider(PROVIDER_DSH));

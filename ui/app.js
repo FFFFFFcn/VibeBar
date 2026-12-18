@@ -16,6 +16,7 @@
     "workbuddy",
     "doubaowork",
     "dsh",
+    "opencode",
   ];
   const LOCAL_TOKEN_PROVIDERS = new Set([
     "codebuddy",
@@ -24,6 +25,7 @@
     "commandcode",
     "workbuddy",
     "doubaowork",
+    "opencode",
   ]);
   const QUOTA_TRAY_PROVIDERS = [
     "antigravity",
@@ -287,6 +289,30 @@
       statusId: "cli-status-dsh",
       installBtnId: "cli-install-dsh",
     },
+    opencode: {
+      id: "opencode",
+      name: "OpenCode",
+      shortName: "OpenCode",
+      cliName: "opencode",
+      iconSrc: "./icons/opencode-color.svg",
+      engineBadge: "OpenCode CLI & Desktop",
+      engineBadgeZh: "OpenCode CLI / 桌面端",
+      poolsBadge: "Official CLI",
+      poolsBadgeZh: "官方 CLI",
+      logHint: "~/.local/share/opencode/opencode.db",
+      installCmd: "npm i -g @opencode/cli",
+      installCmdWin: "npm i -g @opencode/cli",
+      loginCmd: "opencode",
+      localOnlyDescEn:
+        "Tracked purely offline from the shared OpenCode CLI & Desktop SQLite store (opencode.db) — input, output, reasoning & cache breakdown on the right.",
+      localOnlyDescZh:
+        "纯离线解析 OpenCode CLI 与桌面端共享的本地 SQLite（opencode.db），按天与模型汇总输入、输出、思考及缓存用量。",
+      localOnlySubEn: "Offline SQLite · CLI & Desktop",
+      localOnlySubZh: "本地数据库 · CLI 与桌面端",
+      dotId: "cli-dot-opencode",
+      statusId: "cli-status-opencode",
+      installBtnId: "cli-install-opencode",
+    },
     commandcode: {
       id: "commandcode",
       name: "Command Code",
@@ -430,6 +456,7 @@
         workbuddy: "Local Logs",
         doubaowork: "Input only",
         dsh: "Bonus",
+        opencode: "5-Hour Limit",
       },
       kpiWeekly: "Weekly Pool",
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
@@ -447,6 +474,8 @@
       bonusBalance: "Bonus",
       noWallets: "No wallets",
       cliNotFoundDsh: "Install DeepSeek Harness and sign in with a DeepSeek account to check your balance.",
+      cliNotFoundOpencode:
+        "OpenCode CLI and Desktop share the local SQLite store ~/.local/share/opencode/opencode.db. Start an OpenCode session to populate local token stats.",
       apiBalanceChip: "Pay-as-you-go",
       apiBalanceBadge: "PayG",
       apiBalanceDesc: "Pay-as-you-go · Offline token analytics on the right",
@@ -562,6 +591,7 @@
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
       srcDsh: "DSH",
+      srcOpencode: "OpenCode",
       sessionsCount: (n) => (n === 1 ? "1 session" : `${n} sessions`),
       chartMetricTotal: "Local Tokens",
       planLocalTokens: "Local Tokens",
@@ -973,6 +1003,7 @@
         workbuddy: "本地统计",
         doubaowork: "仅输入",
         dsh: "赠金",
+        opencode: "5小时限额",
       },
       kpiWeekly: "每周总额度",
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
@@ -990,6 +1021,8 @@
       bonusBalance: "赠金余额",
       noWallets: "暂无钱包",
       cliNotFoundDsh: "安装 DeepSeek Harness 并登录 DeepSeek 平台账号即可查询余额。",
+      cliNotFoundOpencode:
+        "OpenCode CLI 与桌面端共享本地 SQLite（~/.local/share/opencode/opencode.db）。使用 OpenCode 开始会话后即可统计本地 Token 用量。",
       apiBalanceChip: "按量计费",
       apiBalanceBadge: "按量",
       apiBalanceDesc: "按量计费 · 右侧实时统计本地 Token 消耗",
@@ -1104,6 +1137,7 @@
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
       srcDsh: "DSH",
+      srcOpencode: "OpenCode",
       sessionsCount: (n) => `${n} 个会话`,
       chartMetricTotal: "本地消耗",
       planLocalTokens: "本地 Token",
@@ -1699,12 +1733,19 @@
   }
 
   function formatCompactPct(v) {
+    if (v == null || v === "" || !Number.isFinite(Number(v))) return "--";
     const n = clampPct(v);
     if (n <= 0) return "0%";
     if (n >= 100) return "100%";
     if (n > 99.9) return "99.9%";
     if (n < 0.1) return "<0.1%";
     return `${n.toFixed(1)}%`;
+  }
+
+  function getWindowRemainingPct(win) {
+    if (!win || win.remaining_percent == null || win.remaining_percent === "") return null;
+    const n = Number(win.remaining_percent);
+    return Number.isFinite(n) ? clampPct(n) : null;
   }
 
   function computeCacheHitRate(totals) {
@@ -2083,6 +2124,7 @@
     if (activePid === "trae") return dict.cliNotFoundTrae;
     if (activePid === "commandcode") return dict.cliNotFoundCommandcode;
     if (activePid === "dsh") return dict.cliNotFoundDsh;
+    if (activePid === "opencode") return dict.cliNotFoundOpencode;
     return dict.cliNotFoundInstall(meta.name, meta.loginCmd);
   }
 
@@ -2405,7 +2447,8 @@
       snap.source === "official_qoder_cli_local" ||
       snap.source === "official_trae_cli_local" ||
       snap.source === "official_commandcode_cli_local" ||
-      snap.source === "official_dsh_cli_local"
+      snap.source === "official_dsh_cli_local" ||
+      snap.source === "official_opencode_cli_local"
     );
   }
 
@@ -2520,21 +2563,23 @@
     if (!primary) return null;
     // Weekly remaining quota is primary across the top bar and sidebar agent cards;
     // fall back to 5-hour window only when a provider has no weekly pool.
-    const win = primary.weekly || primary.five_hour;
+    const weeklyPct = getWindowRemainingPct(primary.weekly);
+    const fivePct = getWindowRemainingPct(primary.five_hour);
+    const win = weeklyPct != null ? primary.weekly : fivePct != null ? primary.five_hour : null;
     if (!win) return null;
-    const pct = clampPct(win.remaining_percent);
+    const pct = getWindowRemainingPct(win);
     return {
       text: `${Math.round(pct)}%`,
       pct,
       low: pct <= 35,
       isApi: false,
-      windowKind: primary.weekly ? "weekly" : "5h",
+      windowKind: weeklyPct != null ? "weekly" : "5h",
     };
   }
 
   function getScanPathHint() {
     if (state.tokenScope === "all") {
-      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions";
+      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions · ~/.local/share/opencode/opencode.db";
     }
     return getProviderMeta(getActiveProvider()).logHint;
   }
@@ -2607,6 +2652,7 @@
     if (s === "workbuddy") return "WorkBuddy";
     if (s === "doubaowork") return t().srcDoubaowork;
     if (s === "dsh") return "DSH";
+    if (s === "opencode") return "OpenCode";
     return s || "";
   }
 
@@ -3331,8 +3377,8 @@
       : meta.engineBadge;
 
     // 3 inline KPIs on the right (Weekly first, 5-Hour second, Tokens third)
-    const fivePct = primary?.five_hour?.remaining_percent;
-    const wkPct = primary?.weekly?.remaining_percent;
+    const fivePct = getWindowRemainingPct(primary?.five_hour);
+    const wkPct = getWindowRemainingPct(primary?.weekly);
     const rangeData = getActiveRangeData();
     const totals = getSourceTotals(rangeData);
     const balInfo = getBalanceInfo(effectiveSnap);
@@ -3805,15 +3851,43 @@
     }
 
     // Case 4: Live/cached quota available (handles dual-window & single-window cleanly; weekly first)
-    const has5h = !!primary.five_hour;
-    const hasWk = !!primary.weekly;
-    const effectiveWindow = getEffectiveGaugeWindow(primary);
+    const has5h = getWindowRemainingPct(primary.five_hour) != null;
+    const hasWk = getWindowRemainingPct(primary.weekly) != null;
+
+    if (!has5h && !hasWk) {
+      state.lastGaugePct = null;
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(dict.obsidianZeroOauth)}</span>
+        </div>
+        <div class="gauge-empty">
+          ${buildSegmentedGaugeSvg(0)}
+          <p class="gauge-empty-sub">${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</p>
+          <button type="button" class="pill-btn-accent" id="btn-inline-check">
+            ${escapeHtml(dict.checkQuotaBtn)}
+          </button>
+        </div>
+      `;
+      const btn = $("btn-inline-check");
+      if (btn) btn.addEventListener("click", () => handleManualRefresh());
+      return;
+    }
+
+    const effectiveWindow =
+      state.gaugeWindow === "weekly"
+        ? hasWk
+          ? "weekly"
+          : "5h"
+        : has5h
+          ? "5h"
+          : "weekly";
 
     const win =
       effectiveWindow === "weekly"
         ? primary.weekly || primary.five_hour
         : primary.five_hour || primary.weekly;
-    const pct = win ? clampPct(win.remaining_percent) : 0;
+    const pct = getWindowRemainingPct(win) ?? 0;
     const resetText = formatWindowResetText(win);
 
     const prevPct = state.lastGaugePct;
@@ -3965,10 +4039,10 @@
     const poolRows = groups.slice(0, 2).map((g) => {
       const shortName = shortenPoolName(g.name, activePid);
       const vals = [];
-      if (g.weekly) {
+      if (g.weekly && getWindowRemainingPct(g.weekly) != null) {
         vals.push(`<span>W ${escapeHtml(formatCompactPct(g.weekly.remaining_percent))}</span>`);
       }
-      if (g.five_hour) {
+      if (g.five_hour && getWindowRemainingPct(g.five_hour) != null) {
         vals.push(`<span>5H ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
       }
       const valsHtml = vals.length
@@ -4524,6 +4598,7 @@
         { key: "workbuddy", label: dict.srcWorkbuddy },
         { key: "doubaowork", label: dict.srcDoubaowork },
         { key: "dsh", label: dict.srcDsh },
+        { key: "opencode", label: dict.srcOpencode },
       ];
       return `
         <div class="source-tabs" role="tablist">
@@ -5358,7 +5433,9 @@
   function renderHatchedQuotaBar(label, win, isAccent) {
     const dict = t();
     if (!win) return "";
-    const pct = clampPct(win.remaining_percent);
+    const pctVal = getWindowRemainingPct(win);
+    if (pctVal == null) return "";
+    const pct = pctVal;
     const used = Math.max(0, 100 - pct).toFixed(2);
     const resetText = formatWindowResetText(win);
     return `

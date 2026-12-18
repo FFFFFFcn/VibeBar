@@ -26,6 +26,7 @@ pub const PROVIDER_COMMANDCODE: &str = "commandcode";
 pub const PROVIDER_WORKBUDDY: &str = "workbuddy";
 pub const PROVIDER_DOUBAOWORK: &str = "doubaowork";
 pub const PROVIDER_DSH: &str = "dsh";
+pub const PROVIDER_OPENCODE: &str = "opencode";
 pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_ANTIGRAVITY,
     PROVIDER_CODEX,
@@ -40,6 +41,7 @@ pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_WORKBUDDY,
     PROVIDER_DOUBAOWORK,
     PROVIDER_DSH,
+    PROVIDER_OPENCODE,
 ];
 
 /// Core global CLIs shown by default on a fresh install; additional providers are
@@ -81,6 +83,7 @@ pub fn normalize_provider(raw: &str) -> &'static str {
         "trae" | "traecli" | "trae-cli" | "traex" => PROVIDER_TRAE,
         "dsh" | "deepseek" | "deepseek-harness" => PROVIDER_DSH,
         "commandcode" | "command-code" | "cmdc" => PROVIDER_COMMANDCODE,
+        "opencode" | "open-code" | "opencode-desktop" | "opencode-cli" => PROVIDER_OPENCODE,
         _ => PROVIDER_ANTIGRAVITY,
     }
 }
@@ -405,6 +408,7 @@ fn cache_filename_for(provider: &str) -> Option<&'static str> {
         PROVIDER_WORKBUDDY => Some("last-quota-workbuddy.json"),
         PROVIDER_DOUBAOWORK => Some("last-quota-doubaowork.json"),
         PROVIDER_DSH => Some("last-quota-dsh.json"),
+        PROVIDER_OPENCODE => Some("last-quota-opencode.json"),
         _ => None,
     }
 }
@@ -428,6 +432,7 @@ fn token_cache_filename_for(provider_filter: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "last-tokens-workbuddy.json",
         PROVIDER_DOUBAOWORK => "last-tokens-doubaowork.json",
         PROVIDER_DSH => "last-tokens-dsh.json",
+        PROVIDER_OPENCODE => "last-tokens-opencode.json",
         _ => "last-tokens-all.json",
     }
 }
@@ -579,6 +584,7 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_WORKBUDDY => PROVIDER_WORKBUDDY,
         PROVIDER_DOUBAOWORK => PROVIDER_DOUBAOWORK,
         PROVIDER_DSH => PROVIDER_DSH,
+        PROVIDER_OPENCODE => PROVIDER_OPENCODE,
         _ => return None,
     };
     let file_name = cache_filename_for(normalized)?;
@@ -897,6 +903,7 @@ mod tests {
                 "workbuddy".to_string(),
                 "doubaowork".to_string(),
                 "dsh".to_string(),
+                "opencode".to_string(),
             ],
             ..AppSettings::default()
         }
@@ -915,7 +922,8 @@ mod tests {
                 "commandcode",
                 "workbuddy",
                 "doubaowork",
-                "dsh"
+                "dsh",
+                "opencode"
             ]
         );
         assert_eq!(all_hidden.active_provider, "codex");
