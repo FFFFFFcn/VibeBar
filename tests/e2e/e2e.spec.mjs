@@ -974,6 +974,53 @@ function installMockTauriInitScript(mockOptions = {}) {
             if (opts.replayError) throw new Error("Unavailable");
             if (opts.replayDelay) await new Promise(r => setTimeout(r, opts.replayDelay));
             const year = args.year, priced = !opts.replayUnpriced;
+            if (opts.replayMixed) {
+              const beta = "deepseek-v4.1-flash-expires-on-0910";
+              const flash = {
+                reference: "DeepSeek V4.1 Flash",
+                rates: [150, 3, 600, 0, 0], peakRates: [300, 6, 1200, 0, 0],
+                counts: [150000000, 120000000, 50000000, 0, 0, 0, 0],
+                lowNanos: "52860000000", highNanos: "105720000000",
+              };
+              const opus = {
+                rates: [4000, 200, 20000, 5000, 8000],
+                counts: [0, 130000000, 0, 0, 0, 0, 20000000],
+                lowNanos: "106000000000", highNanos: "186000000000",
+              };
+              const models = [
+                [beta, 320, "dsh"], ["gpt-5.4", 228], ["claude-opus-5-5", 150],
+                ["gemini-4-neon", 96], ["kimi-k3", 68], ["minimax-m4", 50],
+                ["doubao-model-38", 32, "doubaowork"], ["grok-custom", 20],
+                ["hy4-flash-free", 16], ["qwen4-max", 10], ["glm-x-custom", 6],
+              ].map(([model, n, source = "workbuddy"], i) => ({ model, source, tokens: String(n * 1000000), rank: i + 1 }));
+              return {
+                year, first: year+"-01-02", last: year+"-12-03", through: year+"-12-17",
+                exactTokens: "1000000000", activeDays: 243, peak: [year+"-02-17", 21123456],
+                months: [23, 143, 69, 72, 86, 107, 90, 54, 108, 88, 148, 12].map(n => n * 1000000),
+                models,
+                sources: [
+                  { id: "dsh", activeDays: 176, tokens: 322000000 },
+                  { id: "workbuddy", activeDays: 104, tokens: 646000000 },
+                  { id: "doubaowork", activeDays: 16, tokens: 32000000 },
+                ],
+                totals: { ...makeTotals(479000000, 320000000, 180000000, 20000000, 1024, 87), total_tokens: 1000000000 },
+                rateDate: "2026-12-17", incomplete: false,
+                readIssues: [{ source: "dsh", kind: "storyLine", count: 2 }],
+                estimate: {
+                  pricedTokens: "470000000", referenceTokens: "320000000", boundedTokens: "150000000", recordedOnlyTokens: "30000000", unmatchedTokens: "30000000",
+                  lowNanos: "158860000000", highNanos: "291720000000",
+                  lines: { [beta]: flash, "claude-opus-5-5": opus },
+                  gaps: [
+                    ...models.filter(m => ![1, 3].includes(m.rank)).map(m => ({
+                      ...m, reason: m.source === "doubaowork" ? "inputOnly"
+                        : m.rank === 9 ? "freeRoute" : m.rank < 7 || m.rank === 10 ? "missingDetails" : "noRate",
+                    })),
+                    ...["dsh", "workbuddy"].map(source => ({ source, model: null, reason: "unidentified", tokens: "2000000" })),
+                  ],
+                },
+                moments: args.stories ? { night: { date: "10/18", time: "02:17", source: "dsh" }, longest: { source: "dsh", messages: 86 } } : {},
+              };
+            }
             return {
               year, first: year+"-01-02", last: year+"-12-03", through: year+"-12-12",
               exactTokens: "1280456789", activeDays: 243,
@@ -1323,6 +1370,82 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.keyboard.press("Escape");
       await page.waitForSelector("#replay-dialog",{state:"hidden"});
       assert.deepEqual(errors,[]);
+    } finally { await context.close(); }
+  });
+
+  it("renders the top ten in both Replay formats and keeps the full mixed-source breakdown", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 720, height: 440 }, {
+      replayMixed: true,
+      hiddenProviders: ["antigravity", "codex", "claude", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode"],
+    });
+    try {
+      await page.click("#btn-replay");
+      assert.match(await page.innerText("#replay-sources"), /豆包工作/);
+      await page.uncheck('#replay-sources input[value="dsh"]');
+      assert.equal(await page.isDisabled("#replay-stories"), true);
+      await page.check('#replay-sources input[value="dsh"]');
+      await page.check("#replay-stories");
+      await page.click("#replay-build");
+      await page.waitForSelector("#replay-screen canvas");
+      const args = await page.evaluate(() => window.__VIBEBAR_E2E_LOG__.find(e => e.cmd === "build_replay").args);
+      assert.deepEqual(args.providers, ["workbuddy", "doubaowork", "dsh"]);
+      assert.equal(args.stories, true);
+      assert.match(await page.innerText("#replay-summary"), /豆包工作仅统计输入 Token/);
+      const summary = await page.innerText("#replay-summary");
+      assert.match(summary, /\$158\.86–\$291\.72/);
+      assert.match(summary, /覆盖 47%/);
+      assert.match(summary, /含参考价，去除后覆盖 15%/);
+      assert.match(summary, /部分对话未读到/);
+      assert.doesNotMatch(summary, /部分用量记录未读到/);
+      assert.match(await page.innerText("#replay-ranking"), /TOP 10/);
+      for (const height of [1080, 1920]) {
+        if (height === 1920) await page.check("#replay-portrait");
+        await page.waitForSelector('#replay-screen canvas[height="' + height + '"]');
+        // Observe the actual seek frame, including row coordinates after transforms.
+        const drawn = await page.evaluate(() => {
+          const canvas = document.querySelector("#replay-screen canvas");
+          const ctx = canvas.getContext("2d");
+          const rows = [], text = [];
+          const drawText = ctx.fillText;
+          ctx.fillText = function (label, x, y, ...args) {
+            text.push(label);
+            if (/^(0[1-9]|10)$/.test(label)) {
+              const p = ctx.getTransform().transformPoint({ x, y });
+              rows.push({ label, x: p.x, y: p.y });
+            }
+            drawText.call(this, label, x, y, ...args);
+          };
+          document.getElementById("replay-ranking").click();
+          ctx.fillText = drawText;
+          return { rows, text, width: canvas.width };
+        });
+        assert.deepEqual(drawn.rows.map(r => r.label), ["01","02","03","04","05","06","07","08","09","10"]);
+        assert.ok(drawn.rows.every((r, i) => r.x > 0 && r.x < drawn.width && r.y < height - 80 &&
+          r.y > (i ? drawn.rows[i - 1].y + 60 : 0)));
+        assert.ok(drawn.text.some(text => text.startsWith("DeepSeek V4.1 Flash")) && drawn.text.includes("占全年 Token 的 32%"));
+        assert.ok(drawn.text.includes("Gemini 4 Neon"));
+        assert.ok(drawn.text.includes("Qwen4 Max") && !drawn.text.includes("glm-x-custom"));
+      }
+      await page.click("#replay-details-title");
+      await page.click("#replay-breakdown summary");
+      await page.check("#replay-breakdown input");
+      const details = await page.innerText("#replay-breakdown");
+      assert.match(details, /#11 +glm-x-custom · 6,000,000/);
+      assert.match(details, /模型未识别 · 4,000,000/);
+      assert.match(details, /未提供分类明细 · 1,000,000/);
+      assert.match(details, /对话行过长，已跳过 × 2/);
+      assert.match(details, /未计价 · 530,000,000/);
+      assert.match(details, /其中按参考价估算 · 320,000,000/);
+      assert.match(details, /参考价来自 DeepSeek V4\.1 Flash/);
+      assert.match(details, /WorkBuddy · hy4-flash-free · 标为免费渠道，未折算 · 16,000,000/);
+      assert.match(details, /Harness 仅按已记录分类计价 · 30,000,000/);
+      assert.match(details, /计费明细不足 · 452,000,000/);
+      assert.match(details, /暂无对应单价 · 26,000,000/);
+      assert.match(details, /WorkBuddy · glm-x-custom · 暂无对应单价 · 6,000,000/);
+      assert.match(details, /豆包工作 · doubao-model-38 · 仅记录输入 · 32,000,000/);
+      assert.match(details, /输入及写入 · 20,000,000 × \$4–\$8/);
+      assert.match(details, /\$0\.003–\$0\.006/);
+      assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
 

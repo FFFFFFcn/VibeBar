@@ -9917,7 +9917,7 @@
         invoke,
         zh: state.lang === "zh",
         platform: IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "other",
-        providers: PROVIDERS.map((id) => PROVIDER_META[id]),
+        providers: PROVIDERS.map(getProviderMeta),
         visible: getVisibleProviders(),
       });
     });

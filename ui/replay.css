@@ -189,6 +189,9 @@
   font-size: 11.5px;
   cursor: pointer;
 }
+#replay-sources label:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 #replay-sources label:has(:checked) {
   border-color: #8492ff90;
   background: #34386960;
@@ -318,6 +321,13 @@
 }
 #replay-breakdown {
   user-select: text;
+  overflow-wrap: anywhere;
+}
+#replay-breakdown details {
+  margin: 8px 0;
+}
+#replay-breakdown summary {
+  color: var(--replay-lime);
 }
 #replay-breakdown b {
   display: block;

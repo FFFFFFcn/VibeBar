@@ -1904,10 +1904,8 @@ pub(crate) fn claude_session_key(path: &Path) -> PathBuf {
 pub(crate) fn parse_claude_jsonl_file(
     path: &Path,
     cutoff_date: NaiveDate,
-) -> Vec<(Option<String>, ProviderTokenRecord)> {
-    let Ok(file) = fs::File::open(path) else {
-        return Vec::new();
-    };
+) -> std::io::Result<Vec<(Option<String>, ProviderTokenRecord)>> {
+    let file = fs::File::open(path)?;
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut raw_line = Vec::new();
     let mut out: Vec<(Option<String>, ProviderTokenRecord)> = Vec::new();
@@ -1916,10 +1914,8 @@ pub(crate) fn parse_claude_jsonl_file(
 
     loop {
         raw_line.clear();
-        match reader.read_until(b'\n', &mut raw_line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => break,
+        if reader.read_until(b'\n', &mut raw_line)? == 0 {
+            break;
         }
         let Ok(line) = std::str::from_utf8(&raw_line) else {
             continue;
@@ -1968,7 +1964,7 @@ pub(crate) fn parse_claude_jsonl_file(
         }
     }
 
-    out
+    Ok(out)
 }
 
 /// Scan `projects_dir` recursively (up to depth 8, covering `subagents/` and nested
@@ -1993,35 +1989,36 @@ fn scan_local_usage_in_dir(
         .clamp(1, 4)
         .min(files.len());
 
-    let per_file: Vec<Vec<(Option<String>, ProviderTokenRecord)>> =
-        if worker_count <= 1 || files.len() < 8 {
-            files
-                .iter()
-                .map(|p| parse_claude_jsonl_file(p, cutoff_date))
-                .collect()
-        } else {
-            let chunk_size = files.len().div_ceil(worker_count);
-            thread::scope(|s| {
-                let handles: Vec<_> = files
-                    .chunks(chunk_size)
-                    .map(|chunk| {
-                        s.spawn(move || {
-                            chunk
-                                .iter()
-                                .map(|p| parse_claude_jsonl_file(p, cutoff_date))
-                                .collect::<Vec<_>>()
-                        })
+    let per_file: Vec<Vec<(Option<String>, ProviderTokenRecord)>> = if worker_count <= 1
+        || files.len() < 8
+    {
+        files
+            .iter()
+            .map(|p| parse_claude_jsonl_file(p, cutoff_date).unwrap_or_default())
+            .collect()
+    } else {
+        let chunk_size = files.len().div_ceil(worker_count);
+        thread::scope(|s| {
+            let handles: Vec<_> = files
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    s.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|p| parse_claude_jsonl_file(p, cutoff_date).unwrap_or_default())
+                            .collect::<Vec<_>>()
                     })
-                    .collect();
-                let mut merged = Vec::with_capacity(files.len());
-                for h in handles {
-                    if let Ok(part) = h.join() {
-                        merged.extend(part);
-                    }
+                })
+                .collect();
+            let mut merged = Vec::with_capacity(files.len());
+            for h in handles {
+                if let Ok(part) = h.join() {
+                    merged.extend(part);
                 }
-                merged
-            })
-        };
+            }
+            merged
+        })
+    };
 
     let mut seen_sessions: HashSet<PathBuf> = HashSet::new();
     let mut records: Vec<ProviderTokenRecord> = Vec::new();
@@ -2631,10 +2628,9 @@ Extra usage: 50% used ($25.00 / $50.00) · resets Jan 1
         );
         fs::write(&file_path, content).unwrap();
 
-        let parsed = parse_claude_jsonl_file(
-            &file_path,
-            NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
-        );
+        let parsed =
+            parse_claude_jsonl_file(&file_path, NaiveDate::from_ymd_opt(2026, 11, 1).unwrap())
+                .unwrap();
         let _ = fs::remove_dir_all(&root);
 
         assert_eq!(parsed.len(), 1, "cross-midnight message.id must produce 1 record");

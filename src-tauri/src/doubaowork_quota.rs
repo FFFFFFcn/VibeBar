@@ -163,13 +163,35 @@ type Cursors = HashMap<PathBuf, Cursor>;
 // One writer for the background sampler, manual refresh and both indexes.
 static SCANS: LazyLock<Mutex<HashMap<PathBuf, Cursors>>> = LazyLock::new(Default::default);
 
-pub fn refresh(roots: &Roots) {
-    let mut scans = SCANS.lock().unwrap_or_else(|e| e.into_inner());
+fn source_paths(roots: &Roots) -> Vec<(PathBuf, bool)> {
     let mut paths = Vec::new();
     for db in roots.doubao.iter().flat_map(|p| stores(p)) {
         files(&db, 0, false, &mut paths);
         files(&db.with_extension("blob"), 3, true, &mut paths);
     }
+    paths
+}
+
+// Replay is a read-only snapshot. Include live tasks even between watcher
+// ticks, without advancing its cursors or creating/updating the capture DB.
+pub fn replay_records(roots: &Roots) -> (Vec<Record>, bool) {
+    let mut incomplete = false;
+    let mut rows = HashMap::new();
+    if roots.capture_path.is_file() {
+        match read_captured(&roots.capture_path) {
+            Ok(captured) => rows.extend(captured.into_iter().map(|r| (r.id.clone(), r))),
+            Err(_) => incomplete = true,
+        }
+    }
+    for (path, blob) in source_paths(roots) {
+        incomplete |= scan(&path, blob, None, &mut rows).is_err();
+    }
+    (rows.into_values().collect(), incomplete)
+}
+
+pub fn refresh(roots: &Roots) {
+    let mut scans = SCANS.lock().unwrap_or_else(|e| e.into_inner());
+    let paths = source_paths(roots);
     if paths.is_empty() {
         scans.remove(&roots.capture_path);
         return;

@@ -1929,14 +1929,14 @@ fn parse_session_reader_tagged<R: BufRead>(
     reader: R,
     cutoff_date: NaiveDate,
 ) -> Vec<(Option<String>, ProviderTokenRecord)> {
-    parse_session_reader_tagged_with_default_model(reader, cutoff_date, DEFAULT_MODEL_NAME)
+    parse_session_reader_tagged_with_default_model(reader, cutoff_date, DEFAULT_MODEL_NAME).unwrap()
 }
 
 fn parse_session_reader_tagged_with_default_model<R: BufRead>(
     mut reader: R,
     cutoff_date: NaiveDate,
     default_model: &str,
-) -> Vec<(Option<String>, ProviderTokenRecord)> {
+) -> std::io::Result<Vec<(Option<String>, ProviderTokenRecord)>> {
     let mut current_model = default_model.to_string();
     let mut meta_thread_id: Option<String> = None;
     let mut total_high_water: Option<RawUsageTuple> = None;
@@ -1953,10 +1953,8 @@ fn parse_session_reader_tagged_with_default_model<R: BufRead>(
 
     loop {
         raw_line.clear();
-        match reader.read_until(b'\n', &mut raw_line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => break,
+        if reader.read_until(b'\n', &mut raw_line)? == 0 {
+            break;
         }
         let Ok(line) = std::str::from_utf8(&raw_line) else {
             continue;
@@ -2216,7 +2214,7 @@ fn parse_session_reader_tagged_with_default_model<R: BufRead>(
         push_pending_usage(pending, cutoff_date, &mut records);
     }
 
-    records
+    Ok(records)
 }
 
 #[cfg(test)]
@@ -2340,7 +2338,7 @@ pub(crate) fn collect_codex_rollout_candidates(
 pub(crate) fn parse_codex_rollout_file(
     path: &Path,
     cutoff_date: NaiveDate,
-) -> Vec<(Option<String>, ProviderTokenRecord)> {
+) -> std::io::Result<Vec<(Option<String>, ProviderTokenRecord)>> {
     parse_codex_rollout_file_with_default_model(path, cutoff_date, DEFAULT_MODEL_NAME)
 }
 
@@ -2348,19 +2346,15 @@ pub(crate) fn parse_codex_rollout_file_with_default_model(
     path: &Path,
     cutoff_date: NaiveDate,
     default_model: &str,
-) -> Vec<(Option<String>, ProviderTokenRecord)> {
-    let Ok(file) = File::open(path) else {
-        return Vec::new();
-    };
+) -> std::io::Result<Vec<(Option<String>, ProviderTokenRecord)>> {
+    let file = File::open(path)?;
     if is_zstd_rollout_file(path) {
-        match zstd::stream::read::Decoder::new(file) {
-            Ok(decoder) => parse_session_reader_tagged_with_default_model(
-                BufReader::with_capacity(64 * 1024, decoder),
-                cutoff_date,
-                default_model,
-            ),
-            Err(_) => Vec::new(),
-        }
+        let decoder = zstd::stream::read::Decoder::new(file)?;
+        parse_session_reader_tagged_with_default_model(
+            BufReader::with_capacity(64 * 1024, decoder),
+            cutoff_date,
+            default_model,
+        )
     } else {
         parse_session_reader_tagged_with_default_model(
             BufReader::with_capacity(64 * 1024, file),
@@ -2388,7 +2382,7 @@ fn scan_codex_dir(
     {
         files
             .iter()
-            .map(|p| parse_codex_rollout_file(p, cutoff_date))
+            .map(|p| parse_codex_rollout_file(p, cutoff_date).unwrap_or_default())
             .collect()
     } else {
         let chunk_size = files.len().div_ceil(worker_count);
@@ -2399,7 +2393,7 @@ fn scan_codex_dir(
                     s.spawn(move || {
                         chunk
                             .iter()
-                            .map(|p| parse_codex_rollout_file(p, cutoff_date))
+                            .map(|p| parse_codex_rollout_file(p, cutoff_date).unwrap_or_default())
                             .collect::<Vec<_>>()
                     })
                 })

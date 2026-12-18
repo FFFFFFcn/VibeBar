@@ -110,10 +110,14 @@
 
 在侧栏选择 **年度报告**，选择年份和来源，点击 **同意并生成年度报告**。可以预览、拖动进度条、隐藏金额，或将带配乐的横屏 36 秒、竖屏 19 秒视频保存到下载目录。导出时请保持窗口可见。保存成功后，点击底部的 **在 Finder 中显示**（macOS）或 **在文件资源管理器中显示**（Windows）即可选中视频，Linux 可点击 **打开所在文件夹**。优先使用系统 WebView 的 MP4 编码器，部分系统会导出 WebM，缺少编码器时仍可预览。
 
-- 按本地自然年汇总所选来源的可读日志和留存汇总，当年统计至今天。已清理的记录可能无法恢复。可选的深夜时刻（00:00–04:59）和最长对话（按年内用户消息条数）只分析 Codex 与 Claude Code，报告不含聊天原文或路径。
-- 点击 **年度模型榜** 可直接跳到前三名。榜单合并不同来源中相同型号的 Token，用年度总量计算冠军占比。无法识别型号的用量仍计入总量。所有型号都无法识别时，视频改为展示年度助手榜。
+- 按本地自然年汇总所选来源的可读日志和留存记录，当年统计至今天。可单独选择 DeepSeek Harness、WorkBuddy 和豆包工作。豆包工作仅含已记录的输入 Token。已清理的记录可能无法恢复。
+- 可选的深夜时刻（00:00–04:59）和最长对话（按年内用户消息条数）支持 Codex、Claude Code 和 DeepSeek Harness。明细会分开提示用量读取失败和对话统计不完整。报告不含聊天原文或路径。
+- 点击 **年度模型榜** 可直接跳到按 Token 排序的前 10 名。横竖屏都保留前三名揭晓动画，模型不足十个时按实际数量展示。相同型号跨来源合并，冠军占比以年度总量为分母。未识别型号的用量也计入总量。所有型号都无法识别时，视频改为展示年度助手榜。
 - 中文年报按万、亿、万亿显示用量，最多保留两位小数。核对数据时，可以在 **查看用量与计价明细** 中勾选 **显示精确 Token 数**。排名与计价始终使用换算前的数值。
-- 总 Token 包含未计价用量。展开 **查看用量与计价明细** 可核对各来源、计价覆盖率、模型单价和小计。等价金额按内置价目日期的 [OpenAI](https://developers.openai.com/api/docs/models/gpt-5.4) 和 [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) 标准文本 API 费率估算，不代表历史账单或订阅费用。未知型号、缺少逐次明细和暂未支持的来源不参与金额外推。
+- **查看用量与计价明细** 列出完整模型排行、来源用量、计价覆盖率、单价和小计。展开 **按模型查看未计价明细** 可按来源、型号、原因核对未计价的 Token。这部分仍计入年度总量。
+- 年报跨客户端按型号匹配内置价目日期的公开文本 API 单价，支持 [OpenAI](https://developers.openai.com/api/docs/pricing)、[Anthropic](https://platform.claude.com/docs/en/about-claude/pricing)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/)、[Google](https://aistudio.google.com/docs/pricing)、[MiniMax](https://platform.minimax.io/docs/pricing/overview)、[Kimi](https://platform.kimi.ai/docs/pricing/chat)、[智谱](https://docs.z.ai/guides/overview/pricing)、[Grok Build](https://docs.grok.com/build/agents-window/models-and-pricing)、[千问](https://docs.qwencloud.com/developer-guides/getting-started/pricing) 和 [腾讯混元](https://intl.cloud.tencent.com/ind/document/product/1300/78937) 的部分模型。金额仅供折算，不代表历史账单或订阅费用。
+- Claude Code 和 Kimi Code 的 [Kimi 短名](https://www.kimi.com/code/docs/en/kimi-code/models)（如 `k3`）会合并至对应型号。预览版、历史型号和第三方渠道采用参考价时，明细会标注依据。摘要同时显示含参考价和去掉参考价的覆盖率。已识别的免费渠道只统计 Token。
+- DeepSeek 按空闲和高峰单价给出区间。旧版 Harness 缺少独立总量或写入明细时，只折算可确认的输入、缓存命中和输出。历史汇总未拆分普通输入与缓存写入时，按两者可能的最低和最高单价估算。明细会标出这些记录覆盖的用量。无法确定长上下文档位的记录不计价。
 
 ## 当前各平台查询方式
 

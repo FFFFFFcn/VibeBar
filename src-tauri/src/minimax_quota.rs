@@ -547,6 +547,7 @@ pub(crate) struct MinimaxDbPaths {
 pub(crate) struct MinimaxParsedRow {
     pub local_date: NaiveDate,
     pub session_id: String,
+    pub cache_writes: Option<u64>,
     pub record: MinimaxUsageRecord,
 }
 
@@ -689,7 +690,7 @@ fn query_minimax_token_rows(
             row.get::<_, i64>(5).unwrap_or(0),
             row.get::<_, i64>(6).unwrap_or(0),
             row.get::<_, i64>(7).unwrap_or(0),
-            row.get::<_, i64>(8).unwrap_or(0),
+            row.get::<_, i64>(8).ok().filter(|&n| n >= 0).map(sane_i64),
         ))
     })?;
 
@@ -711,7 +712,7 @@ fn query_minimax_token_rows(
             outp
         );
 
-        let input_tokens = sane_i64(inp).saturating_add(sane_i64(cache_w));
+        let input_tokens = sane_i64(inp).saturating_add(cache_w.unwrap_or(0));
         let cached_input_tokens = sane_i64(cache_r);
         let output_tokens = sane_i64(outp);
         let reasoning_tokens = sane_i64(reas);
@@ -728,6 +729,7 @@ fn query_minimax_token_rows(
             MinimaxParsedRow {
                 local_date,
                 session_id,
+                cache_writes: cache_w,
                 record: MinimaxUsageRecord {
                     local_date,
                     model: normalize_minimax_model(model_raw.as_deref()),
