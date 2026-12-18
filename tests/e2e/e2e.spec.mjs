@@ -1152,7 +1152,7 @@ function installMockTauriInitScript(mockOptions = {}) {
           case "get_update_status":
             if (opts.updateStatus) return opts.updateStatus;
             return {
-              current_version: "0.1.17",
+              current_version: "0.1.18",
               status: "idle",
               latest_version: null,
               release_notes: null,
