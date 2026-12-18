@@ -2607,6 +2607,7 @@
     if (s === "workbuddy") return "WorkBuddy";
     if (s === "doubaowork") return t().srcDoubaowork;
     if (s === "dsh") return "DSH";
+    if (s === "opencode") return "OpenCode";
     return s || "";
   }
 
@@ -7942,6 +7943,7 @@
   function providerIconPath(src) {
     const s = String(src || "").toLowerCase();
     if (s === "gemini") return "./icons/gemini-color.svg";
+    if (s === "opencode") return "./icons/opencode-color.svg";
     return getProviderMeta(s).iconSrc;
   }
 

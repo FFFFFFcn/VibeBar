@@ -2570,11 +2570,19 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       // 4. Requests view scope pills work for the local providers without overflow
       await page.click("#nav-requests");
       await page.waitForSelector("#view-requests:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"]) {
         await page.click(`#req-scope-seg [data-req-scope="${pid}"]`);
         await page.waitForSelector(`#req-scope-seg [data-req-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "requests (13 providers)");
+      const reqScopesSent = await page.evaluate(() =>
+        window.__VIBEBAR_E2E_LOG__
+          .filter((e) => e.cmd === "get_request_metrics")
+          .map((e) => e.args?.query?.provider),
+      );
+      assert.ok(reqScopesSent.includes("opencode"), "Expected OpenCode request-metrics scope query");
+      await page.click("#req-scope-all");
+      await page.waitForSelector('#req-scope-seg [data-req-scope="all"].active');
+      await assertNoHorizontalOverflow(page, "requests (14 scopes incl. OpenCode)");
 
       // 5. Settings -> CLIs & Updates lists 13/13 visible providers and persists custom CLI paths
       await page.click("#nav-settings");

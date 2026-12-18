@@ -120,12 +120,20 @@ pub struct ScanRoots {
     pub trae_dirs: Vec<PathBuf>,
     pub dsh_sessions_dir: Option<PathBuf>,
     pub commandcode_projects_dirs: Vec<PathBuf>,
+    /// OpenCode CLI/Desktop shared SQLite database (request metrics only; never counted in local totals).
+    pub opencode_db_path: Option<PathBuf>,
 }
 
 impl ScanRoots {
     pub fn from_env() -> Self {
+        let home_dir = dirs::home_dir();
+        let opencode_db_path = std::env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home_dir.as_ref().map(|h| h.join(".local").join("share")))
+            .map(|base| base.join("opencode").join("opencode.db"));
         Self {
-            home_dir: dirs::home_dir(),
+            home_dir,
             desktop: desktop_usage::Roots::from_env(),
             codex_dir: codex_quota::default_codex_dir(),
             claude_projects_dir: claude_quota::default_claude_projects_dir(),
@@ -138,6 +146,7 @@ impl ScanRoots {
             trae_dirs: trae_quota::default_trae_dirs(),
             dsh_sessions_dir: dsh_quota::sessions_dir(),
             commandcode_projects_dirs: commandcode_quota::default_commandcode_projects_dirs(),
+            opencode_db_path,
         }
     }
 
@@ -170,6 +179,12 @@ impl ScanRoots {
             trae_dirs: vec![home.join(".trae").join("cli")],
             dsh_sessions_dir: Some(home.join(".dsh/sessions")),
             commandcode_projects_dirs: vec![home.join(".commandcode").join("projects")],
+            opencode_db_path: Some(
+                home.join(".local")
+                    .join("share")
+                    .join("opencode")
+                    .join("opencode.db"),
+            ),
         }
     }
     pub fn effective_qoder_migration_dbs(&self) -> Vec<PathBuf> {

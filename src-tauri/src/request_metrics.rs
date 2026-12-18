@@ -48,6 +48,9 @@ use crate::token_usage;
 use crate::trae_quota;
 
 pub const REQUEST_METRICS_DB_FILENAME: &str = "request-metrics-v1.sqlite";
+/// Request-metrics-only source. Intentionally not part of storage::ALL_PROVIDERS so quotas,
+/// local token totals, and other provider tabs keep their existing behavior.
+pub const PROVIDER_OPENCODE: &str = "opencode";
 const RETENTION_DAYS: i64 = 35;
 const HOT_FILE_GRACE_SECS: u64 = 2;
 const MAX_SCAN_WORKERS: usize = 4;
@@ -107,6 +110,7 @@ fn expected_parser_version(provider: &str) -> i64 {
         PROVIDER_TRAE => 1,
         PROVIDER_COMMANDCODE => 2,
         PROVIDER_DSH => 2,
+        PROVIDER_OPENCODE => 1,
         _ => 2,
     }
 }
@@ -962,6 +966,12 @@ enum ParseJob {
         stamp: FileSyncStamp,
         path: PathBuf,
     },
+    OpenCode {
+        file_key: String,
+        stamp: FileSyncStamp,
+        db_path: PathBuf,
+        wal_path: PathBuf,
+    },
 }
 
 struct ParsedFileBatch {
@@ -1148,6 +1158,27 @@ fn prepare_sync_batches(
                             table_name,
                         });
                     }
+                }
+            }
+        }
+    }
+
+    // OpenCode CLI/Desktop shared SQLite (read-only assistant request projection; no part/prompt/credential tables).
+    if let Some(ref db_path) = roots.opencode_db_path {
+        if db_path.is_file() {
+            let ver = expected_parser_version(PROVIDER_OPENCODE);
+            let wal_path = sqlite_sidecar_path(db_path, "-wal");
+            let aux = wal_path.is_file().then_some(wal_path.as_path());
+            let file_key = format!("opencode:{}", db_path.to_string_lossy());
+            if let Some(stamp) = build_stamp(db_path, aux, ver, scan_now_secs) {
+                seen_file_keys.insert(file_key.clone());
+                if !stamp_unchanged(existing.get(&file_key), &stamp) {
+                    jobs.push(ParseJob::OpenCode {
+                        file_key,
+                        stamp,
+                        db_path: db_path.clone(),
+                        wal_path,
+                    });
                 }
             }
         }
@@ -2022,6 +2053,21 @@ fn run_parse_job(job: ParseJob, cutoff_ms: i64) -> ParsedFileBatch {
                 stamp,
                 events,
                 commit_stamp: true,
+            }
+        }
+        ParseJob::OpenCode {
+            file_key,
+            stamp,
+            db_path,
+            wal_path,
+        } => {
+            let (events, ok) = parse_opencode_db_requests(&db_path, &wal_path, cutoff_ms);
+            ParsedFileBatch {
+                file_key,
+                provider: PROVIDER_OPENCODE,
+                stamp,
+                events,
+                commit_stamp: ok,
             }
         }
     }
@@ -5107,6 +5153,349 @@ fn parse_commandcode_requests(path: &Path, cutoff_ms: i64) -> Vec<ParsedRequestE
 }
 
 // ============================================================================
+// 11. OpenCode CLI/Desktop shared SQLite (`opencode.db`)
+//
+// Read-only projection of assistant requests only. Both schemas emitted by OpenCode are
+// understood:
+//   - legacy `message` table: role/modelID/providerID/time in the `data` JSON object
+//   - current `session_message` table: `type = 'assistant'`, `model.{providerID,id}`,
+//     `time.{created,firstToken,streamed,completed}` and `tokens.*` in `data` JSON
+//
+// We never read `part` / `session_part` / prompts / credentials, never copy the database,
+// and never open it read-write. All selected JSON scalars are validated in Rust so malformed
+// rows are skipped instead of crashing or fabricating timing values.
+// ============================================================================
+
+#[derive(Debug, Default)]
+struct OpenCodeRawRow {
+    id: Option<String>,
+    table_time_created: Option<i64>,
+    created: Option<i64>,
+    completed: Option<i64>,
+    first_token: Option<i64>,
+    streamed: Option<i64>,
+    provider_id: Option<String>,
+    model_id: Option<String>,
+    input: Option<i64>,
+    output: Option<i64>,
+    reasoning: Option<i64>,
+    cache_read: Option<i64>,
+    cache_write: Option<i64>,
+}
+
+fn oc_json_int_projection(path: &str) -> String {
+    format!(
+        "CASE WHEN json_valid(data) THEN (CASE WHEN json_type(data) = 'object' AND json_type(data, '{path}') = 'integer' THEN json_extract(data, '{path}') ELSE NULL END) ELSE NULL END"
+    )
+}
+
+fn oc_json_text_projection(path: &str) -> String {
+    format!(
+        "CASE WHEN json_valid(data) THEN (CASE WHEN json_type(data) = 'object' AND json_type(data, '{path}') = 'text' THEN json_extract(data, '{path}') ELSE NULL END) ELSE NULL END"
+    )
+}
+
+fn oc_i64(v: rusqlite::types::ValueRef<'_>) -> Option<i64> {
+    match v {
+        rusqlite::types::ValueRef::Integer(i) => Some(i),
+        _ => None,
+    }
+}
+
+fn oc_text(v: rusqlite::types::ValueRef<'_>) -> Option<String> {
+    match v {
+        rusqlite::types::ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok().map(str::to_string),
+        _ => None,
+    }
+}
+
+fn oc_valid_ts(v: Option<i64>) -> Option<i64> {
+    // Timestamps are Unix epoch milliseconds in OpenCode's schema.
+    v.filter(|&ms| ms > 0 && ms <= 9_999_999_999_999)
+}
+
+fn oc_tokens(v: Option<i64>) -> u64 {
+    match v {
+        Some(n) if n > 0 && (n as u64) <= MAX_SANITY_TOKENS => n as u64,
+        _ => 0,
+    }
+}
+
+fn oc_model_name(provider: Option<&str>, model: Option<&str>) -> String {
+    fn clean(raw: Option<&str>) -> Option<String> {
+        let trimmed = raw?.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let cleaned: String = trimmed
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(160)
+            .collect();
+        let cleaned = cleaned.trim().to_string();
+        (!cleaned.is_empty()).then_some(cleaned)
+    }
+    match (clean(provider), clean(model)) {
+        (Some(provider), Some(model)) => {
+            let provider_lower = provider.to_ascii_lowercase();
+            let model_lower = model.to_ascii_lowercase();
+            if model_lower == provider_lower
+                || model_lower.starts_with(&format!("{provider_lower}/"))
+            {
+                model
+            } else {
+                format!("{provider}/{model}")
+            }
+        }
+        (Some(provider), None) => provider,
+        (None, Some(model)) => model,
+        (None, None) => "Unknown".to_string(),
+    }
+}
+
+fn opencode_event_from_raw(raw: OpenCodeRawRow, cutoff_ms: i64) -> Option<ParsedRequestEvent> {
+    let id = raw.id.as_deref()?.trim();
+    if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+        return None;
+    }
+
+    // Trusted start fallback: the schema's NOT NULL row `time_created` column. Completion,
+    // first-token and streamed boundaries must come from their explicit JSON fields.
+    let created_ms = oc_valid_ts(raw.created).or_else(|| oc_valid_ts(raw.table_time_created))?;
+    let completed_ms = oc_valid_ts(raw.completed).filter(|&c| c >= created_ms);
+    let first_token_ms = oc_valid_ts(raw.first_token).filter(|&f| f >= created_ms);
+    let streamed_ms = oc_valid_ts(raw.streamed);
+
+    // Anchor timestamp prefers trusted completion; missing/invalid completion falls back to start.
+    let ts_ms = completed_ms.unwrap_or(created_ms);
+    if ts_ms < cutoff_ms {
+        return None;
+    }
+
+    let latency_ms = completed_ms.and_then(|c| clamp_latency(created_ms, c, MAX_PLAUSIBLE_LATENCY_MS));
+
+    // TTFT only with explicit first-token evidence in a valid ordering. Zero/inverted values
+    // are treated as unavailable, never coerced to 0.
+    let ttft_ms = first_token_ms.and_then(|f| {
+        if completed_ms.is_some_and(|c| f > c) {
+            return None;
+        }
+        let diff = f.checked_sub(created_ms)?;
+        (diff > 0 && diff <= MAX_PLAUSIBLE_LATENCY_MS).then_some(diff)
+    });
+
+    // Streaming/decode duration requires explicit first-token AND streamed boundaries.
+    let decode_ms = match (first_token_ms, streamed_ms) {
+        (Some(f), Some(s)) => {
+            if completed_ms.is_some_and(|c| s > c) {
+                None
+            } else {
+                let diff = s.checked_sub(f)?;
+                (diff > 0 && diff <= MAX_PLAUSIBLE_LATENCY_MS).then_some(diff)
+            }
+        }
+        _ => None,
+    };
+
+    let timing_precision = if latency_ms.is_some() || ttft_ms.is_some() || decode_ms.is_some() {
+        // OpenCode timestamps are local log fields: E2E stays explicitly log-estimated.
+        // Trusted firstToken/streamed evidence alone enables TTFT and decode telemetry.
+        PRECISION_ESTIMATED
+    } else {
+        PRECISION_NONE
+    };
+
+    // OpenCode TokenUsage = { input, output, reasoning, cache: { read, write } } and its
+    // own total/cache-hit math sums all five additively. Fold cache.write into uncached
+    // input so VibeBar's (input + cached) denominator matches OpenCode's cache semantics.
+    let input_tokens = oc_tokens(raw.input).saturating_add(oc_tokens(raw.cache_write));
+    let cached_input_tokens = oc_tokens(raw.cache_read);
+    let output_tokens = oc_tokens(raw.output);
+    let reasoning_tokens = oc_tokens(raw.reasoning);
+    let total_tokens = input_tokens
+        .saturating_add(cached_input_tokens)
+        .saturating_add(output_tokens)
+        .saturating_add(reasoning_tokens);
+    if total_tokens == 0 {
+        return None;
+    }
+
+    Some(ParsedRequestEvent {
+        request_id: format!("opencode:msg:{id}"),
+        provider: PROVIDER_OPENCODE,
+        source: PROVIDER_OPENCODE,
+        model: oc_model_name(raw.provider_id.as_deref(), raw.model_id.as_deref()),
+        ts_ms,
+        input_tokens,
+        cached_input_tokens,
+        output_tokens,
+        reasoning_tokens,
+        total_tokens,
+        latency_ms,
+        ttft_ms,
+        decode_ms,
+        timing_precision,
+        model_calls: 1,
+    })
+}
+
+fn query_opencode_legacy_v1(
+    conn: &Connection,
+    cutoff_ms: i64,
+) -> Result<Vec<ParsedRequestEvent>, rusqlite::Error> {
+    let cols = sqlite_table_columns(conn, "message");
+    if !["id", "time_created", "data"].iter().all(|c| cols.contains(*c)) {
+        return Ok(Vec::new());
+    }
+    let model_id = oc_json_text_projection("$.modelID");
+    let provider_id = oc_json_text_projection("$.providerID");
+    let created = oc_json_int_projection("$.time.created");
+    let completed = oc_json_int_projection("$.time.completed");
+    let input = oc_json_int_projection("$.tokens.input");
+    let output = oc_json_int_projection("$.tokens.output");
+    let reasoning = oc_json_int_projection("$.tokens.reasoning");
+    let cache_read = oc_json_int_projection("$.tokens.cache.read");
+    let cache_write = oc_json_int_projection("$.tokens.cache.write");
+    let sql = format!(
+        "SELECT id, time_created, {created}, {completed}, {provider_id}, {model_id},
+                {input}, {output}, {reasoning}, {cache_read}, {cache_write}
+         FROM message
+         WHERE time_created >= ?1
+           AND CASE WHEN json_valid(data) THEN
+                 CASE WHEN json_type(data) = 'object' AND json_extract(data, '$.role') = 'assistant' THEN 1 ELSE 0 END
+               ELSE 0 END = 1
+         ORDER BY time_created, id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mapped = stmt.query_map([cutoff_ms], |row| {
+        Ok(OpenCodeRawRow {
+            id: row.get_ref(0).ok().and_then(oc_text),
+            table_time_created: row.get_ref(1).ok().and_then(oc_i64),
+            created: row.get_ref(2).ok().and_then(oc_i64),
+            completed: row.get_ref(3).ok().and_then(oc_i64),
+            provider_id: row.get_ref(4).ok().and_then(oc_text),
+            model_id: row.get_ref(5).ok().and_then(oc_text),
+            input: row.get_ref(6).ok().and_then(oc_i64),
+            output: row.get_ref(7).ok().and_then(oc_i64),
+            reasoning: row.get_ref(8).ok().and_then(oc_i64),
+            cache_read: row.get_ref(9).ok().and_then(oc_i64),
+            cache_write: row.get_ref(10).ok().and_then(oc_i64),
+            ..Default::default()
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in mapped {
+        if let Some(ev) = opencode_event_from_raw(row?, cutoff_ms) {
+            out.push(ev);
+        }
+    }
+    Ok(out)
+}
+
+fn query_opencode_current_v2(
+    conn: &Connection,
+    cutoff_ms: i64,
+) -> Result<Vec<ParsedRequestEvent>, rusqlite::Error> {
+    let cols = sqlite_table_columns(conn, "session_message");
+    if !["id", "type", "time_created", "data"]
+        .iter()
+        .all(|c| cols.contains(*c))
+    {
+        return Ok(Vec::new());
+    }
+    let created = oc_json_int_projection("$.time.created");
+    let first_token = oc_json_int_projection("$.time.firstToken");
+    let streamed = oc_json_int_projection("$.time.streamed");
+    let completed = oc_json_int_projection("$.time.completed");
+    let provider_id = oc_json_text_projection("$.model.providerID");
+    let model_id = oc_json_text_projection("$.model.id");
+    let input = oc_json_int_projection("$.tokens.input");
+    let output = oc_json_int_projection("$.tokens.output");
+    let reasoning = oc_json_int_projection("$.tokens.reasoning");
+    let cache_read = oc_json_int_projection("$.tokens.cache.read");
+    let cache_write = oc_json_int_projection("$.tokens.cache.write");
+    let sql = format!(
+        "SELECT id, time_created, {created}, {first_token}, {streamed}, {completed},
+                {provider_id}, {model_id},
+                {input}, {output}, {reasoning}, {cache_read}, {cache_write}
+         FROM session_message
+         WHERE type = 'assistant' AND time_created >= ?1
+           AND CASE WHEN json_valid(data) THEN
+                 CASE WHEN json_type(data) = 'object' THEN 1 ELSE 0 END
+               ELSE 0 END = 1
+         ORDER BY time_created, id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mapped = stmt.query_map([cutoff_ms], |row| {
+        Ok(OpenCodeRawRow {
+            id: row.get_ref(0).ok().and_then(oc_text),
+            table_time_created: row.get_ref(1).ok().and_then(oc_i64),
+            created: row.get_ref(2).ok().and_then(oc_i64),
+            first_token: row.get_ref(3).ok().and_then(oc_i64),
+            streamed: row.get_ref(4).ok().and_then(oc_i64),
+            completed: row.get_ref(5).ok().and_then(oc_i64),
+            provider_id: row.get_ref(6).ok().and_then(oc_text),
+            model_id: row.get_ref(7).ok().and_then(oc_text),
+            input: row.get_ref(8).ok().and_then(oc_i64),
+            output: row.get_ref(9).ok().and_then(oc_i64),
+            reasoning: row.get_ref(10).ok().and_then(oc_i64),
+            cache_read: row.get_ref(11).ok().and_then(oc_i64),
+            cache_write: row.get_ref(12).ok().and_then(oc_i64),
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in mapped {
+        if let Some(ev) = opencode_event_from_raw(row?, cutoff_ms) {
+            out.push(ev);
+        }
+    }
+    Ok(out)
+}
+
+fn query_opencode_requests_conn(
+    conn: &Connection,
+    cutoff_ms: i64,
+) -> Result<Vec<ParsedRequestEvent>, rusqlite::Error> {
+    let mut events = query_opencode_legacy_v1(conn, cutoff_ms)?;
+    events.extend(query_opencode_current_v2(conn, cutoff_ms)?);
+    Ok(events)
+}
+
+fn parse_opencode_db_requests(
+    db_path: &Path,
+    wal_path: &Path,
+    cutoff_ms: i64,
+) -> (Vec<ParsedRequestEvent>, bool) {
+    if !db_path.is_file() {
+        return (Vec::new(), false);
+    }
+    let mut shm_path = db_path.as_os_str().to_os_string();
+    shm_path.push("-shm");
+    let shm_exists = PathBuf::from(shm_path).is_file();
+    let wal_nonempty = fs::metadata(wal_path).map(|m| m.len() > 0).unwrap_or(false);
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+
+    // Opening a WAL database without an existing SHM in normal mode can
+    // create sidecars. Do not recover or stage a copy of the user's store.
+    let conn = match (wal_nonempty, shm_exists) {
+        (true, false) => return (Vec::new(), false),
+        (_, true) => Connection::open_with_flags(db_path, flags),
+        (false, false) => {
+            let Some(uri) = encode_sqlite_immutable_uri(db_path) else {
+                return (Vec::new(), false);
+            };
+            Connection::open_with_flags(uri, flags | OpenFlags::SQLITE_OPEN_URI)
+        }
+    };
+    let Ok(conn) = conn else { return (Vec::new(), false) };
+    let _ = conn.busy_timeout(Duration::from_millis(250));
+    match query_opencode_requests_conn(&conn, cutoff_ms) {
+        Ok(events) => (events, true),
+        Err(_) => (Vec::new(), false),
+    }
+}
+
+// ============================================================================
 // Query & Aggregation Engine
 // ============================================================================
 
@@ -5153,7 +5542,9 @@ fn compute_decode_sample(
     decode_ms: Option<u64>,
     latency_ms: Option<u64>,
 ) -> Option<(f64, u64)> {
-    if timing_precision != PRECISION_EXACT {
+    // Exact native decode uses `exact`; OpenCode v2 records trusted streamed/firstToken
+    // timestamps in log rows and keeps E2E precision `estimated` while exposing decode_ms.
+    if timing_precision != PRECISION_EXACT && timing_precision != PRECISION_ESTIMATED {
         return None;
     }
     let dec = decode_ms?;
@@ -5562,7 +5953,7 @@ fn normalize_scope_provider(raw: Option<&str>) -> String {
     if trimmed.is_empty() || trimmed == "all" {
         return "all".to_string();
     }
-    if ALL_PROVIDERS.contains(&trimmed.as_str()) {
+    if trimmed == PROVIDER_OPENCODE || ALL_PROVIDERS.contains(&trimmed.as_str()) {
         trimmed
     } else {
         "all".to_string()
@@ -5840,7 +6231,7 @@ fn sql_speed_expr_for_mode(speed_mode: &str) -> String {
         );
         format!(
             "(CASE \
-                WHEN timing_precision = '{PRECISION_EXACT}' AND decode_ms IS NOT NULL \
+                WHEN timing_precision IN ('{PRECISION_EXACT}', '{PRECISION_ESTIMATED}') AND decode_ms IS NOT NULL \
                      AND decode_ms >= {EXACT_SPEED_MIN_DECODE_MS} \
                      AND {gen} >= {EXACT_SPEED_MIN_GEN_TOKENS} \
                      AND {exact_tps} <= {SPEED_MAX_TPS} \
@@ -8933,6 +9324,457 @@ mod tests {
         drop(writer);
         drop(wal_pin);
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    fn create_opencode_fixture_db(db_path: &Path, legacy: bool, current: bool) -> Connection {
+        if let Some(parent) = db_path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let conn = Connection::open(db_path).unwrap();
+        if legacy {
+            conn.execute_batch(
+                "CREATE TABLE message (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    time_created INTEGER NOT NULL,
+                    time_updated INTEGER NOT NULL,
+                    data TEXT NOT NULL
+                );",
+            )
+            .unwrap();
+        }
+        if current {
+            conn.execute_batch(
+                "CREATE TABLE session_message (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    seq INTEGER NOT NULL,
+                    time_created INTEGER NOT NULL,
+                    time_updated INTEGER NOT NULL,
+                    data TEXT NOT NULL
+                );",
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    #[test]
+    fn opencode_v2_projects_assistant_tokens_timing_and_request_filters() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let db_path = home.join(".local/share/opencode/opencode.db");
+        let conn = create_opencode_fixture_db(&db_path, false, true);
+        let now_ms = Utc::now().timestamp_millis();
+        let start1 = now_ms - 60_000;
+        let start2 = now_ms - 50_000;
+
+        // Current OpenCode schema: session_message.type + assistant data JSON.
+        let data1 = serde_json::json!({
+            "id": "msg_oc1",
+            "type": "assistant",
+            "model": { "providerID": "anthropic", "id": "claude-sonnet-4-5" },
+            "tokens": {
+                "input": 1000, "output": 600, "reasoning": 100,
+                "cache": { "read": 2000, "write": 300 }
+            },
+            "time": {
+                "created": start1,
+                "firstToken": start1 + 1500,
+                "streamed": start1 + 4500,
+                "completed": start1 + 6000
+            }
+        })
+        .to_string();
+        let data2 = serde_json::json!({
+            "id": "msg_oc2",
+            "type": "assistant",
+            "model": { "providerID": "opencode", "id": "gpt-5.3-codex" },
+            "tokens": {
+                "input": 500, "output": 500, "reasoning": 0,
+                "cache": { "read": 500, "write": 0 }
+            },
+            "time": { "created": start2, "completed": start2 + 5000 }
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_oc1','ses_1','assistant',1,?1,?1,?2)",
+            params![start1, data1],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_oc2','ses_1','assistant',2,?1,?1,?2)",
+            params![start2, data2],
+        )
+        .unwrap();
+        // Non-assistant rows must never enter request metrics.
+        let user_data = serde_json::json!({
+            "id": "msg_user", "type": "user", "model": {"providerID": "anthropic", "id": "claude-sonnet-4-5"},
+            "tokens": {"input": 999, "output": 999, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+            "time": {"created": start2, "completed": start2 + 5000}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_user','ses_1','user',3,?1,?1,?2)",
+            params![start2, user_data],
+        )
+        .unwrap();
+        drop(conn);
+
+        let mgr = RequestMetricsManager::with_config(
+            home.join("metrics.sqlite"),
+            ScanRoots::under_home(home),
+        );
+        let rep = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("opencode".into()),
+                range: Some("24h".into()),
+                page_size: Some(20),
+                force: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rep.provider, "opencode");
+        assert_eq!(rep.summary.total_requests, 2);
+        assert_eq!(rep.summary.total_output_tokens, 700 + 500);
+        // E2E speed is explicitly log-estimated for OpenCode; aggregate weighted TPS uses all
+        // five OpenCode token buckets plus created/completed latency.
+        assert_eq!(rep.summary.tps_precision, PRECISION_ESTIMATED);
+        assert_eq!(rep.summary.exact_speed_samples, 0);
+        assert_eq!(rep.summary.estimated_speed_samples, 2);
+        assert_eq!(rep.summary.speed_samples, 2);
+        let expected_e2e = (1200.0 * 1000.0) / 11_000.0;
+        assert!((rep.summary.e2e_tps.unwrap() - expected_e2e).abs() < 0.01);
+        // Only msg_oc1 has trusted firstToken+streamed evidence.
+        assert_eq!(rep.summary.ttft_samples, 1);
+        assert_eq!(rep.summary.ttft_p50_ms, Some(1500));
+        assert_eq!(rep.summary.ttft_precision, PRECISION_ESTIMATED);
+        assert_eq!(rep.summary.decode_speed_samples, 1);
+        assert!((rep.summary.decode_tps.unwrap() - 700.0 * 1000.0 / 3000.0).abs() < 0.01);
+
+        let row1 = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_oc1").unwrap();
+        assert_eq!(row1.model, "anthropic/claude-sonnet-4-5");
+        assert_eq!(row1.provider, "opencode");
+        assert_eq!(row1.source, "opencode");
+        assert_eq!(row1.input_tokens, 1300); // 1000 uncached + 300 cache.write
+        assert_eq!(row1.cached_input_tokens, 2000);
+        assert_eq!(row1.output_tokens, 600);
+        assert_eq!(row1.reasoning_tokens, 100);
+        assert_eq!(row1.total_tokens, 4000);
+        assert!((row1.cache_hit_rate.unwrap() - (2000.0 / 3300.0 * 100.0)).abs() < 0.01);
+        assert_eq!(row1.latency_ms, Some(6000));
+        assert_eq!(row1.ttft_ms, Some(1500));
+        assert_eq!(row1.decode_ms, Some(3000));
+        assert_eq!(row1.timing_precision, PRECISION_ESTIMATED);
+        assert_eq!(row1.tps_precision, PRECISION_ESTIMATED);
+        assert!((row1.tps.unwrap() - (700.0 / 6.0)).abs() < 0.01);
+        assert!((row1.decode_tps.unwrap() - (700.0 / 3.0)).abs() < 0.01);
+        assert!((row1.e2e_tps.unwrap() - (700.0 / 6.0)).abs() < 0.01);
+
+        let row2 = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_oc2").unwrap();
+        assert_eq!(row2.model, "opencode/gpt-5.3-codex");
+        assert_eq!(row2.total_tokens, 1500);
+        assert_eq!(row2.latency_ms, Some(5000));
+        assert_eq!(row2.ttft_ms, None);
+        assert_eq!(row2.decode_ms, None);
+        assert_eq!(row2.decode_tps, None);
+        assert!((row2.tps.unwrap() - 100.0).abs() < 0.01);
+
+        // Decode mode exposes streaming speed only on the row with streamed evidence.
+        let rep_decode = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("opencode".into()),
+                range: Some("24h".into()),
+                speed_mode: Some(SPEED_MODE_DECODE.into()),
+                page_size: Some(20),
+                force: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rep_decode.summary.speed_samples, 1);
+        assert_eq!(rep_decode.summary.total_requests, 2);
+        let d1 = rep_decode.rows.iter().find(|r| r.request_id == "opencode:msg:msg_oc1").unwrap();
+        let d2 = rep_decode.rows.iter().find(|r| r.request_id == "opencode:msg:msg_oc2").unwrap();
+        assert!((d1.tps.unwrap() - (700.0 / 3.0)).abs() < 0.01);
+        assert_eq!(d2.tps, None);
+        assert_eq!(d2.timing_precision, PRECISION_ESTIMATED);
+        assert_eq!(d2.ttft_ms, None);
+        assert_eq!(d2.decode_ms, None);
+
+        // Scope/source/model filters: opencode only, all includes it, other CLI scopes stay empty.
+        let rep_source = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("all".into()),
+                source: Some("opencode".into()),
+                range: Some("24h".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rep_source.summary.total_requests, 2);
+        let rep_model = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("opencode".into()),
+                model: Some("anthropic/claude-sonnet-4-5".into()),
+                range: Some("24h".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rep_model.summary.total_requests, 1);
+        let rep_codex = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("codex".into()),
+                range: Some("24h".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rep_codex.summary.total_requests, 0);
+        let rep_hidden = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("all".into()),
+                hidden_providers: vec!["opencode".into()],
+                range: Some("24h".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rep_hidden.summary.total_requests, 0);
+    }
+
+    #[test]
+    fn opencode_legacy_v1_dedup_missing_timing_and_malformed_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let db_path = home.join(".local/share/opencode/opencode.db");
+        let conn = create_opencode_fixture_db(&db_path, true, true);
+        let now_ms = Utc::now().timestamp_millis();
+        let t1 = now_ms - 120_000;
+
+        // Legacy v1 assistant message (data.role + providerID/modelID + time.created/completed).
+        let legacy_dup = serde_json::json!({
+            "id": "msg_dup", "role": "assistant", "providerID": "anthropic", "modelID": "claude-sonnet-4-5",
+            "tokens": {"input": 1000, "output": 600, "reasoning": 100, "cache": {"read": 1000, "write": 0}},
+            "time": {"created": t1, "completed": t1 + 6000}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO message VALUES ('msg_dup','ses_1',?1,?1,?2)",
+            params![t1, legacy_dup],
+        )
+        .unwrap();
+        let legacy_only = serde_json::json!({
+            "id": "msg_legacy", "role": "assistant", "providerID": "openrouter", "modelID": "deepseek/deepseek-v4",
+            "tokens": {"input": 200, "output": 500, "reasoning": 0, "cache": {"read": 300, "write": 100}},
+            "time": {"created": t1 + 10_000, "completed": t1 + 14_000}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO message VALUES ('msg_legacy','ses_1',?1,?1,?2)",
+            params![t1 + 10_000, legacy_only],
+        )
+        .unwrap();
+        // Legacy user role and malformed JSON must be ignored.
+        let legacy_user = serde_json::json!({"role": "user", "tokens": {"input": 10, "output": 900}}).to_string();
+        conn.execute(
+            "INSERT INTO message VALUES ('msg_luser','ses_1',?1,?1,?2)",
+            params![t1, legacy_user],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO message VALUES ('msg_lbad','ses_1',?1,?1,?2)",
+            params![t1, "{not-json"],
+        )
+        .unwrap();
+
+        // Current v2 duplicate of msg_dup: same request ID with richer firstToken/streamed timing.
+        let v2_dup = serde_json::json!({
+            "id": "msg_dup", "type": "assistant",
+            "model": {"providerID": "anthropic", "id": "claude-sonnet-4-5"},
+            "tokens": {"input": 1000, "output": 600, "reasoning": 100, "cache": {"read": 1000, "write": 0}},
+            "time": {"created": t1, "firstToken": t1 + 1200, "streamed": t1 + 3200, "completed": t1 + 6000}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_dup','ses_1','assistant',1,?1,?1,?2)",
+            params![t1, v2_dup],
+        )
+        .unwrap();
+        // Missing JSON time fields: anchor from schema time_created, but NO latency/ttft/decode.
+        let missing_time = serde_json::json!({
+            "id": "msg_notime", "type": "assistant",
+            "model": {"providerID": "openai", "id": "gpt-5.5"},
+            "tokens": {"input": 100, "output": 200, "reasoning": 0, "cache": {"read": 0, "write": 0}}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_notime','ses_1','assistant',2,?1,?1,?2)",
+            params![t1 + 20_000, missing_time],
+        )
+        .unwrap();
+        // Zero-duration firstToken/streamed must not become zero-valued TTFT/decode timing.
+        let zero_timing = serde_json::json!({
+            "id": "msg_zero", "type": "assistant",
+            "model": {"providerID": "openai", "id": "gpt-5.5"},
+            "tokens": {"input": 100, "output": 300, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+            "time": {"created": t1 + 30_000, "firstToken": t1 + 30_000, "streamed": t1 + 30_000, "completed": t1 + 30_000}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_zero','ses_1','assistant',3,?1,?1,?2)",
+            params![t1 + 30_000, zero_timing],
+        )
+        .unwrap();
+        // Inverted completed timestamp is discarded; missing streamed boundary must not fabricate decode.
+        let inverted = serde_json::json!({
+            "id": "msg_inv", "type": "assistant",
+            "model": {"providerID": "openai", "id": "gpt-5.5"},
+            "tokens": {"input": 100, "output": 400, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+            "time": {"created": t1 + 40_000, "firstToken": t1 + 41_000, "completed": t1 + 39_000}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_inv','ses_1','assistant',4,?1,?1,?2)",
+            params![t1 + 40_000, inverted],
+        )
+        .unwrap();
+        // Format anomalies: wrong types, negative values, non-object/malformed JSON, empty ID.
+        let bad_tokens = serde_json::json!({
+            "id": "msg_badtok", "type": "assistant",
+            "model": {"providerID": 123, "id": true},
+            "tokens": {"input": "100", "output": true, "reasoning": null, "cache": {"read": -5, "write": 1.5}},
+            "time": {"created": "yesterday", "completed": 0}
+        })
+        .to_string();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_badtok','ses_1','assistant',5,?1,?1,?2)",
+            params![t1 + 50_000, bad_tokens],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_badjson','ses_1','assistant',6,?1,?1,'{\"type\":')",
+            params![t1 + 51_000],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('msg_array','ses_1','assistant',7,?1,?1,'[]')",
+            params![t1 + 52_000],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_message VALUES ('','ses_1','assistant',8,?1,?1,?2)",
+            params![
+                t1 + 53_000,
+                serde_json::json!({
+                    "type": "assistant", "model": {"providerID": "openai", "id": "gpt-5.5"},
+                    "tokens": {"input": 10, "output": 100, "reasoning": 0, "cache": {"read": 0, "write": 0}},
+                    "time": {"created": t1 + 53_000, "completed": t1 + 54_000}
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let bytes_before = fs::read(&db_path).unwrap();
+        let mgr = RequestMetricsManager::with_config(
+            home.join("metrics.sqlite"),
+            ScanRoots::under_home(home),
+        );
+        let rep = mgr
+            .query(&RequestMetricsQuery {
+                provider: Some("opencode".into()),
+                range: Some("24h".into()),
+                page_size: Some(50),
+                force: true,
+                ..Default::default()
+            })
+            .unwrap();
+        // Valid unique requests: msg_dup (v1+v2 deduped), msg_legacy, msg_notime, msg_zero, msg_inv.
+        assert_eq!(rep.summary.total_requests, 5);
+        assert_eq!(rep.rows.len(), 5);
+        assert_eq!(fs::read(&db_path).unwrap(), bytes_before, "source SQLite must remain byte-for-byte unchanged");
+
+        let dup = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_dup").unwrap();
+        assert_eq!(dup.total_tokens, 2700);
+        assert_eq!(dup.latency_ms, Some(6000));
+        assert_eq!(dup.ttft_ms, Some(1200)); // v2 richer timing wins the dedup conflict
+        assert_eq!(dup.decode_ms, Some(2000));
+
+        let legacy = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_legacy").unwrap();
+        assert_eq!(legacy.model, "openrouter/deepseek/deepseek-v4");
+        assert_eq!(legacy.input_tokens, 300); // 200 + 100 cache.write
+        assert_eq!(legacy.cached_input_tokens, 300);
+        assert_eq!(legacy.total_tokens, 1100);
+        assert_eq!(legacy.latency_ms, Some(4000));
+        assert_eq!(legacy.ttft_ms, None);
+        assert_eq!(legacy.decode_ms, None);
+        assert_eq!(legacy.timing_precision, PRECISION_ESTIMATED);
+        assert!((legacy.tps.unwrap() - 125.0).abs() < 0.01);
+
+        let notime = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_notime").unwrap();
+        assert_eq!(notime.ts_ms, t1 + 20_000);
+        assert_eq!(notime.latency_ms, None);
+        assert_eq!(notime.ttft_ms, None);
+        assert_eq!(notime.decode_ms, None);
+        assert_eq!(notime.tps, None);
+        assert_eq!(notime.e2e_tps, None);
+        assert_eq!(notime.timing_precision, PRECISION_NONE);
+
+        let zero = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_zero").unwrap();
+        assert_eq!(zero.latency_ms, None, "zero-duration request must not report 0ms latency");
+        assert_eq!(zero.ttft_ms, None, "zero firstToken delta must not report 0ms TTFT");
+        assert_eq!(zero.decode_ms, None, "zero streamed delta must not report 0ms decode");
+        assert_eq!(zero.timing_precision, PRECISION_NONE);
+
+        let inv = rep.rows.iter().find(|r| r.request_id == "opencode:msg:msg_inv").unwrap();
+        assert_eq!(inv.latency_ms, None, "inverted completed timestamp must be discarded");
+        assert_eq!(inv.ttft_ms, Some(1000));
+        assert_eq!(inv.decode_ms, None, "missing streamed boundary must not fabricate decode duration");
+
+        // Only msg_dup, msg_legacy, msg_inv have latency timing; msg_inv has trusted TTFT but no E2E.
+        assert_eq!(rep.summary.total_output_tokens, 700 + 500 + 200 + 300 + 400);
+        assert_eq!(rep.summary.ttft_samples, 2); // msg_dup + msg_inv
+        assert_eq!(rep.summary.decode_speed_samples, 1); // msg_dup only
+    }
+
+    #[test]
+    fn opencode_missing_tables_and_non_sqlite_files_degrade_gracefully() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("only-part.db");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            // No message/session_message tables: only unrelated content, which must not be read.
+            conn.execute_batch(
+                "CREATE TABLE part (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 INSERT INTO part VALUES ('prt_secret', 'prompt/part body must never be projected');",
+            )
+            .unwrap();
+        }
+        let wal = tmp.path().join("only-part.db-wal");
+        let (events, ok) = parse_opencode_db_requests(&db_path, &wal, 0);
+        assert!(ok);
+        assert!(events.is_empty());
+
+        let bad_path = tmp.path().join("not-a-db.sqlite");
+        fs::write(&bad_path, b"not sqlite").unwrap();
+        let (events, _) = parse_opencode_db_requests(&bad_path, &wal, 0);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn opencode_request_scan_skips_orphan_wal_without_creating_shm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("opencode.db");
+        let wal = tmp.path().join("opencode.db-wal");
+        let shm = tmp.path().join("opencode.db-shm");
+        drop(create_opencode_fixture_db(&db, true, false));
+        let original = fs::read(&db).unwrap();
+        fs::write(&wal, b"orphaned fixture").unwrap();
+        let (rows, ok) = parse_opencode_db_requests(&db, &wal, 0);
+        assert!(!ok);
+        assert!(rows.is_empty());
+        assert!(!shm.exists());
+        assert_eq!(fs::read(&db).unwrap(), original);
+        assert_eq!(fs::read(&wal).unwrap(), b"orphaned fixture");
     }
 
     #[test]
