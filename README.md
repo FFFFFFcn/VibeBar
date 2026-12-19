@@ -5,7 +5,7 @@
 <h1 align="center">VibeBar</h1>
 
 <p align="center">
-  <strong>Zero-OAuth desktop &amp; tray monitor for 11 AI coding CLIs and 2 desktop assistants — live subscription quotas, API balances, file-level incremental offline token &amp; cache-hit analytics, per-request tok/s &amp; TTFT benchmarks, Share Studio heatmaps, and signed online auto-updates.</strong>
+  <strong>Zero-OAuth desktop &amp; tray monitor for 12 AI coding CLIs and 2 desktop assistants — live subscription quotas, API balances, file-level incremental offline token &amp; cache-hit analytics, per-request tok/s &amp; TTFT benchmarks, Share Studio heatmaps, and signed online auto-updates.</strong>
 </p>
 
 <p align="center">
@@ -35,12 +35,12 @@
       <img src="./ui/icons/kimi-color.svg" width="28" height="28" alt="Kimi Code" /><br />
       <strong>Kimi Code</strong><br /><sub><code>kimi</code></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="144">
       <img src="./ui/icons/minimax-color.svg" width="28" height="28" alt="MiniMax" /><br />
       <strong>MiniMax</strong><br /><sub><code>mmx</code></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="144">
       <img src="./ui/icons/codebuddy-color.svg" width="28" height="28" alt="Tencent CodeBuddy" /><br />
       <strong>CodeBuddy</strong><br /><sub><code>codebuddy</code></sub>
@@ -61,9 +61,13 @@
       <img src="./ui/icons/dsh-color.svg" width="28" height="28" alt="DeepSeek Harness" /><br />
       <strong>DeepSeek Harness</strong><br /><sub><code>dsh</code></sub>
     </td>
+    <td align="center" width="144">
+      <img src="./ui/icons/opencode-color.svg" width="28" height="28" alt="OpenCode" /><br />
+      <strong>OpenCode</strong><br /><sub><code>opencode</code></sub>
+    </td>
   </tr>
   <tr>
-    <td colspan="2" align="center">
+    <td colspan="3" align="center">
       <img src="./ui/icons/workbuddy-color.png" width="28" height="28" alt="WorkBuddy" /><br />
       <strong>WorkBuddy</strong>
     </td>
@@ -94,7 +98,7 @@
 ## Highlights
 
 - **Native Rust + Tauri v2**: Zero `node_modules`, zero frontend bundler, ~11 MB signed &amp; Apple-notarized macOS bundle (plus Windows x64/ARM64 and Linux x64 installers), standalone Dock/Taskbar window with background tray (plus optional tray-only mode), Light/Dark/System themes, and instant startup via persistent local caches.
-- **11 Official CLIs and 2 Desktop Assistants**: Track live subscription quotas &amp; offline tokens for **Antigravity (`agy` · `gemini`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, **Grok (`grok`)**, **Kimi Code (`kimi`)**, and **MiniMax (`mmx`)**, account balances and local usage for **DeepSeek Harness (`dsh`)**, plus pure offline local token &amp; request speed tracking for **CodeBuddy (`codebuddy`)**, **Qoder / Qoder CN (`qodercli`)**, **TRAE CLI (`traecli`)**, and **Command Code (`command-code`)**. **WorkBuddy** and **Doubao Work** each have their own local usage view. Fresh installs show Antigravity, Codex, Claude Code, and any locally detected source. Toggle the rest anytime via **+ Add more sources** or **Settings → Visible Sources** (including **Hide Undetected**).
+- **12 Official CLIs and 2 Desktop Assistants**: Track live subscription quotas &amp; offline tokens for **Antigravity (`agy` · `gemini`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, **Grok (`grok`)**, **Kimi Code (`kimi`)**, **MiniMax (`mmx`)**, **Qoder / Qoder CN (`qodercli` · `qoderclicn`)**, and **OpenCode (`opencode`)** (Go 5H/weekly quota, shared CLI &amp; Desktop SQLite tokens, and per-request speed), account balances and local usage for **DeepSeek Harness (`dsh`)**, plus pure offline local token &amp; request speed tracking for **CodeBuddy (`codebuddy`)**, **TRAE CLI (`traecli`)**, and **Command Code (`command-code`)**. **WorkBuddy** and **Doubao Work** each have their own local usage view. Fresh installs show Antigravity, Codex, Claude Code, and any locally detected source. Toggle the rest anytime via **+ Add more sources** or **Settings → Visible Sources** (including **Hide Undetected**).
 - **Unified File-Level Incremental Token Index &amp; >30D Retention Guide**: Read-only zstd-compressed file index (`token-index-v1.json.zst`) keyed by `(mtime, size)` with automatic 25-day daily compaction (preserving historical daily totals even after upstream 30-day CLI log cleanup), a gentle **4-worker ceiling**, **Single-Flight coalescing**, **150s freshness TTL**, and **0 disk writes when idle**. Switching between Overview (Today/7D/30D/180D), Models Detail (Today/7D/30D/180D), and Share Studio (30D/90D/180D) projects from memory in milliseconds, paired with a pure read-only **>30D CLI session retention guide** for Claude Code, Gemini CLI, CodeBuddy, and Qoder.
 - **Offline Request Speed &amp; TTFT Benchmarks**: Dedicated **Requests** view with separated **End-to-End** vs. **Stream Decode** tok/s modes, live `15m` / `Last 20` throughput, TTFT, latency, cache hit rate, hourly drilldown &amp; anomaly filters, and silent 15s auto-refresh.
 - **macOS Menu Bar Quota &amp; Today's Tokens**: 4-mode menu bar readout (**Off / Quota / Tokens / Both**) showing remaining quota and/or today's compact total token usage across all CLIs (`All → Today`), backed by the shared incremental index.
@@ -132,10 +136,11 @@ VibeBar **never** sends HTTP requests to any AI provider and **never** reads you
 | <img src="./ui/icons/kimi-color.svg" width="16" height="16" align="absmiddle" alt="Kimi Code" /> **Kimi Code** | `kimi` | Spawns unmodified `kimi` inside an isolated sandbox via `portable-pty` + `vt100`, submits `/usage`, parses 5-hour &amp; weekly limits, and closes PTY cleanly. | `~/.kimi-code/sessions/*/*/agents/*/wire.jsonl` (`usage.record` turn &amp; compaction records) |
 | <img src="./ui/icons/minimax-color.svg" width="16" height="16" align="absmiddle" alt="MiniMax" /> **MiniMax** | `mmx` | Runs official `mmx auth status --output json --quiet --non-interactive` and `mmx quota show --output json --quiet --non-interactive` (parses General &amp; Video 5H/Weekly pools and boost tier). | `~/.minimax/v2/sqlite/runtime-state.sqlite` (`local_runtime_token_usage`) &amp; legacy `~/.minimax/sqlite.db` (`token_usage`, read-only deduplicated) |
 | <img src="./ui/icons/codebuddy-color.svg" width="16" height="16" align="absmiddle" alt="CodeBuddy" /> **Tencent CodeBuddy** | `codebuddy` | Offline local-token mode: verifies local CLI via `codebuddy --version` only (no vendor quota API call). | `~/.codebuddy/projects/**/*.jsonl` including nested subagent logs (aligned with `/cost`, respects `CODEBUDDY_CONFIG_DIR`) |
-| <img src="./ui/icons/qoder-color.svg" width="16" height="16" align="absmiddle" alt="Qoder" /> **Alibaba Qoder / Qoder CN** | `qodercli` | Offline local-token mode: verifies local CLI via `qodercli --version` / `qoderclicn --version` only (no vendor quota API call). | `~/.qoder-cn/projects/` &amp; `~/.qoder/projects/` (exact usage when exposed or content-length estimation; consults read-only `sessionMigration.sqlite` to avoid double-counting imported sessions) |
+| <img src="./ui/icons/qoder-color.svg" width="16" height="16" align="absmiddle" alt="Qoder" /> **Alibaba Qoder / Qoder CN** | `qodercli` · `qoderclicn` | Probes official `status -o json` across `qodercli` and `qoderclicn`, runs `/usage` in an isolated sandboxed PTY to parse Plan Credits, Add-on Credits, Org Resource Package, and expiry, and gracefully falls back to offline local-token mode when signed out or using Desktop-only logs. | `~/.qoder-cn/projects/` &amp; `~/.qoder/projects/` (exact usage when exposed or content-length estimation; consults read-only `sessionMigration.sqlite` to avoid double-counting imported sessions) |
 | <img src="./ui/icons/trae-color.svg" width="16" height="16" align="absmiddle" alt="TRAE CLI" /> **ByteDance TRAE CLI** | `traecli` | Offline local-token mode: detects `traecli` / `trae-cli` / `traex` via `--version` (excludes bare IDE `trae`; no vendor quota API call). | `~/.trae/cli/sessions/` &amp; `archived_sessions/` (`.jsonl` &amp; `.jsonl.zst`, respects `TRAECLI_HOME`) |
 | <img src="./ui/icons/commandcode-color.svg" width="16" height="16" align="absmiddle" alt="Command Code" /> **Command Code** | `command-code` | Offline local-token mode: verifies local CLI via `command-code --version` with `CMD_LOCAL_ONLY=1` (no vendor quota API call). | `~/.commandcode/projects/` (active `/rewind` branch resolution, cross-file `/fork` dedup, cache-inclusive input normalization) |
 | <img src="./ui/icons/dsh-color.svg" width="16" height="16" align="absmiddle" alt="DeepSeek Harness" /> **DeepSeek Harness** | `dsh` | The official CLI calls `getBalance()` in a temporary home. Its atomic account updates replace only a temporary file link. Cash and bonus wallets are shown separately by currency. | The newest JSONL or Zstandard log per session under `$DSH_HOME/sessions` (default `~/.dsh/sessions`). Shared history counts once and each session counts when it has activity of its own. Includes reported retries and context compaction calls. Latency is estimated from logs. |
+| <img src="./ui/icons/opencode-color.svg" width="16" height="16" align="absmiddle" alt="OpenCode" /> **OpenCode** | `opencode` | Runs unmodified `opencode api --standalone get /api/experimental/usage/limits` to read OpenCode Go 5-hour rolling and weekly quotas (no background daemon left behind); degrades cleanly to offline local-token mode when signed out or unsubscribed. | Read-only shared CLI &amp; Desktop SQLite store (`$XDG_DATA_HOME/opencode/opencode.db` or `~/.local/share/opencode/opencode.db`) for input/output/reasoning/cache tokens and per-request TTFT &amp; speed metrics |
 | <img src="./ui/icons/workbuddy-color.png" width="16" height="16" alt="" /> **Tencent WorkBuddy** | Desktop | Local only, separate from CodeBuddy. | Reads `message.usage` (or `providerData.rawUsage` when empty) from `~/.workbuddy/projects/**/*.jsonl` and fills missing model names from `sessions` in `workbuddy.db`. Deduplicates by record ID and counts cached input once. |
 | <img src="./ui/icons/doubaowork-color.png" width="16" height="16" alt="" /> **Doubao Work** | Desktop | Captured input tokens only. | Reads WAL, table files and sibling `.blob` directories for the `chrome_doubaowork-chat_0` and `chrome_doubao-chat_0` IndexedDB stores under DoubaoWork profiles. Counts distinct context compositions per reply. |
 
@@ -157,12 +162,13 @@ VibeBar **never** sends HTTP requests to any AI provider and **never** reads you
 5. **Kimi Code (`kimi`)** — Install official Kimi Code CLI (`~/.kimi-code/bin/kimi`) and run `kimi` to sign in.
 6. **MiniMax (`mmx`)** — `npm i -g mmx-cli && mmx auth login`
 7. **Tencent CodeBuddy (`codebuddy`)** — `npm i -g @tencent-ai/codebuddy-code && codebuddy` *(offline local token tracking)*
-8. **Alibaba Qoder / Qoder CN (`qodercli`)** — `curl -fsSL https://qoder.com/install | bash` (Windows: `irm https://qoder.com/install.ps1 | iex`) *(offline local token tracking)*
+8. **Alibaba Qoder / Qoder CN (`qodercli` · `qoderclicn`)** — `curl -fsSL https://qoder.com/install | bash` (Windows: `irm https://qoder.com/install.ps1 | iex`), then run `qodercli login` or `qoderclicn login` for live Credits quotas (offline local logs also work without signing in).
 9. **ByteDance TRAE CLI (`traecli`)** — `curl -fsSL https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/install_v2.sh | sh` (Windows: `irm https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/install_v2.ps1 | iex`) *(offline local token tracking)*
 10. **Command Code (`command-code`)** — `npm i -g command-code@latest && cmd login` (`cmdc login` on Windows) *(offline local token tracking)*
 11. **DeepSeek Harness (`dsh`)** — Install Harness Desktop or run `npm i -g @deepseek-ai/dsh` and `dsh web`. Sign in to your DeepSeek account in Harness to see the platform balance. API-key-only setups still get offline usage. The balance belongs to the signed-in account and does not measure the cost of the sessions shown.
-12. **[Tencent WorkBuddy](https://www.codebuddy.cn/docs/enterprise/215235198401355776)** — Run a local task in the desktop app. Installing `codebuddy` alone creates no WorkBuddy history. The session’s current context and window capacity do not contribute to cumulative usage.
-13. **[Doubao Work](https://www.doubao.com/work)** — Keep VibeBar running while you start a task in the desktop app. VibeBar checks `~/Library/Application Support/DoubaoWork/<profile>` on macOS and `%LOCALAPPDATA%\DoubaoWork\User Data\<profile>` on Windows. This source excludes standalone `doubao` CLI sessions.
+12. **OpenCode (`opencode`)** — CLI and Desktop share `~/.local/share/opencode/opencode.db` (`$XDG_DATA_HOME/opencode/opencode.db`) for offline token, cache-hit, and per-request speed analytics. Sign in to OpenCode Go via the official CLI to also display 5-hour and weekly Go quotas.
+13. **[Tencent WorkBuddy](https://www.codebuddy.cn/docs/enterprise/215235198401355776)** — Run a local task in the desktop app. Installing `codebuddy` alone creates no WorkBuddy history. The session’s current context and window capacity do not contribute to cumulative usage.
+14. **[Doubao Work](https://www.doubao.com/work)** — Keep VibeBar running while you start a task in the desktop app. VibeBar checks `~/Library/Application Support/DoubaoWork/<profile>` on macOS and `%LOCALAPPDATA%\DoubaoWork\User Data\<profile>` on Windows. This source excludes standalone `doubao` CLI sessions.
 
 Enable either desktop source in the sidebar or Settings. Neither reports live 5-hour or weekly quotas or estimated latency. When the Doubao Work data directory exists, VibeBar checks for changes every three seconds. It reads input from `context_window_usage` (system prompt, messages, skills and tools), excludes window capacity, and shows zero for unreported output and cache counts. The desktop app may delete completed tasks. Records already removed before launch or between scans cannot be recovered. VibeBar keeps only hashed identifiers, timestamps, models and input counts in `doubaowork-usage.sqlite` in its own data directory. See the [token-watcher desktop collectors](https://github.com/luwill/token-watcher/tree/main/src/collectors) for the format reference.
 
@@ -208,8 +214,8 @@ Third-party quota tools that extract personal OAuth tokens from your OS Keychain
    Manages the native tray &amp; macOS menu bar readout, multi-monitor DPI popover anchoring, non-focus-stealing low-quota toast window, `sys-locale` i18n, `Condvar`-driven low-frequency quota scheduler (defaults to **random jitter with idle/error gradient backoff**, plus fixed interval or 0-wakeup manual mode), and Ed25519-signed GitHub Releases updater with automatic OS proxy detection.
 2. **Unified Incremental Token Indexer, Speed Engine &amp; Retention Auditor (`token_index.rs`, `token_usage.rs`, `request_metrics.rs`, `retention_audit.rs`)**
    Maintains a single zstd-compressed file-stamp index (`token-index-v1.json.zst`) with 25-day daily compaction shared across Overview, Models, Share Studio (with SWR caching &amp; live `heatmap-scan-progress` events), and the macOS menu bar Today's Tokens display — using a bounded 4-worker pool, Single-Flight coalescing, 150s freshness TTL, and zero disk writes when idle. Also powers offline per-request tok/s &amp; TTFT analysis and read-only >30D CLI retention checks.
-3. **Zero-OAuth Official CLI Adapters (`pty_quota.rs`, `codex_quota.rs`, `claude_quota.rs`, `grok_quota.rs`, `kimi_quota.rs`, `minimax_quota.rs`, `codebuddy_quota.rs`, `qoder_quota.rs`, `trae_quota.rs`, `commandcode_quota.rs`, `dsh_quota.rs`)**
-   Drives each unmodified official binary through its native local interface (PTY/VT100, stdio JSON-RPC/ACP, structured CLI JSON, or offline local log scanning) with strict timeouts and RAII process-group teardown.
+3. **Zero-OAuth Official CLI Adapters (`pty_quota.rs`, `codex_quota.rs`, `claude_quota.rs`, `grok_quota.rs`, `kimi_quota.rs`, `minimax_quota.rs`, `codebuddy_quota.rs`, `qoder_quota.rs`, `trae_quota.rs`, `commandcode_quota.rs`, `dsh_quota.rs`, `opencode_quota.rs`)**
+   Drives each unmodified official binary through its native local interface (PTY/VT100, stdio JSON-RPC/ACP, structured CLI JSON, or offline local log scanning) with strict timeouts and RAII process-group teardown across 12 CLIs and 2 desktop assistants.
 4. **Zero-OAuth Trust Wall**
    All authentication, Keychain access, OAuth refresh, User-Agent, TLS fingerprint, and AI vendor API traffic stay **100% inside each official CLI binary**.
 
@@ -228,10 +234,10 @@ Download from [GitHub Releases](https://github.com/NanmiCoder/VibeBar/releases/l
 
 ### Linux installation
 
-Choose one package from the release. These examples use `0.1.18`. Substitute the filename you downloaded.
+Choose one package from the release. These examples use `0.1.19`. Substitute the filename you downloaded.
 
-- **Ubuntu and Debian** users can run `sudo apt install ./VibeBar_0.1.18_amd64.deb` in the download directory and open VibeBar from the application menu. Installing a deb update may require administrator approval.
-- **AppImage** users can move the file to a permanent writable directory, run `chmod +x VibeBar_0.1.18_amd64.AppImage`, then double-click it. If the system reports a missing `libfuse.so.2`, install the distribution’s FUSE 2 compatibility library.
+- **Ubuntu and Debian** users can run `sudo apt install ./VibeBar_0.1.19_amd64.deb` in the download directory and open VibeBar from the application menu. Installing a deb update may require administrator approval.
+- **AppImage** users can move the file to a permanent writable directory, run `chmod +x VibeBar_0.1.19_amd64.AppImage`, then double-click it. If the system reports a missing `libfuse.so.2`, install the distribution’s FUSE 2 compatibility library.
 - **Updates** use the system authorization dialog for verified deb packages. Cancelling stops installation. If `pkexec` is unavailable for deb updates or you run an extracted `AppRun`, Settings still reports new releases and links to the download page.
 - **System tray** support uses StatusNotifierItem. Click the icon to bring up the window or use its menu for quotas, today's tokens and refresh actions. Some GNOME desktops need the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/). Without a tray, closing minimizes VibeBar to the taskbar. Relaunching brings back the existing window. Use Quit App in Settings to exit.
 - **Desktop integration** uses the session PATH with fallbacks for common CLI installations. Set a custom CLI path in Settings if needed. Updates support session proxy variables and a custom proxy. To copy a share image, install `wl-clipboard` (Wayland) or `xclip` (X11), or save the PNG instead. Replay video export depends on WebKitGTK and available codecs.
