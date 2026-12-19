@@ -492,7 +492,7 @@ fn detect_provider_path(provider: &str, settings: &AppSettings) -> Option<String
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
             desktop_usage::Roots::from_env().detected_path(provider)
         }
-        PROVIDER_OPENCODE => opencode_quota::detect_provider_path(),
+        PROVIDER_OPENCODE => opencode_quota::detect_provider_path(settings.custom_opencode_path.as_deref()),
         _ => None,
     };
     found.map(|p| p.to_string_lossy().into_owned())
@@ -2294,7 +2294,7 @@ fn fetch_provider_quota_once(
             desktop_usage::Roots::from_env().snapshot(provider_id)
         }
         PROVIDER_DSH => dsh_quota::fetch_dsh_quota(custom_path, timeout),
-        PROVIDER_OPENCODE => opencode_quota::fetch_opencode_quota(timeout),
+        PROVIDER_OPENCODE => opencode_quota::fetch_opencode_quota(custom_path, timeout),
         _ => pty_quota::fetch_live_quota(custom_path, timeout),
     }
 }
@@ -2312,7 +2312,7 @@ fn provider_custom_path<'a>(settings: &'a AppSettings, provider_id: &str) -> Opt
         PROVIDER_COMMANDCODE => settings.custom_commandcode_path.as_deref(),
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => None,
         PROVIDER_DSH => settings.custom_dsh_path.as_deref(),
-        PROVIDER_OPENCODE => None,
+        PROVIDER_OPENCODE => settings.custom_opencode_path.as_deref(),
         _ => settings.custom_agy_path.as_deref(),
     };
     raw.map(str::trim).filter(|s| !s.is_empty())
@@ -2515,8 +2515,13 @@ fn trigger_refresh_provider(
                         .as_ref()
                         .map(|prev| refresh_policy::quota_usage_changed(prev, &snapshot));
 
-                    // A signed-out Harness probe can succeed entirely offline.
-                    if networked && snapshot.source != dsh_quota::LOCAL_SOURCE {
+                    // A signed-out Harness or local-only OpenCode probe can succeed entirely offline.
+                    if networked
+                        && !matches!(
+                            snapshot.source.as_str(),
+                            dsh_quota::LOCAL_SOURCE | opencode_quota::LOCAL_SOURCE
+                        )
+                    {
                         if in_auto_sweep {
                             guard.auto_sweep.any_succeeded = true;
                             match changed {
@@ -2789,7 +2794,9 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
 /// Purely offline (zero network calls) so it also heals upgraded installs and newly unhidden tabs.
 fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, provider: &str) {
     let provider_id = storage::normalize_provider(provider);
-    if is_networked_provider(provider_id) && provider_id != PROVIDER_DSH {
+    if is_networked_provider(provider_id)
+        && !matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE)
+    {
         return;
     }
     let settings = {
@@ -2806,9 +2813,11 @@ fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, 
         guard.settings.clone()
     };
 
-    // DSH may have retained sessions without a CLI. With a CLI, respect
+    // DSH / OpenCode may have local records without a CLI. With a CLI, respect
     // the usual network refresh policy, including manual-only settings.
-    if provider_id == PROVIDER_DSH && detect_provider_path(provider_id, &settings).is_some() {
+    if matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE)
+        && detect_provider_path(provider_id, &settings).is_some()
+    {
         return;
     }
     if is_provider_refreshable(provider_id, &settings) {
@@ -3818,6 +3827,7 @@ async fn update_settings(
     custom_trae_path: Option<String>,
     custom_commandcode_path: Option<String>,
     custom_dsh_path: Option<String>,
+    custom_opencode_path: Option<String>,
     show_tray_title: Option<bool>,
     show_tray_tokens: Option<bool>,
     pinned: Option<bool>,
@@ -3921,6 +3931,11 @@ async fn update_settings(
                 } else {
                     custom_dsh_path.or(current.custom_dsh_path)
                 },
+                custom_opencode_path: if is_full_flat_payload {
+                    custom_opencode_path
+                } else {
+                    custom_opencode_path.or(current.custom_opencode_path)
+                },
                 show_tray_title: show_tray_title.unwrap_or(current.show_tray_title),
                 show_tray_tokens: show_tray_tokens.unwrap_or(current.show_tray_tokens),
                 tray_provider: tray_provider.unwrap_or(current.tray_provider),
@@ -3985,6 +4000,8 @@ async fn update_settings(
                 guard.settings.custom_commandcode_path != clean.custom_commandcode_path;
             let dsh_path_changed =
                 guard.settings.custom_dsh_path != clean.custom_dsh_path;
+            let opencode_path_changed =
+                guard.settings.custom_opencode_path != clean.custom_opencode_path;
             let lang_changed = guard.settings.language != clean.language;
             let theme_changed = guard.settings.theme != clean.theme;
             let pinned_changed = guard.settings.pinned != clean.pinned;
@@ -4010,6 +4027,7 @@ async fn update_settings(
                 (PROVIDER_TRAE, trae_path_changed),
                 (PROVIDER_COMMANDCODE, commandcode_path_changed),
                 (PROVIDER_DSH, dsh_path_changed),
+                (PROVIDER_OPENCODE, opencode_path_changed),
             ] {
                 if let Some(entry) = guard.providers.get_mut(provider_id) {
                     entry.cooldown_until = None;

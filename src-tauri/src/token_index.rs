@@ -1763,13 +1763,9 @@ fn discover_provider_plan(
                     raw.push("-wal");
                     PathBuf::from(raw)
                 };
-                let shm = {
-                    let mut raw = db_path.as_os_str().to_os_string();
-                    raw.push("-shm");
-                    PathBuf::from(raw)
-                };
-                let (stamp, mtime, hot) =
-                    inspect_composite_paths(&[db_path, &wal, &shm], scan_started);
+                // Intentionally exclude `-shm`: read-only WAL inspection can touch `-shm` mtime,
+                // which would cause permanent cache thrashing on large databases.
+                let (stamp, mtime, hot) = inspect_composite_paths(&[db_path, &wal], scan_started);
                 if mtime.0 != i64::MIN {
                     let entry_key = String::from("opencode:db");
                     seen_keys.insert(entry_key.clone());
@@ -3598,7 +3594,6 @@ impl TokenIndexManager {
                                 | (PROVIDER_KIMI, IndexedPayload::Kimi { .. })
                                 | (PROVIDER_ANTIGRAVITY, IndexedPayload::Antigravity { .. })
                                 | (PROVIDER_COMMANDCODE, IndexedPayload::CommandCode { .. })
-                                | (PROVIDER_OPENCODE, IndexedPayload::OpenCode { .. })
                                 | (PROVIDER_WORKBUDDY, IndexedPayload::Desktop { .. })
                         ) && !entry.modified_since(settled);
                         if retained

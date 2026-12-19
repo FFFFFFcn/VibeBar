@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use crate::pty_quota::{QuotaGroup, QuotaSnapshot};
 use crate::storage::{
     self, AppSettings, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEX, PROVIDER_GROK,
-    PROVIDER_KIMI, PROVIDER_MINIMAX, QUOTA_TRAY_PROVIDERS, TRAY_METRIC_LOWEST, TRAY_METRIC_SESSION,
+    PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_OPENCODE, QUOTA_TRAY_PROVIDERS, TRAY_METRIC_LOWEST,
+    TRAY_METRIC_SESSION,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +110,10 @@ fn select_primary_group<'a>(provider: &str, groups: &'a [QuotaGroup]) -> Option<
         PROVIDER_MINIMAX => groups
             .iter()
             .find(|g| g.name.to_ascii_uppercase().contains("GENERAL"))
+            .or_else(|| groups.first()),
+        PROVIDER_OPENCODE => groups
+            .iter()
+            .find(|g| g.name.to_ascii_uppercase().contains("OPENCODE"))
             .or_else(|| groups.first()),
         _ => groups.first(),
     }
@@ -281,6 +286,7 @@ mod macos_render {
     const ICON_GROK: &[u8] = include_bytes!("../icons/tray-grok.png");
     const ICON_KIMI: &[u8] = include_bytes!("../icons/tray-kimi.png");
     const ICON_MINIMAX: &[u8] = include_bytes!("../icons/tray-minimax.png");
+    const ICON_OPENCODE: &[u8] = include_bytes!("../icons/tray-opencode.png");
 
     fn provider_icon_bytes(provider: &str) -> &'static [u8] {
         match provider {
@@ -290,6 +296,7 @@ mod macos_render {
             PROVIDER_GROK => ICON_GROK,
             PROVIDER_KIMI => ICON_KIMI,
             PROVIDER_MINIMAX => ICON_MINIMAX,
+            PROVIDER_OPENCODE => ICON_OPENCODE,
             _ => ICON_VIBEBAR,
         }
     }
@@ -555,6 +562,7 @@ mod tests {
 
         // Pinned multi-select preserves canonical order and ignores hidden/non-quota providers.
         s.tray_quota_providers = vec![
+            PROVIDER_OPENCODE.to_string(),
             PROVIDER_MINIMAX.to_string(),
             PROVIDER_CODEX.to_string(),
             PROVIDER_CLAUDE.to_string(),
@@ -563,7 +571,7 @@ mod tests {
         s.hidden_providers = vec![PROVIDER_CLAUDE.to_string()];
         assert_eq!(
             resolve_tray_quota_providers(&s),
-            vec![PROVIDER_CODEX, PROVIDER_MINIMAX]
+            vec![PROVIDER_CODEX, PROVIDER_MINIMAX, PROVIDER_OPENCODE]
         );
 
         // Turning off show_tray_title hides all quota items.

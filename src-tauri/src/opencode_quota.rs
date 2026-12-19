@@ -16,12 +16,16 @@
 //!   cache reads are reported separately as `cached_input_tokens`.
 //!
 //! OpenCode Go quota uses only the unmodified official `opencode` CLI:
-//! - Spawns `opencode api get /api/experimental/usage/limits` with a bounded timeout.
+//! - Spawns `opencode api --standalone get /api/experimental/usage/limits` with a bounded timeout
+//!   (avoiding leaving a background `opencode serve --service` daemon running).
 //! - Never reads credentials, cookies, Keychain, account details, or conversation text,
 //!   and never calls vendor HTTP endpoints directly.
 //! - Only `data.go.rolling` (5-hour) and `data.go.weekly` (weekly) `percent` + `resetsAt`
 //!   are parsed. Monthly quota, Console budgets and workspace/account metadata are ignored.
 //!   The official CLI reports used percent (0..=100), so VibeBar exposes remaining percent.
+//! - When no CLI is installed, the CLI is an older version without this route, or the user is
+//!   not signed in to Console / not subscribed to Go, VibeBar degrades cleanly to `LOCAL_SOURCE`
+//!   so local SQLite token analytics continue working without fake 0% quotas or false login errors.
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use rusqlite::types::Value as SqlValue;
@@ -40,14 +44,18 @@ pub const LOCAL_SOURCE: &str = "official_opencode_cli_local";
 pub const OFFICIAL_SOURCE: &str = "official_opencode_cli";
 const USAGE_LIMITS_PATH: &str = "/api/experimental/usage/limits";
 const OPENCODE_GO_GROUP: &str = "OpenCode Go";
-const NO_WORKSPACE_ERR: &str =
-    "OpenCode Go quota unavailable: no active OpenCode Console workspace for this location.";
+const LOCAL_TOKENS_PLAN: &str = "Local Tokens";
+const CLI_NOT_FOUND_ERR: &str =
+    "Official OpenCode CLI not found (`opencode`). Install OpenCode CLI or Desktop to check OpenCode Go quota.";
+const UNSUPPORTED_CLI_ERR: &str =
+    "OpenCode Go quota unavailable: installed `opencode` CLI does not support `/api/experimental/usage/limits`. Update OpenCode to v2.6+ or select the Desktop CLI path in Settings.";
 const INVALID_RESPONSE_ERR: &str =
     "OpenCode Go quota unavailable: response omitted required Go quota fields.";
 const DEFAULT_MODEL: &str = "opencode-unknown";
 const MAX_SANITY_TOKENS: u64 = 1_000_000_000;
 const MAX_MODEL_LEN: usize = 200;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+const EPOCH_SECONDS_UPPER_BOUND: i64 = 100_000_000_000;
 
 #[derive(Debug, Clone)]
 pub struct OpenCodeUsageRecord {
@@ -75,8 +83,13 @@ pub fn db_path_under_home(home: &Path) -> PathBuf {
 
 pub fn default_db_path() -> Option<PathBuf> {
     if let Some(raw) = env::var_os("XDG_DATA_HOME") {
-        if !raw.is_empty() {
-            return Some(db_path_under_data_home(Path::new(&raw)));
+        let trimmed = raw.to_string_lossy();
+        let trimmed = trimmed.trim();
+        if !trimmed.is_empty() {
+            let xdg_path = Path::new(&raw);
+            if xdg_path.is_absolute() {
+                return Some(db_path_under_data_home(xdg_path));
+            }
         }
     }
     dirs::home_dir().map(|home| db_path_under_home(&home))
@@ -86,40 +99,95 @@ pub fn has_local_opencode_db() -> bool {
     default_db_path().is_some_and(|path| path.is_file())
 }
 
-/// Locate the unmodified official OpenCode CLI without reading any credential files.
-/// PATH and common Node install locations are checked first, then the official
-/// install script location (`~/.opencode/bin/opencode`).
-fn find_opencode_binary() -> Result<PathBuf, String> {
-    if let Ok(found) = node_cli::find_binary("opencode", None) {
-        return Ok(found);
+fn push_unique_executable(out: &mut Vec<PathBuf>, candidate: PathBuf) {
+    if crate::codebuddy_quota::is_executable_file(&candidate) && !out.contains(&candidate) {
+        out.push(candidate);
     }
-    let mut candidates = Vec::new();
+}
+
+/// Collect installed official OpenCode CLI candidates (PATH/Node locations first,
+/// followed by install-script locations and bundled Desktop app binaries).
+fn candidate_opencode_binaries() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(found) = node_cli::find_binary("opencode", None) {
+        out.push(found);
+    }
     if let Some(home) = dirs::home_dir() {
         #[cfg(windows)]
         {
-            candidates.push(home.join(".opencode").join("bin").join("opencode.exe"));
-            candidates.push(home.join(".opencode").join("bin").join("opencode.cmd"));
+            push_unique_executable(
+                &mut out,
+                home.join(".opencode").join("bin").join("opencode.exe"),
+            );
+            push_unique_executable(
+                &mut out,
+                home.join(".opencode").join("bin").join("opencode.cmd"),
+            );
+            push_unique_executable(
+                &mut out,
+                home.join(".local").join("bin").join("opencode.exe"),
+            );
+            push_unique_executable(
+                &mut out,
+                home.join(".local").join("bin").join("opencode.cmd"),
+            );
         }
-        candidates.push(home.join(".opencode").join("bin").join("opencode"));
-        candidates.push(home.join(".local").join("bin").join("opencode"));
-    }
-    for candidate in candidates {
-        if crate::codebuddy_quota::is_executable_file(&candidate) {
-            return Ok(candidate);
+        push_unique_executable(&mut out, home.join(".opencode").join("bin").join("opencode"));
+        push_unique_executable(&mut out, home.join(".local").join("bin").join("opencode"));
+        #[cfg(target_os = "macos")]
+        {
+            push_unique_executable(
+                &mut out,
+                PathBuf::from("/Applications/OpenCode.app/Contents/Resources/opencode-cli"),
+            );
+            push_unique_executable(
+                &mut out,
+                home.join("Applications/OpenCode.app/Contents/Resources/opencode-cli"),
+            );
         }
+    } else {
+        #[cfg(target_os = "macos")]
+        push_unique_executable(
+            &mut out,
+            PathBuf::from("/Applications/OpenCode.app/Contents/Resources/opencode-cli"),
+        );
     }
-    Err(
-        "Official OpenCode CLI not found (`opencode`). Install it and sign in via the official CLI to view OpenCode Go quota."
-            .to_string(),
-    )
+    #[cfg(windows)]
+    if let Some(local_appdata) = env::var_os("LOCALAPPDATA") {
+        let base = PathBuf::from(local_appdata);
+        push_unique_executable(
+            &mut out,
+            base.join("Programs")
+                .join("ai.opencode.desktop")
+                .join("resources")
+                .join("opencode-cli.exe"),
+        );
+        push_unique_executable(
+            &mut out,
+            base.join("OpenCode")
+                .join("resources")
+                .join("opencode-cli.exe"),
+        );
+    }
+    out
 }
 
-/// Path shown by provider detection: prefer the shared local SQLite store (existing
-/// local-token UX), falling back to the official CLI when no local DB exists yet.
-pub fn detect_provider_path() -> Option<PathBuf> {
-    default_db_path()
-        .filter(|path| path.is_file())
-        .or_else(|| find_opencode_binary().ok())
+/// Locate the unmodified official OpenCode CLI without reading any credential files.
+/// Explicit `custom_path` overrides auto-detection with no fallback.
+fn find_opencode_binary(custom_path: Option<&str>) -> Result<PathBuf, String> {
+    if let Some(trimmed) = custom_path.map(str::trim).filter(|s| !s.is_empty()) {
+        return node_cli::find_binary("opencode", Some(trimmed));
+    }
+    candidate_opencode_binaries()
+        .into_iter()
+        .next()
+        .ok_or_else(|| CLI_NOT_FOUND_ERR.to_string())
+}
+
+/// Path shown by provider detection: the official CLI binary (matching `dsh_quota.rs`).
+/// Local-DB-only installs are handled by `has_local_opencode_db()` + `is_provider_refreshable`.
+pub fn detect_provider_path(custom_path: Option<&str>) -> Option<PathBuf> {
+    find_opencode_binary(custom_path).ok()
 }
 
 fn parse_resets_at_ms(value: &JsonValue) -> Option<i64> {
@@ -212,7 +280,13 @@ fn parse_go_meter(meter: &JsonValue, now_ms: i64) -> Result<QuotaWindow, String>
     })
 }
 
-fn parse_usage_limits_group(raw: &str, now_ms: i64) -> Result<QuotaGroup, String> {
+#[derive(Debug, Clone)]
+enum UsageLimitsOutcome {
+    Go(QuotaGroup),
+    NoGoQuota,
+}
+
+fn parse_usage_limits_outcome(raw: &str, now_ms: i64) -> Result<UsageLimitsOutcome, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(
@@ -227,12 +301,16 @@ fn parse_usage_limits_group(raw: &str, now_ms: i64) -> Result<QuotaGroup, String
         .get("data")
         .ok_or_else(|| INVALID_RESPONSE_ERR.to_string())?;
     if data.is_null() {
-        return Err(NO_WORKSPACE_ERR.to_string());
+        return Ok(UsageLimitsOutcome::NoGoQuota);
     }
-    let go = data
-        .get("go")
-        .filter(|v| v.is_object())
-        .ok_or_else(|| INVALID_RESPONSE_ERR.to_string())?;
+    let Some(data_obj) = data.as_object() else {
+        return Err(INVALID_RESPONSE_ERR.to_string());
+    };
+    let go = match data_obj.get("go") {
+        None | Some(JsonValue::Null) => return Ok(UsageLimitsOutcome::NoGoQuota),
+        Some(v) if v.is_object() => v,
+        Some(_) => return Err(INVALID_RESPONSE_ERR.to_string()),
+    };
     let rolling = go
         .get("rolling")
         .ok_or_else(|| INVALID_RESPONSE_ERR.to_string())?;
@@ -241,12 +319,35 @@ fn parse_usage_limits_group(raw: &str, now_ms: i64) -> Result<QuotaGroup, String
         .ok_or_else(|| INVALID_RESPONSE_ERR.to_string())?;
     let five_hour = parse_go_meter(rolling, now_ms)?;
     let weekly = parse_go_meter(weekly, now_ms)?;
-    Ok(QuotaGroup {
+    Ok(UsageLimitsOutcome::Go(QuotaGroup {
         name: OPENCODE_GO_GROUP.to_string(),
         models: Vec::new(),
         weekly: Some(weekly),
         five_hour: Some(five_hour),
-    })
+    }))
+}
+
+#[cfg(test)]
+fn parse_usage_limits_group(raw: &str, now_ms: i64) -> Result<QuotaGroup, String> {
+    match parse_usage_limits_outcome(raw, now_ms)? {
+        UsageLimitsOutcome::Go(group) => Ok(group),
+        UsageLimitsOutcome::NoGoQuota => Err(INVALID_RESPONSE_ERR.to_string()),
+    }
+}
+
+fn build_opencode_local_snapshot(source_path: String) -> QuotaSnapshot {
+    QuotaSnapshot {
+        provider: "opencode".to_string(),
+        source: LOCAL_SOURCE.to_string(),
+        agy_binary: source_path,
+        cli_version: None,
+        account: None,
+        balance: None,
+        plan: Some(LOCAL_TOKENS_PLAN.to_string()),
+        fetched_at: Utc::now().to_rfc3339(),
+        cached: false,
+        groups: Vec::new(),
+    }
 }
 
 fn build_opencode_go_snapshot(group: QuotaGroup, binary_display: String) -> QuotaSnapshot {
@@ -264,6 +365,18 @@ fn build_opencode_go_snapshot(group: QuotaGroup, binary_display: String) -> Quot
     }
 }
 
+fn looks_like_unsupported_cli(lower: &str) -> bool {
+    [
+        "opencode completion",
+        "start opencode tui",
+        "unknown command",
+        "http 404",
+        "404 not found",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 fn looks_like_network_failure(lower: &str) -> bool {
     [
         "fetch failed",
@@ -271,7 +384,10 @@ fn looks_like_network_failure(lower: &str) -> bool {
         "econnreset",
         "etimedout",
         "enotfound",
-        "network",
+        "eai_again",
+        "getaddrinfo",
+        "dns lookup",
+        "network error",
         "proxy",
         "timed out",
         "timeout",
@@ -280,51 +396,109 @@ fn looks_like_network_failure(lower: &str) -> bool {
         "connection reset",
         "tls",
         "ssl",
-        "dns",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
+}
+
+enum BinaryFetchError {
+    Unsupported(String),
+    Other(String),
+}
+
+impl BinaryFetchError {
+    fn into_string(self) -> String {
+        match self {
+            Self::Unsupported(msg) | Self::Other(msg) => msg,
+        }
+    }
+}
+
+fn fetch_opencode_quota_from_binary_inner(
+    binary: &Path,
+    timeout: Duration,
+) -> Result<QuotaSnapshot, BinaryFetchError> {
+    let proxy_plan = crate::cli_proxy::resolve_cli_proxy_plan();
+    let (code, stdout, stderr) = node_cli::run(
+        "opencode",
+        binary,
+        &["api", "--standalone", "get", USAGE_LIMITS_PATH],
+        timeout,
+        &proxy_plan,
+        |_| {},
+    )
+    .map_err(BinaryFetchError::Other)?;
+    if code != 0 {
+        let failure_text = format!("{stderr}\n{stdout}").to_ascii_lowercase();
+        if looks_like_unsupported_cli(&failure_text) {
+            return Err(BinaryFetchError::Unsupported(
+                UNSUPPORTED_CLI_ERR.to_string(),
+            ));
+        }
+        if looks_like_network_failure(&failure_text) {
+            return Err(BinaryFetchError::Other(
+                "OpenCode Go quota unavailable: official `opencode` CLI could not reach the OpenCode service. Check network or proxy settings."
+                    .to_string(),
+            ));
+        }
+        return Err(BinaryFetchError::Other(format!(
+            "OpenCode Go quota unavailable: official `opencode` CLI exited with status {code}."
+        )));
+    }
+    let binary_display = binary.to_string_lossy().into_owned();
+    match parse_usage_limits_outcome(&stdout, Utc::now().timestamp_millis())
+        .map_err(BinaryFetchError::Other)?
+    {
+        UsageLimitsOutcome::Go(group) => Ok(build_opencode_go_snapshot(group, binary_display)),
+        UsageLimitsOutcome::NoGoQuota => Ok(build_opencode_local_snapshot(binary_display)),
+    }
 }
 
 fn fetch_opencode_quota_from_binary(
     binary: &Path,
     timeout: Duration,
 ) -> Result<QuotaSnapshot, String> {
-    let proxy_plan = crate::cli_proxy::resolve_cli_proxy_plan();
-    let (code, stdout, stderr) = node_cli::run(
-        "opencode",
-        binary,
-        &["api", "get", USAGE_LIMITS_PATH],
-        timeout,
-        &proxy_plan,
-        |_| {},
-    )?;
-    if code != 0 {
-        let failure_text = format!("{stderr}\n{stdout}").to_ascii_lowercase();
-        if looks_like_network_failure(&failure_text) {
-            return Err(
-                "OpenCode Go quota unavailable: official `opencode` CLI could not reach the OpenCode service. Check network or proxy settings."
-                    .to_string(),
-            );
-        }
-        return Err(format!(
-            "OpenCode Go quota unavailable: official `opencode` CLI exited with status {code}."
-        ));
-    }
-    let group = parse_usage_limits_group(&stdout, Utc::now().timestamp_millis())?;
-    Ok(build_opencode_go_snapshot(
-        group,
-        binary.to_string_lossy().into_owned(),
-    ))
+    fetch_opencode_quota_from_binary_inner(binary, timeout).map_err(BinaryFetchError::into_string)
 }
 
 /// Query OpenCode Go weekly + 5-hour quota strictly through the logged-in,
-/// unmodified official `opencode` CLI. Returns `Err` (never a fake 0% snapshot)
-/// when the CLI is missing, not signed in to a Console workspace, the response
-/// omits required fields, or the query fails/times out.
-pub fn fetch_opencode_quota(timeout: Duration) -> Result<QuotaSnapshot, String> {
-    let binary = find_opencode_binary()?;
-    fetch_opencode_quota_from_binary(&binary, timeout)
+/// unmodified official `opencode` CLI. Degrades cleanly to `LOCAL_SOURCE` when no
+/// CLI is installed (and local `opencode.db` exists), when all detected CLIs predate
+/// `/api/experimental/usage/limits`, or when the user is not signed in to Console /
+/// not subscribed to Go. Returns `Err` (never a fake 0%) on network/timeout/malformed Go errors.
+pub fn fetch_opencode_quota(
+    custom_path: Option<&str>,
+    timeout: Duration,
+) -> Result<QuotaSnapshot, String> {
+    if let Some(trimmed) = custom_path.map(str::trim).filter(|s| !s.is_empty()) {
+        let binary = node_cli::find_binary("opencode", Some(trimmed))?;
+        return fetch_opencode_quota_from_binary(&binary, timeout);
+    }
+    let candidates = candidate_opencode_binaries();
+    if candidates.is_empty() {
+        if let Some(db) = default_db_path().filter(|p| p.is_file()) {
+            return Ok(build_opencode_local_snapshot(
+                db.to_string_lossy().into_owned(),
+            ));
+        }
+        return Err(CLI_NOT_FOUND_ERR.to_string());
+    }
+    let mut last_unsupported: Option<String> = None;
+    for binary in candidates {
+        match fetch_opencode_quota_from_binary_inner(&binary, timeout) {
+            Ok(snap) => return Ok(snap),
+            Err(BinaryFetchError::Unsupported(msg)) => {
+                last_unsupported = Some(msg);
+            }
+            Err(BinaryFetchError::Other(msg)) => return Err(msg),
+        }
+    }
+    if let Some(db) = default_db_path().filter(|p| p.is_file()) {
+        return Ok(build_opencode_local_snapshot(
+            db.to_string_lossy().into_owned(),
+        ));
+    }
+    Err(last_unsupported.unwrap_or_else(|| CLI_NOT_FOUND_ERR.to_string()))
 }
 
 fn sibling_path(path: &Path, suffix: &str) -> PathBuf {
@@ -356,33 +530,55 @@ fn sqlite_is_readable(conn: &Connection) -> bool {
     conn.prepare("SELECT 1 FROM sqlite_master LIMIT 1").is_ok()
 }
 
-/// Open the OpenCode database without modifying the source or its directory.
-/// When a WAL exists without its SHM sidecar, skip the source explicitly rather
-/// than copying the whole database or letting SQLite create sidecars.
-fn open_opencode_readonly(db_path: &Path) -> Result<Connection, String> {
-    if !db_path.is_file() {
-        return Err(format!(
-            "OpenCode SQLite database not found: {}",
-            db_path.display()
-        ));
-    }
+fn sidecar_state(db_path: &Path) -> (bool, bool) {
     let wal_path = sibling_path(db_path, "-wal");
     let shm_path = sibling_path(db_path, "-shm");
     let wal_nonempty = fs::metadata(&wal_path)
         .map(|m| m.is_file() && m.len() > 0)
         .unwrap_or(false);
     let shm_exists = shm_path.is_file();
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    (wal_nonempty, shm_exists)
+}
 
-    if wal_nonempty && !shm_exists {
+fn is_sqlite_retryable_err(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    [
+        "corrupt",
+        "not a database",
+        "busy",
+        "locked",
+        "cantopen",
+        "unable to open",
+        "malformed",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+/// Open the OpenCode database strictly read-only without modifying the source or creating sidecars.
+/// Returns `(connection, used_immutable)`.
+/// When no non-empty `-wal` exists (even if a stale `-shm` is present), always open with
+/// `immutable=1` so SQLite never creates a persistent `-wal` sidecar or rewrites `-shm`.
+pub(crate) fn open_opencode_readonly(db_path: &Path) -> Result<(Connection, bool), String> {
+    if !db_path.is_file() {
         return Err(format!(
-            "OpenCode SQLite WAL found without -shm sidecar ({}); skipping read to avoid modifying source",
+            "OpenCode SQLite database not found: {}",
             db_path.display()
         ));
     }
+    let canonical = fs::canonicalize(db_path).ok().filter(|p| p != db_path);
+    let (wal_a, shm_a) = sidecar_state(db_path);
+    let (wal_b, shm_b) = canonical
+        .as_deref()
+        .map(sidecar_state)
+        .unwrap_or((false, false));
+    let wal_nonempty = wal_a || wal_b;
+    let shm_exists = shm_a || shm_b;
+    let target_path = canonical.as_deref().unwrap_or(db_path);
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
 
-    if !wal_nonempty && !shm_exists {
-        let abs = std::path::absolute(db_path).unwrap_or_else(|_| db_path.to_path_buf());
+    if !wal_nonempty {
+        let abs = std::path::absolute(target_path).unwrap_or_else(|_| target_path.to_path_buf());
         let uri = encode_sqlite_immutable_ro_uri(&abs).ok_or_else(|| {
             format!(
                 "OpenCode SQLite path is not valid UTF-8: {}",
@@ -403,12 +599,18 @@ fn open_opencode_readonly(db_path: &Path) -> Result<Connection, String> {
                 db_path.display()
             ));
         }
-        return Ok(conn);
+        return Ok((conn, true));
     }
 
-    // Active WAL with existing SHM: SQLite can read the live snapshot through a
-    // read-only connection without touching DB/WAL contents.
-    let conn = Connection::open_with_flags(db_path, flags).map_err(|e| {
+    if !shm_exists {
+        return Err(format!(
+            "OpenCode SQLite WAL found without -shm sidecar ({}); skipping read to avoid modifying source",
+            db_path.display()
+        ));
+    }
+
+    // Active non-empty WAL with existing SHM: read live snapshot through a read-only connection.
+    let conn = Connection::open_with_flags(target_path, flags).map_err(|e| {
         format!(
             "Failed to open OpenCode live-WAL SQLite DB {}: {e}",
             db_path.display()
@@ -421,7 +623,70 @@ fn open_opencode_readonly(db_path: &Path) -> Result<Connection, String> {
             db_path.display()
         ));
     }
-    Ok(conn)
+    Ok((conn, false))
+}
+
+/// Run a read-only query against `db_path`, retrying once if an `immutable=1` open races
+/// against a concurrent OpenCode startup/write transition.
+pub(crate) fn with_opencode_readonly_retry<T, F>(db_path: &Path, mut f: F) -> Result<T, String>
+where
+    F: FnMut(&Connection) -> Result<T, String>,
+{
+    let (conn, used_immutable) = open_opencode_readonly(db_path)?;
+    match f(&conn) {
+        Ok(val) => Ok(val),
+        Err(err) if used_immutable && is_sqlite_retryable_err(&err) => {
+            drop(conn);
+            let (conn_retry, _) = open_opencode_readonly(db_path)?;
+            f(&conn_retry)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Build `LEFT JOIN` and `WHERE` predicates to exclude historical assistant messages
+/// copied into forked OpenCode sessions (`session_v2.fork_session_id` / v1 `session.parent_id`).
+pub(crate) fn fork_filter_join_and_where(
+    conn: &Connection,
+    table: &str,
+    alias: &str,
+) -> (String, Vec<String>) {
+    let mut joins = Vec::new();
+    let mut preds = Vec::new();
+    let has_all = |tbl: &str, required: &[&str]| {
+        table_columns(conn, tbl)
+            .ok()
+            .is_some_and(|cols| required.iter().all(|c| cols.iter().any(|x| x == c)))
+    };
+
+    if table == "session_message" {
+        if has_all("session_v2", &["id", "fork_session_id", "time_created"]) {
+            joins.push(format!(
+                "LEFT JOIN \"session_v2\" AS __oc_s2 ON __oc_s2.\"id\" = {alias}.\"session_id\""
+            ));
+            preds.push(format!(
+                "(__oc_s2.\"fork_session_id\" IS NULL OR {alias}.\"time_created\" >= __oc_s2.\"time_created\")"
+            ));
+        }
+    } else if table == "message" {
+        if has_all("session", &["id", "parent_id", "time_created"]) {
+            joins.push(format!(
+                "LEFT JOIN \"session\" AS __oc_s1 ON __oc_s1.\"id\" = {alias}.\"session_id\""
+            ));
+            preds.push(format!(
+                "(__oc_s1.\"parent_id\" IS NULL OR __oc_s1.\"time_created\" IS NULL OR {alias}.\"time_created\" IS NULL OR {alias}.\"time_created\" >= __oc_s1.\"time_created\")"
+            ));
+        }
+        if has_all("session_v2", &["id", "fork_session_id", "time_created"]) {
+            joins.push(format!(
+                "LEFT JOIN \"session_v2\" AS __oc_s2 ON __oc_s2.\"id\" = {alias}.\"session_id\""
+            ));
+            preds.push(format!(
+                "(__oc_s2.\"fork_session_id\" IS NULL OR {alias}.\"time_created\" IS NULL OR {alias}.\"time_created\" >= __oc_s2.\"time_created\")"
+            ));
+        }
+    }
+    (joins.join(" "), preds)
 }
 
 fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, String> {
@@ -549,17 +814,22 @@ fn local_midnight_ms(date: NaiveDate) -> Option<i64> {
 }
 
 fn json_extract_expr(path: &str) -> String {
-    format!("CASE WHEN json_valid(data) THEN json_extract(data, '{path}') END")
+    format!("CASE WHEN json_valid(\"m\".\"data\") THEN json_extract(\"m\".\"data\", '{path}') END")
 }
 
 fn json_text_expr(path: &str) -> String {
     format!(
-        "CASE WHEN json_valid(data) AND json_type(data, '{path}') = 'text' THEN json_extract(data, '{path}') END"
+        "CASE WHEN json_valid(\"m\".\"data\") AND json_type(\"m\".\"data\", '{path}') = 'text' THEN json_extract(\"m\".\"data\", '{path}') END"
     )
 }
 
 fn coalesce_json(paths: &[&str]) -> String {
     let exprs: Vec<String> = paths.iter().map(|path| json_extract_expr(path)).collect();
+    format!("COALESCE({})", exprs.join(", "))
+}
+
+fn coalesce_json_text(paths: &[&str]) -> String {
+    let exprs: Vec<String> = paths.iter().map(|path| json_text_expr(path)).collect();
     format!("COALESCE({})", exprs.join(", "))
 }
 
@@ -581,21 +851,21 @@ fn query_table_rows(
     let has = |name: &str| cols.iter().any(|c| c == name);
     let col = |name: &str| {
         if has(name) {
-            format!("\"{name}\"")
+            format!("\"m\".\"{name}\"")
         } else {
             "NULL".to_string()
         }
     };
     let kind_col = if has("type") {
-        "\"type\""
+        "\"m\".\"type\""
     } else if has("role") {
-        "\"role\""
+        "\"m\".\"role\""
     } else {
         "NULL"
     };
-    let role_expr = coalesce_json(&["$.role", "$.info.role"]);
-    let type_expr = coalesce_json(&["$.type", "$.info.type"]);
-    let provider_expr = coalesce_json(&[
+    let role_expr = coalesce_json_text(&["$.role", "$.info.role"]);
+    let type_expr = coalesce_json_text(&["$.type", "$.info.type"]);
+    let provider_expr = coalesce_json_text(&[
         "$.providerID",
         "$.provider_id",
         "$.provider",
@@ -702,16 +972,30 @@ fn query_table_rows(
         cache_read_expr,
         cache_write_expr,
     ];
-    let mut sql = format!("SELECT {} FROM \"{}\"", select_exprs.join(", "), table);
+    let (join_sql, mut conditions) = if has("session_id") {
+        fork_filter_join_and_where(conn, table, "\"m\"")
+    } else {
+        (String::new(), Vec::new())
+    };
+    let mut sql = format!("SELECT {} FROM \"{}\" AS \"m\"", select_exprs.join(", "), table);
+    if !join_sql.is_empty() {
+        sql.push(' ');
+        sql.push_str(&join_sql);
+    }
     let mut params: Vec<i64> = Vec::new();
-    let mut conditions = Vec::new();
+    if table == "session_message" && has("type") {
+        conditions.push("LOWER(TRIM(\"m\".\"type\")) = 'assistant'".to_string());
+    }
     if has("time_created") {
         if let Some(cutoff_ms) = query_cutoff_ms {
-            conditions.push("\"time_created\" >= ?1");
+            conditions.push(format!(
+                "(\"m\".\"time_created\" IS NULL OR \"m\".\"time_created\" >= ?1 OR (\"m\".\"time_created\" > 0 AND \"m\".\"time_created\" < {EPOCH_SECONDS_UPPER_BOUND} AND \"m\".\"time_created\" >= ?2))"
+            ));
             params.push(cutoff_ms);
+            params.push(cutoff_ms.div_euclid(1000));
         }
     }
-    conditions.push("json_valid(data)");
+    conditions.push("json_valid(\"m\".\"data\")".to_string());
     sql.push_str(" WHERE ");
     sql.push_str(&conditions.join(" AND "));
 
@@ -745,21 +1029,38 @@ fn query_table_rows(
     Ok(out)
 }
 
-fn normalized_model(provider: Option<&str>, model: Option<&str>) -> String {
-    let provider = provider.unwrap_or("").trim();
-    let model = model.unwrap_or("").trim();
+fn clean_model_part(raw: Option<&str>) -> String {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    trimmed
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+pub(crate) fn normalized_model(provider: Option<&str>, model: Option<&str>) -> String {
+    let provider = clean_model_part(provider);
+    let model = clean_model_part(model);
     let base = if model.is_empty() {
         DEFAULT_MODEL.to_string()
     } else if provider.is_empty()
+        || model.eq_ignore_ascii_case(&provider)
         || model
             .to_ascii_lowercase()
             .starts_with(&format!("{}/", provider.to_ascii_lowercase()))
     {
-        model.to_string()
+        model
     } else {
         format!("{provider}/{model}")
     };
-    base.chars().take(MAX_MODEL_LEN).collect()
+    base.chars()
+        .take(MAX_MODEL_LEN)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 fn is_assistant_message(row: &RawMessageRow) -> bool {
@@ -860,7 +1161,7 @@ fn parse_row(row: RawMessageRow, cutoff_date: NaiveDate) -> Option<OpenCodeUsage
         output_tokens,
         reasoning_tokens,
         total_tokens,
-        cache_writes: Some(cache_write),
+        cache_writes: row.cache_write,
         turns: 1,
     })
 }
@@ -925,8 +1226,7 @@ pub(crate) fn parse_usage_rows(
     db_path: &Path,
     cutoff_date: NaiveDate,
 ) -> Result<Vec<OpenCodeUsageRecord>, String> {
-    let conn = open_opencode_readonly(db_path)?;
-    parse_conn_rows(&conn, cutoff_date)
+    with_opencode_readonly_retry(db_path, |conn| parse_conn_rows(conn, cutoff_date))
 }
 
 pub fn scan_local_usage(
@@ -1389,14 +1689,14 @@ mod tests {
         let mut cases: Vec<(&str, Value)> = Vec::new();
 
         let mut v = base();
-        v["data"] = Value::Null;
-        cases.push(("null workspace response", v));
-        let mut v = base();
         v.as_object_mut().unwrap().remove("data");
         cases.push(("missing data wrapper field", v));
         let mut v = base();
-        v["data"]["go"] = Value::Null;
-        cases.push(("null go object", v));
+        v["data"] = json!("unexpected");
+        cases.push(("non-object data wrapper field", v));
+        let mut v = base();
+        v["data"]["go"] = json!([]);
+        cases.push(("non-object go field", v));
         let mut v = base();
         v["data"]["go"].as_object_mut().unwrap().remove("rolling");
         cases.push(("missing rolling meter", v));
@@ -1479,16 +1779,42 @@ mod tests {
             "null-data.sh",
             "#!/bin/sh\nprintf '%s' '{\"location\":{\"directory\":\"/tmp\"},\"data\":null}'\n",
         );
-        let err = fetch_opencode_quota_from_binary(&null_data, Duration::from_secs(2)).unwrap_err();
-        assert!(
-            err.contains("no active OpenCode Console workspace"),
-            "got: {err}"
+        let snap = fetch_opencode_quota_from_binary(&null_data, Duration::from_secs(5)).unwrap();
+        assert_eq!(snap.source, LOCAL_SOURCE);
+        assert_eq!(snap.plan.as_deref(), Some(LOCAL_TOKENS_PLAN));
+        assert!(snap.groups.is_empty());
+
+        let no_go = write_test_script(
+            tmp.path(),
+            "no-go.sh",
+            "#!/bin/sh\nprintf '%s' '{\"location\":{\"directory\":\"/tmp\"},\"data\":{\"workspace\":{\"id\":\"wrk_1\",\"usageURL\":\"https://example.invalid\"},\"budgets\":[]}}'\n",
         );
-        assert!(!err.contains("0%"));
+        let snap = fetch_opencode_quota_from_binary(&no_go, Duration::from_secs(5)).unwrap();
+        assert_eq!(snap.source, LOCAL_SOURCE);
+        assert!(snap.groups.is_empty());
+
+        let v1_help = write_test_script(
+            tmp.path(),
+            "v1-help.sh",
+            "#!/bin/sh\nprintf 'opencode completion\\n  --mdns  enable mDNS service discovery\\n' >&2\nexit 1\n",
+        );
+        let err = fetch_opencode_quota_from_binary(&v1_help, Duration::from_secs(5)).unwrap_err();
+        assert!(err.contains("does not support"), "got: {err}");
+        assert!(!err.to_ascii_lowercase().contains("could not reach"), "got: {err}");
+        assert!(!err.to_ascii_lowercase().contains("sign in"), "got: {err}");
+
+        let check_standalone = write_test_script(
+            tmp.path(),
+            "check-standalone.sh",
+            "#!/bin/sh\nif [ \"$1\" = \"api\" ] && [ \"$2\" = \"--standalone\" ] && [ \"$3\" = \"get\" ]; then\n  printf '%s' '{\"location\":{\"directory\":\"/tmp\"},\"data\":null}'\nelse\n  exit 42\nfi\n",
+        );
+        let snap =
+            fetch_opencode_quota_from_binary(&check_standalone, Duration::from_secs(5)).unwrap();
+        assert_eq!(snap.source, LOCAL_SOURCE);
 
         let bad_json =
             write_test_script(tmp.path(), "bad-json.sh", "#!/bin/sh\nprintf 'not-json'\n");
-        let err = fetch_opencode_quota_from_binary(&bad_json, Duration::from_secs(2)).unwrap_err();
+        let err = fetch_opencode_quota_from_binary(&bad_json, Duration::from_secs(5)).unwrap_err();
         assert!(err.contains("invalid JSON"), "got: {err}");
 
         let network_fail = write_test_script(
@@ -1497,11 +1823,11 @@ mod tests {
             "#!/bin/sh\nprintf 'fetch failed: connect ECONNREFUSED\n' >&2\nexit 1\n",
         );
         let err =
-            fetch_opencode_quota_from_binary(&network_fail, Duration::from_secs(2)).unwrap_err();
+            fetch_opencode_quota_from_binary(&network_fail, Duration::from_secs(5)).unwrap_err();
         assert!(err.contains("could not reach"), "got: {err}");
 
         let exit_fail = write_test_script(tmp.path(), "exit-fail.sh", "#!/bin/sh\nexit 7\n");
-        let err = fetch_opencode_quota_from_binary(&exit_fail, Duration::from_secs(2)).unwrap_err();
+        let err = fetch_opencode_quota_from_binary(&exit_fail, Duration::from_secs(5)).unwrap_err();
         assert!(err.contains("status 7"), "got: {err}");
         assert!(!err.contains("0%"));
 
@@ -1525,7 +1851,7 @@ mod tests {
         let script = format!("#!/bin/sh\nprintf '%s' '{}'\n", escaped);
         let tmp = tempfile::tempdir().unwrap();
         let bin = write_test_script(tmp.path(), "ok-quota.sh", &script);
-        let snap = fetch_opencode_quota_from_binary(&bin, Duration::from_secs(2)).unwrap();
+        let snap = fetch_opencode_quota_from_binary(&bin, Duration::from_secs(5)).unwrap();
         assert_eq!(snap.provider, "opencode");
         assert_eq!(snap.source, OFFICIAL_SOURCE);
         assert_eq!(snap.plan.as_deref(), Some("OpenCode Go"));
@@ -1538,5 +1864,155 @@ mod tests {
         assert!(group.weekly.as_ref().unwrap().resets_in.is_some());
         assert!(snap.account.is_none());
         assert!(snap.balance.is_none());
+    }
+
+    #[test]
+    fn no_wal_with_stale_shm_uses_immutable_without_creating_wal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("opencode.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);",
+        )
+        .unwrap();
+        let today = Local::now().date_naive();
+        let ts = Utc::now().timestamp_millis();
+        conn.execute(
+            "INSERT INTO message VALUES ('m1','s1',?1,?1,?2)",
+            rusqlite::params![
+                ts,
+                json!({
+                    "role":"assistant","modelID":"deepseek-v4.1-flash","providerID":"opencode-go",
+                    "time":{"created":ts},
+                    "tokens":{"input":10,"output":5,"reasoning":0,"cache":{"read":2}}
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        drop(conn);
+        let wal = tmp.path().join("opencode.db-wal");
+        let shm = tmp.path().join("opencode.db-shm");
+        let _ = fs::remove_file(&wal);
+        fs::write(&shm, vec![0u8; 32768]).unwrap();
+        let shm_before = fs::read(&shm).unwrap();
+
+        let rows = parse_usage_rows(&db, today).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cache_writes, None, "missing cache.write must stay None");
+        assert!(!wal.exists(), "must not create -wal sidecar");
+        assert_eq!(fs::read(&shm).unwrap(), shm_before, "must not mutate -shm");
+    }
+
+    #[test]
+    fn filters_forked_sessions_object_provider_and_epoch_seconds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("opencode.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, fork_session_id TEXT, time_created INTEGER NOT NULL);
+             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL, seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);",
+        )
+        .unwrap();
+        let today = Local::now().date_naive();
+        let now_ms = Utc::now().timestamp_millis();
+        let now_s = now_ms / 1000;
+        let fork_created = now_ms - 10_000;
+        conn.execute("INSERT INTO session_v2 VALUES ('orig', NULL, ?1)", rusqlite::params![now_ms - 60_000]).unwrap();
+        conn.execute("INSERT INTO session_v2 VALUES ('forked', 'orig', ?1)", rusqlite::params![fork_created]).unwrap();
+        // Original message
+        conn.execute(
+            "INSERT INTO session_message VALUES ('m_orig','orig','assistant',1,?1,?1,?2)",
+            rusqlite::params![
+                now_ms - 30_000,
+                json!({
+                    "provider":{"nested":true},
+                    "model":{"providerID":"opencode-go","id":"glm-5.3-flash"},
+                    "time":{"created":now_ms - 30_000},
+                    "tokens":{"input":10,"output":5,"reasoning":0,"cache":{"read":0}}
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        // Inherited copy in forked session (older time_created than fork_created) -> excluded
+        conn.execute(
+            "INSERT INTO session_message VALUES ('m_fork_copy','forked','assistant',1,?1,?1,?2)",
+            rusqlite::params![
+                now_ms - 30_000,
+                json!({
+                    "model":{"providerID":"opencode-go","id":"glm-5.3-flash"},
+                    "time":{"created":now_ms - 30_000},
+                    "tokens":{"input":99,"output":99,"reasoning":0,"cache":{"read":0}}
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        // New message after fork -> included
+        conn.execute(
+            "INSERT INTO session_message VALUES ('m_fork_new','forked','assistant',2,?1,?1,?2)",
+            rusqlite::params![
+                fork_created + 1_000,
+                json!({
+                    "model":{"providerID":"opencode","id":"opencode"},
+                    "time":{"created":fork_created + 1_000},
+                    "tokens":{"input":20,"output":3,"reasoning":0,"cache":{"read":0,"write":2}}
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        // Epoch seconds row -> included without SQL cutoff dropping it
+        conn.execute(
+            "INSERT INTO session_message VALUES ('m_sec','orig','assistant',2,?1,?1,?2)",
+            rusqlite::params![
+                now_s,
+                json!({
+                    "model":{"providerID":"opencode-go","id":"deepseek-v4.1-flash"},
+                    "tokens":{"input":7,"output":3,"reasoning":0,"cache":{"read":1,"write":0}}
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let rows = parse_usage_rows(&db, today).unwrap();
+        assert_eq!(rows.len(), 3);
+        let orig = rows.iter().find(|r| r.msg_id.as_deref() == Some("m_orig")).unwrap();
+        assert_eq!(orig.model, "opencode-go/glm-5.3-flash");
+        assert_eq!(orig.cache_writes, None);
+        let fork_new = rows.iter().find(|r| r.msg_id.as_deref() == Some("m_fork_new")).unwrap();
+        assert_eq!(fork_new.model, "opencode");
+        assert_eq!(fork_new.cache_writes, Some(2));
+        assert!(rows.iter().all(|r| r.msg_id.as_deref() != Some("m_fork_copy")));
+        assert!(rows.iter().any(|r| r.msg_id.as_deref() == Some("m_sec")));
+    }
+
+    #[test]
+    fn no_go_and_null_data_return_local_outcome_and_not_found_has_no_sign_in() {
+        let now_ms = 1_800_000_000_000i64;
+        assert!(matches!(
+            parse_usage_limits_outcome(r#"{"data":null}"#, now_ms).unwrap(),
+            UsageLimitsOutcome::NoGoQuota
+        ));
+        assert!(matches!(
+            parse_usage_limits_outcome(r#"{"data":{"workspace":{"id":"w"},"budgets":[]}}"#, now_ms)
+                .unwrap(),
+            UsageLimitsOutcome::NoGoQuota
+        ));
+        assert!(matches!(
+            parse_usage_limits_outcome(
+                r#"{"data":{"workspace":{"id":"w"},"go":null,"budgets":[]}}"#,
+                now_ms
+            )
+            .unwrap(),
+            UsageLimitsOutcome::NoGoQuota
+        ));
+        assert!(!CLI_NOT_FOUND_ERR.to_ascii_lowercase().contains("sign in"));
+        assert!(!looks_like_network_failure("--mdns enable mdns service discovery"));
+        assert!(looks_like_network_failure("getaddrinfo enotfound opencode.ai"));
     }
 }

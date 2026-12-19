@@ -12,7 +12,7 @@ pub const LONG_RANGE_DAYS: i64 = 180;
 /// 27 full ISO weeks (189 days) cleanly covers 30D (5 ISO weeks), 90D (13 ISO weeks),
 /// 180D (26 ISO weeks = 176..182 days) in Share Studio, and exact 180-day Overview/Models ranges.
 pub const HEATMAP_SCAN_DAYS: i64 = 189;
-pub const HEATMAP_SCHEMA_VERSION: u32 = 10;
+pub const HEATMAP_SCHEMA_VERSION: u32 = 11;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TokenTotals {

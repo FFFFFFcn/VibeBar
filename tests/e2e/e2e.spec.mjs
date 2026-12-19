@@ -385,6 +385,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     custom_trae_path: null,
     custom_commandcode_path: null,
     custom_dsh_path: null,
+    custom_opencode_path: null,
     show_tray_title: true,
     show_tray_tokens: true,
     tray_provider: "active",
@@ -2658,6 +2659,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.fill("#opt-trae-path", "/opt/bin/traecli");
       await page.fill("#opt-dsh-path", "/opt/bin/dsh");
       await page.fill("#opt-commandcode-path", "/opt/bin/command-code");
+      await page.fill("#opt-opencode-path", "/opt/bin/opencode");
       await page.click("#btn-save-paths");
       const lastSaved = await page.evaluate(() => {
         const updates = window.__VIBEBAR_E2E_LOG__.filter((e) => e.cmd === "update_settings");
@@ -2667,6 +2669,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.equal(lastSaved.custom_trae_path, "/opt/bin/traecli");
       assert.equal(lastSaved.custom_dsh_path, "/opt/bin/dsh");
       assert.equal(lastSaved.custom_commandcode_path, "/opt/bin/command-code");
+      assert.equal(lastSaved.custom_opencode_path, "/opt/bin/opencode");
 
       assert.deepEqual(errors, [], `New local-token providers E2E errors:\n${errors.join("\n")}`);
     } finally {

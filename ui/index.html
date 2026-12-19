@@ -892,6 +892,11 @@
                         <span>MMX</span>
                         <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
                       </button>
+                      <button type="button" class="prov-vis-chip" data-tray-provider="opencode" aria-pressed="false">
+                        <img class="cli-mini-logo" src="./icons/opencode-color.svg" width="13" height="13" alt="" />
+                        <span>OpenCode</span>
+                        <svg class="chip-check" viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.9 8.6 9.6 3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      </button>
                     </div>
                   </div>
 
@@ -1196,7 +1201,7 @@
                         <span class="prov-dot" id="cli-dot-opencode"></span>
                         <span>OpenCode</span>
                       </span>
-                      <span class="desktop-log-hint">~/.local/share/opencode/opencode.db</span>
+                      <input type="text" class="cli-path-input" id="opt-opencode-path" spellcheck="false" autocomplete="off" />
                       <div class="cli-path-status-cell">
                         <span class="cli-path-detected" id="cli-status-opencode"></span>
                         <button type="button" class="cli-install-link hidden" id="cli-install-opencode" data-install-provider="opencode"></button>

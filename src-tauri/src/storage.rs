@@ -61,6 +61,7 @@ pub const QUOTA_TRAY_PROVIDERS: &[&str] = &[
     PROVIDER_GROK,
     PROVIDER_KIMI,
     PROVIDER_MINIMAX,
+    PROVIDER_OPENCODE,
 ];
 
 pub const TRAY_METRIC_WEEKLY: &str = "weekly";
@@ -113,6 +114,9 @@ pub fn sanitize_tray_quota_providers(raw: &[String], hidden_providers: &[String]
             "grok" => Some(PROVIDER_GROK),
             "kimi" => Some(PROVIDER_KIMI),
             "minimax" | "mmx" => Some(PROVIDER_MINIMAX),
+            "opencode" | "open-code" | "opencode-desktop" | "opencode-cli" => {
+                Some(PROVIDER_OPENCODE)
+            }
             _ => None,
         };
         if let Some(p) = canonical {
@@ -219,6 +223,8 @@ pub struct AppSettings {
     pub custom_commandcode_path: Option<String>,
     /// Optional path to the official DeepSeek Harness CLI.
     pub custom_dsh_path: Option<String>,
+    /// Optional explicit path to the official `opencode` / `opencode-cli` binary.
+    pub custom_opencode_path: Option<String>,
     /// Show compact percentage next to the macOS menu bar icon.
     pub show_tray_title: bool,
     /// Show today's total local token usage (all CLIs) next to the macOS menu bar icon.
@@ -273,6 +279,7 @@ impl Default for AppSettings {
             custom_trae_path: None,
             custom_commandcode_path: None,
             custom_dsh_path: None,
+            custom_opencode_path: None,
             show_tray_title: true,
             show_tray_tokens: false,
             tray_provider: "active".to_string(),
@@ -331,6 +338,7 @@ impl AppSettings {
         self.custom_trae_path = sanitize_optional_path(self.custom_trae_path);
         self.custom_commandcode_path = sanitize_optional_path(self.custom_commandcode_path);
         self.custom_dsh_path = sanitize_optional_path(self.custom_dsh_path);
+        self.custom_opencode_path = sanitize_optional_path(self.custom_opencode_path);
         self.alert_thresholds = sanitize_thresholds(self.alert_thresholds);
         self.update_proxy_mode = normalize_update_proxy_mode(&self.update_proxy_mode).to_string();
         self.update_custom_proxy = sanitize_optional_path(self.update_custom_proxy);
