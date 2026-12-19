@@ -312,6 +312,66 @@ function installMockTauriInitScript(mockOptions = {}) {
     }
   }
 
+  if (opts.qoderQuota) {
+    const qq = opts.qoderQuota;
+    if (qq.desktopOnly) {
+      providers.qoder.detected_path = null;
+      providers.qoder.last_error = null;
+      providers.qoder.snapshot = {
+        provider: "qoder",
+        source: "official_qoder_cli_local",
+        agy_binary: "",
+        cli_version: null,
+        account: null,
+        plan: qq.plan || "Local Tokens",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [],
+      };
+    } else {
+      const planPct = Number(qq.planPct ?? 77.5);
+      const addonPct = qq.addonPct == null ? null : Number(qq.addonPct);
+      const groups = [
+        {
+          name: "QODER CREDITS",
+          models: ["Plan Credits"],
+          weekly: {
+            remaining_percent: planPct,
+            used_percent: 100 - planPct,
+            status_text: qq.planStatus || "Monthly Plan Credits · 1550/2000 left",
+            resets_in: qq.resetsIn || "14d 2h",
+          },
+          five_hour: null,
+        },
+      ];
+      if (addonPct != null) {
+        groups.push({
+          name: "ADD-ON CREDITS",
+          models: ["Add-on Credits"],
+          weekly: {
+            remaining_percent: addonPct,
+            used_percent: 100 - addonPct,
+            status_text: qq.addonStatus || "Add-on Credits · 400/500 left",
+            resets_in: null,
+          },
+          five_hour: null,
+        });
+      }
+      providers.qoder.snapshot = {
+        provider: "qoder",
+        source: "official_qoder_cli",
+        agy_binary: "/usr/local/bin/qodercli",
+        cli_version: "1.2.1",
+        account: qq.account || "dev@example.com",
+        plan: qq.plan || "Pro",
+        fetched_at: nowIso,
+        cached: false,
+        groups,
+      };
+      providers.qoder.last_error = null;
+    }
+  }
+
   for (const [id, dir] of [
     ["workbuddy", "/Users/demo/.workbuddy"],
     ["doubaowork", "/Users/demo/Library/Application Support/DoubaoWork"],
@@ -2968,6 +3028,82 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.deepEqual(errors, [], `Retention guidance E2E errors:\n${errors.join("\n")}`);
     } finally {
       await context.close();
+    }
+  });
+
+  it("renders Qoder live Credits quota alongside local analytics and distinguishes Desktop-only offline mode", async () => {
+    const live = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "en",
+        activeProvider: "qoder",
+        qoderQuota: {
+          plan: "Pro",
+          account: "dev@example.com",
+          planPct: 77.5,
+          addonPct: 80,
+          planStatus: "Monthly Plan Credits · 1550/2000 left",
+          addonStatus: "Add-on Credits · 400/500 left",
+          resetsIn: "14d 2h",
+        },
+      },
+    );
+    try {
+      await live.page.waitForSelector("#view-overview:not(.hidden)");
+      await live.page.waitForFunction(
+        () => document.getElementById("prov-pct-qoder")?.textContent?.trim() === "78%",
+      );
+      assert.equal((await live.page.textContent("#prov-sub-qoder")).trim(), "Pro");
+      const kpiText = await live.page.innerText("#inline-kpis");
+      assert.match(kpiText, /Plan Credits/);
+      assert.match(kpiText, /Add-on Credits/);
+      assert.match(kpiText, /77\.5%|78%/);
+      assert.match(kpiText, /80(?:\.0)?%/);
+      const poolsText = await live.page.innerText("#pools-card");
+      assert.match(poolsText, /QODER CREDITS/);
+      assert.match(poolsText, /Monthly Plan Credits · 1550\/2000 left/);
+      assert.match(poolsText, /14d 2h/);
+      assert.match(poolsText, /ADD-ON CREDITS/);
+      await assertNoHorizontalOverflow(live.page, "qoder live credits overview");
+      assert.deepEqual(live.errors, [], `Qoder live credits E2E errors:\n${live.errors.join("\n")}`);
+    } finally {
+      await live.context.close();
+    }
+
+    const desktopOnly = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "zh",
+        activeProvider: "qoder",
+        qoderQuota: { desktopOnly: true },
+      },
+    );
+    try {
+      await desktopOnly.page.waitForSelector("#view-overview:not(.hidden)");
+      const gaugeText = await desktopOnly.page.innerText("#gauge-card");
+      assert.match(gaugeText, /qoder-cn/);
+      assert.match(gaugeText, /qodercli login|qoderclicn login/);
+      assert.doesNotMatch(gaugeText, /旧数据|同步失败/);
+      assert.equal(await desktopOnly.page.$("#gauge-stale-badge"), null);
+
+      await desktopOnly.page.click("#nav-settings");
+      await desktopOnly.page.click("#tab-settings-clis");
+      await desktopOnly.page.waitForSelector("#settings-panel-clis:not(.hidden)");
+      await desktopOnly.page.evaluate(() => {
+        const d = document.getElementById("cli-paths-disclosure");
+        if (d) d.open = true;
+      });
+      const qoderStatus = (await desktopOnly.page.textContent("#cli-status-qoder"))?.trim() || "";
+      assert.match(qoderStatus, /已检测到本地日志（离线统计）/);
+      const dotHasDetected = await desktopOnly.page.$eval("#cli-dot-qoder", (el) =>
+        el.classList.contains("detected"),
+      );
+      assert.equal(dotHasDetected, true);
+      assert.deepEqual(desktopOnly.errors, [], `Qoder desktop-only E2E errors:\n${desktopOnly.errors.join("\n")}`);
+    } finally {
+      await desktopOnly.context.close();
     }
   });
 });
