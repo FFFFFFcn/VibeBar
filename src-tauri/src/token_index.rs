@@ -27,11 +27,12 @@ use crate::dsh_quota;
 use crate::grok_quota;
 use crate::kimi_quota;
 use crate::minimax_quota::{self, MinimaxDbPaths};
+use crate::opencode_quota;
 use crate::qoder_quota::{self, QoderMigrationLedger};
 use crate::storage::{
     ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY, PROVIDER_CODEX,
-    PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_QODER,
-    PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
+    PROVIDER_COMMANDCODE, PROVIDER_DOUBAOWORK, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI,
+    PROVIDER_MINIMAX, PROVIDER_OPENCODE, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY,
 };
 use crate::trae_quota;
 use crate::token_usage::{
@@ -82,6 +83,7 @@ pub fn expected_parser_version(provider: &str) -> u32 {
         PROVIDER_TRAE => 1,
         PROVIDER_COMMANDCODE => 2,
         PROVIDER_DSH => 2,
+        PROVIDER_OPENCODE => 1,
         _ => 1,
     }
 }
@@ -120,20 +122,13 @@ pub struct ScanRoots {
     pub trae_dirs: Vec<PathBuf>,
     pub dsh_sessions_dir: Option<PathBuf>,
     pub commandcode_projects_dirs: Vec<PathBuf>,
-    /// OpenCode CLI/Desktop shared SQLite database (request metrics only; never counted in local totals).
-    pub opencode_db_path: Option<PathBuf>,
+    pub opencode_db: Option<PathBuf>,
 }
 
 impl ScanRoots {
     pub fn from_env() -> Self {
-        let home_dir = dirs::home_dir();
-        let opencode_db_path = std::env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home_dir.as_ref().map(|h| h.join(".local").join("share")))
-            .map(|base| base.join("opencode").join("opencode.db"));
         Self {
-            home_dir,
+            home_dir: dirs::home_dir(),
             desktop: desktop_usage::Roots::from_env(),
             codex_dir: codex_quota::default_codex_dir(),
             claude_projects_dir: claude_quota::default_claude_projects_dir(),
@@ -146,7 +141,7 @@ impl ScanRoots {
             trae_dirs: trae_quota::default_trae_dirs(),
             dsh_sessions_dir: dsh_quota::sessions_dir(),
             commandcode_projects_dirs: commandcode_quota::default_commandcode_projects_dirs(),
-            opencode_db_path,
+            opencode_db: opencode_quota::default_db_path(),
         }
     }
 
@@ -179,12 +174,7 @@ impl ScanRoots {
             trae_dirs: vec![home.join(".trae").join("cli")],
             dsh_sessions_dir: Some(home.join(".dsh/sessions")),
             commandcode_projects_dirs: vec![home.join(".commandcode").join("projects")],
-            opencode_db_path: Some(
-                home.join(".local")
-                    .join("share")
-                    .join("opencode")
-                    .join("opencode.db"),
-            ),
+            opencode_db: Some(opencode_quota::db_path_under_home(home)),
         }
     }
     pub fn effective_qoder_migration_dbs(&self) -> Vec<PathBuf> {
@@ -363,6 +353,10 @@ pub enum IndexedPayload {
     CommandCode {
         path: String,
         turns: Vec<ClaudeIndexedTurn>,
+    },
+    OpenCode {
+        daily: Vec<DailyModelTotals>,
+        session_dates: Vec<(String, NaiveDate)>,
     },
     /// Post-dedup daily rollup for settled aged entries (>= 25d old). Keeps 180D index compact
     /// and preserves historical usage if upstream CLIs delete old raw logs (e.g. 30d GC).
@@ -707,6 +701,13 @@ enum DirtyJobSpec {
         hot: bool,
     },
     ForkableJsonl {
+        entry_key: String,
+        path: PathBuf,
+        stamp: Vec<Option<FileStamp>>,
+        mtime: (i64, u32),
+        hot: bool,
+    },
+    OpenCodeDb {
         entry_key: String,
         path: PathBuf,
         stamp: Vec<Option<FileStamp>>,
@@ -1257,6 +1258,53 @@ impl DirtyJob {
                     },
                 ))
             }
+            DirtyJobSpec::OpenCodeDb {
+                entry_key,
+                path,
+                stamp,
+                mtime,
+                hot,
+            } => {
+                let rows = opencode_quota::parse_usage_rows(path, retention_cutoff_date).ok()?;
+                let mut sess_dates_set: HashSet<(String, NaiveDate)> = HashSet::new();
+                let mut tuples = Vec::with_capacity(rows.len());
+                for row in rows {
+                    if !row.session_id.is_empty() {
+                        sess_dates_set.insert((row.session_id.clone(), row.local_date));
+                    }
+                    tuples.push((
+                        row.local_date,
+                        token_usage::pretty_model_name(&row.model),
+                        TokenTotals {
+                            input_tokens: row.input_tokens,
+                            cached_input_tokens: row.cached_input_tokens,
+                            output_tokens: row.output_tokens,
+                            reasoning_tokens: row.reasoning_tokens,
+                            total_tokens: row.total_tokens,
+                            turns: row.turns,
+                        },
+                        row.cache_writes,
+                    ));
+                }
+                let daily = model_rows(tuples, replay);
+                let mut session_dates: Vec<(String, NaiveDate)> =
+                    sess_dates_set.into_iter().collect();
+                session_dates.sort();
+                Some((
+                    self.provider,
+                    entry_key.clone(),
+                    IndexedEntry {
+                        stamp: stamp.clone(),
+                        mtime_secs: mtime.0,
+                        mtime_nanos: mtime.1,
+                        hot_on_last_scan: *hot,
+                        payload: IndexedPayload::OpenCode {
+                            daily,
+                            session_dates,
+                        },
+                    },
+                ))
+            }
         }
     }
 }
@@ -1705,6 +1753,34 @@ fn discover_provider_plan(
                         mtime,
                         hot,
                     });
+                }
+            }
+        }
+        PROVIDER_OPENCODE => {
+            if let Some(ref db_path) = roots.opencode_db {
+                let wal = {
+                    let mut raw = db_path.as_os_str().to_os_string();
+                    raw.push("-wal");
+                    PathBuf::from(raw)
+                };
+                // Intentionally exclude `-shm`: read-only WAL inspection can touch `-shm` mtime,
+                // which would cause permanent cache thrashing on large databases.
+                let (stamp, mtime, hot) = inspect_composite_paths(&[db_path, &wal], scan_started);
+                if mtime.0 != i64::MIN {
+                    let entry_key = String::from("opencode:db");
+                    seen_keys.insert(entry_key.clone());
+                    let existing = existing_meta.get(&entry_key);
+                    if is_meta_cache_hit(existing, &stamp, hot) {
+                        cached_hits += 1;
+                    } else {
+                        dirty_specs.push(DirtyJobSpec::OpenCodeDb {
+                            entry_key,
+                            path: db_path.clone(),
+                            stamp,
+                            mtime,
+                            hot,
+                        });
+                    }
                 }
             }
         }
@@ -2420,8 +2496,9 @@ fn apply_sync_results(
             if !entry.modified_since(retention_cutoff_tuple) {
                 return false;
             }
-            if plan.provider == PROVIDER_MINIMAX {
-                // `minimax:dbs` is only absent from `seen_keys` when both SQLite files are gone.
+            if matches!(plan.provider, PROVIDER_MINIMAX | PROVIDER_OPENCODE) {
+                // Single SQLite-backed providers are absent from `seen_keys` only when
+                // their database file is gone.
                 return false;
             }
             // Preserve settled historical files (>= 25d old) within the 200d retention window
@@ -2474,6 +2551,7 @@ struct ProjectedData {
     workbuddy_sessions: u64,
     doubaowork_sessions: u64,
     dsh_sessions: u64,
+    opencode_sessions: u64,
 }
 
 fn project_from_index(
@@ -2966,6 +3044,45 @@ fn project_with_usage(
                 }
             }
             out.minimax_sessions = seen_sessions.len() as u64;
+        }
+    }
+
+    if filter == "all" || filter == PROVIDER_OPENCODE {
+        if let Some(sec) = index.providers.get(PROVIDER_OPENCODE) {
+            let mut seen_sessions: HashSet<&str> = HashSet::new();
+            for entry in sec.entries.values() {
+                if !entry.modified_since(cutoff_tuple) {
+                    continue;
+                }
+                let IndexedPayload::OpenCode {
+                    daily,
+                    session_dates,
+                } = &entry.payload
+                else {
+                    continue;
+                };
+                for (sess_id, dt) in session_dates {
+                    if *dt >= query_cutoff_date && !sess_id.is_empty() {
+                        seen_sessions.insert(sess_id.as_str());
+                    }
+                }
+                for row in daily {
+                    if row.local_date < query_cutoff_date || row.totals.total_tokens == 0 {
+                        continue;
+                    }
+                    on_request(
+                        &mut out.events,
+                        UsageEvent {
+                            local_date: row.local_date,
+                            source: "opencode",
+                            model: row.model.clone(),
+                            totals: row.totals.clone(),
+                        },
+                        RequestDetail::from_total(row.cache_writes),
+                    );
+                }
+            }
+            out.opencode_sessions = seen_sessions.len() as u64;
         }
     }
 
@@ -3911,6 +4028,7 @@ impl TokenIndexManager {
             workbuddy_sessions: projected.workbuddy_sessions,
             doubaowork_sessions: projected.doubaowork_sessions,
             dsh_sessions: projected.dsh_sessions,
+            opencode_sessions: projected.opencode_sessions,
             today: token_usage::aggregate_range(&projected.events, today, 1),
             last_7d: token_usage::aggregate_range(&projected.events, today, 7),
             last_30d: token_usage::aggregate_range(&projected.events, today, SCAN_DAYS),
@@ -5842,6 +5960,135 @@ mod tests {
             r180_after.summary.totals.total_tokens, expected_total,
             "all compacted aged providers must survive upstream log deletion across restarts"
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn opencode_shared_sqlite_incremental_index_reports_models_dates_and_sessions() {
+        let root = make_temp_test_dir("inc-opencode");
+        let home = root.join("home");
+        let index_path = root.join("token-index-v1.json.zst");
+        let db = home.join(".local/share/opencode/opencode.db");
+        fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let now_ms = Utc::now().timestamp_millis();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);",
+        )
+        .unwrap();
+        let rows = [
+            (
+                "m1",
+                "s1",
+                serde_json::json!({
+                    "role":"assistant","modelID":"deepseek-v4.1-flash","providerID":"opencode-go",
+                    "time":{"created":now_ms},
+                    "tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":50,"write":10}}
+                }),
+            ),
+            (
+                "m2",
+                "s1",
+                serde_json::json!({
+                    "role":"assistant","modelID":"deepseek-v4.1-flash-fast","providerID":"opencode-go",
+                    "time":{"created":now_ms},
+                    "tokens":{"input":10,"output":4,"reasoning":1,"cache":{"read":0,"write":0}}
+                }),
+            ),
+            (
+                "m3",
+                "s2",
+                serde_json::json!({
+                    "role":"assistant","modelID":"deepseek-v4.1-flash","providerID":"deepseek",
+                    "time":{"created":now_ms},
+                    "tokens":{"input":7,"output":3,"reasoning":0,"cache":{"read":5,"write":0}}
+                }),
+            ),
+            (
+                "m4",
+                "s2",
+                serde_json::json!({"role":"user","time":{"created":now_ms},"tokens":{"input":999}}),
+            ),
+        ];
+        for (id, session, data) in rows {
+            conn.execute(
+                "INSERT INTO message(id, session_id, time_created, time_updated, data) VALUES (?1,?2,?3,?3,?4)",
+                rusqlite::params![id, session, now_ms, data.to_string()],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        // Settle the SQLite mtime outside the 2s hot-file grace window so the
+        // persisted zero-change index can be exercised across managers.
+        if let Ok(file) = fs::File::options().write(true).open(&db) {
+            let _ = file.set_modified(
+                SystemTime::now()
+                    .checked_sub(Duration::from_secs(5))
+                    .unwrap_or(SystemTime::UNIX_EPOCH),
+            );
+        }
+
+        let mgr = TokenIndexManager::with_config(
+            index_path.clone(),
+            Some(ScanRoots::under_home(&home)),
+            Duration::ZERO,
+        );
+        let (rep, _) = mgr.local_token_usage(Some("opencode"), true);
+        assert_eq!(rep.opencode_sessions, 2);
+        assert_eq!(rep.today.opencode.input_tokens, 127); // 110 + 10 + 7
+        assert_eq!(rep.today.opencode.cached_input_tokens, 55);
+        assert_eq!(rep.today.opencode.output_tokens, 27);
+        assert_eq!(rep.today.opencode.reasoning_tokens, 6);
+        assert_eq!(rep.today.opencode.total_tokens, 215);
+        assert_eq!(
+            rep.today
+                .models
+                .iter()
+                .map(|m| m.model.as_str())
+                .collect::<Vec<_>>()
+                .len(),
+            3
+        );
+        assert!(rep
+            .today
+            .models
+            .iter()
+            .any(|m| m.model == "opencode-go/deepseek-v4.1-flash"));
+        assert!(rep
+            .today
+            .models
+            .iter()
+            .any(|m| m.model == "opencode-go/deepseek-v4.1-flash-fast"));
+        assert!(rep
+            .today
+            .models
+            .iter()
+            .any(|m| m.model == "deepseek/deepseek-v4.1-flash"));
+        assert_eq!(rep.today.daily[0].opencode_tokens, 215);
+
+        let range = mgr.range_token_usage(Some("all"), Some(7), false);
+        assert_eq!(range.summary.opencode.total_tokens, 215);
+        assert_eq!(range.summary.totals.total_tokens, 215);
+        let (heatmap, _) = mgr.heatmap_token_usage(false, |_| {});
+        let last = heatmap.daily.last().unwrap();
+        assert_eq!(last.opencode.total_tokens, 215);
+        assert!(heatmap
+            .models_30d
+            .iter()
+            .any(|m| m.source == "opencode" && m.model.contains("deepseek-v4.1-flash")));
+
+        // A second manager reuses the persisted zero-change index.
+        drop(mgr);
+        let mgr2 = TokenIndexManager::with_config(
+            index_path,
+            Some(ScanRoots::under_home(&home)),
+            Duration::ZERO,
+        );
+        let (rep2, _) = mgr2.local_token_usage(Some("opencode"), false);
+        assert_eq!(rep2.today.opencode.total_tokens, 215);
+        assert_eq!(mgr2.stats().files_parsed, 0);
+        assert!(mgr2.stats().files_cached >= 1);
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -16,6 +16,7 @@
     "workbuddy",
     "doubaowork",
     "dsh",
+    "opencode",
   ];
   const LOCAL_TOKEN_PROVIDERS = new Set([
     "codebuddy",
@@ -32,6 +33,7 @@
     "grok",
     "kimi",
     "minimax",
+    "opencode",
   ];
   const SETTINGS_TABS = ["general", "menubar", "clis"];
 
@@ -44,6 +46,7 @@
     grok: `<svg viewBox="-1 -1 26 26" width="15" height="15" aria-hidden="true"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" fill="currentColor" fill-rule="evenodd"/></svg>`,
     kimi: `<svg viewBox="-1 -2.5 26 26" width="15" height="15" aria-hidden="true"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z" fill="currentColor"/><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z" fill="currentColor"/></svg>`,
     minimax: `<svg viewBox="-0.8 -0.8 25.6 25.6" width="15" height="15" aria-hidden="true"><path d="M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z" fill="currentColor" fill-rule="nonzero"/></svg>`,
+    opencode: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true"><path d="M15.5 11.5h-7v5h7v-5z" fill="currentColor" fill-opacity="0.45"/><path d="M15.5 7.5h-7v9h7v-9zM19 20H5V4h14v16z" fill="currentColor"/></svg>`,
   };
 
   const IS_WINDOWS =
@@ -287,6 +290,32 @@
       statusId: "cli-status-dsh",
       installBtnId: "cli-install-dsh",
     },
+    opencode: {
+      id: "opencode",
+      name: "OpenCode",
+      shortName: "OpenCode",
+      cliName: "opencode",
+      iconSrc: "./icons/opencode-color.svg",
+      engineBadge: "OpenCode CLI & Desktop",
+      engineBadgeZh: "OpenCode CLI / 桌面端",
+      poolsBadge: "Official CLI",
+      poolsBadgeZh: "官方 CLI",
+      logHint: "~/.local/share/opencode/opencode.db",
+      installCmd: "npm i -g @opencode/cli",
+      installCmdWin: "npm i -g @opencode/cli",
+      loginCmd: "opencode",
+      localOnlyDescEn:
+        "Tracked purely offline from the shared OpenCode CLI & Desktop SQLite store (opencode.db) — input, output, reasoning & cache breakdown on the right.",
+      localOnlyDescZh:
+        "纯离线解析 OpenCode CLI 与桌面端共享的本地 SQLite（opencode.db），按天与模型汇总输入、输出、思考及缓存用量。",
+      localOnlySubEn: "Offline SQLite · CLI & Desktop",
+      localOnlySubZh: "本地数据库 · CLI 与桌面端",
+      customPathKey: "custom_opencode_path",
+      inputId: "opt-opencode-path",
+      dotId: "cli-dot-opencode",
+      statusId: "cli-status-opencode",
+      installBtnId: "cli-install-opencode",
+    },
     commandcode: {
       id: "commandcode",
       name: "Command Code",
@@ -430,6 +459,7 @@
         workbuddy: "Local Logs",
         doubaowork: "Input only",
         dsh: "Bonus",
+        opencode: "5-Hour Limit",
       },
       kpiWeekly: "Weekly Pool",
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
@@ -447,6 +477,8 @@
       bonusBalance: "Bonus",
       noWallets: "No wallets",
       cliNotFoundDsh: "Install DeepSeek Harness and sign in with a DeepSeek account to check your balance.",
+      cliNotFoundOpencode:
+        "OpenCode CLI and Desktop share the local SQLite store ~/.local/share/opencode/opencode.db. Start an OpenCode session to populate local token stats.",
       apiBalanceChip: "Pay-as-you-go",
       apiBalanceBadge: "PayG",
       apiBalanceDesc: "Pay-as-you-go · Offline token analytics on the right",
@@ -562,6 +594,7 @@
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
       srcDsh: "DSH",
+      srcOpencode: "OpenCode",
       sessionsCount: (n) => (n === 1 ? "1 session" : `${n} sessions`),
       chartMetricTotal: "Local Tokens",
       planLocalTokens: "Local Tokens",
@@ -851,6 +884,8 @@
         `Native CLI timing · Duration ${lat}${ttft ? ` · TTFT ${ttft}` : ""}${dec ? ` · Decode ${dec}` : ""}${decTps ? ` (Stream ${decTps} tok/s)` : ""}`,
       reqRowTipDecodeExact: (lat, ttft, dec, e2eTps) =>
         `Native streaming decode · Decode ${dec} · TTFT ${ttft} · Total ${lat}${e2eTps ? ` (E2E ${e2eTps} tok/s)` : ""}`,
+      reqRowTipDecodeEst: (lat, ttft, dec, e2eTps) =>
+        `Log-estimated streaming decode · Decode ≈${dec} · TTFT ≈${ttft} · Total ≈${lat}${e2eTps ? ` (E2E ≈${e2eTps} tok/s)` : ""}`,
       reqRowTipDecodeSkipped: (e2eStr) =>
         `Buffered/short thinking or log-estimated timing · No pure stream decode${e2eStr ? ` (E2E ${e2eStr} tok/s)` : ""}`,
       reqRowTipEst: (lat, ttft, calls) =>
@@ -973,6 +1008,7 @@
         workbuddy: "本地统计",
         doubaowork: "仅输入",
         dsh: "赠金",
+        opencode: "5小时限额",
       },
       kpiWeekly: "每周总额度",
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
@@ -990,6 +1026,8 @@
       bonusBalance: "赠金余额",
       noWallets: "暂无钱包",
       cliNotFoundDsh: "安装 DeepSeek Harness 并登录 DeepSeek 平台账号即可查询余额。",
+      cliNotFoundOpencode:
+        "OpenCode CLI 与桌面端共享本地 SQLite（~/.local/share/opencode/opencode.db）。使用 OpenCode 开始会话后即可统计本地 Token 用量。",
       apiBalanceChip: "按量计费",
       apiBalanceBadge: "按量",
       apiBalanceDesc: "按量计费 · 右侧实时统计本地 Token 消耗",
@@ -1104,6 +1142,7 @@
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
       srcDsh: "DSH",
+      srcOpencode: "OpenCode",
       sessionsCount: (n) => `${n} 个会话`,
       chartMetricTotal: "本地消耗",
       planLocalTokens: "本地 Token",
@@ -1387,6 +1426,8 @@
         `CLI 原生耗时 ${lat}${ttft ? ` · 首字 ${ttft}` : ""}${dec ? ` · 解码 ${dec}` : ""}${decTps ? `（纯流式 ${decTps} tok/s）` : ""}`,
       reqRowTipDecodeExact: (lat, ttft, dec, e2eTps) =>
         `CLI 原生流式解码 · 解码 ${dec} · 首字 ${ttft} · 总耗时 ${lat}${e2eTps ? `（端到端 ${e2eTps} tok/s）` : ""}`,
+      reqRowTipDecodeEst: (lat, ttft, dec, e2eTps) =>
+        `日志估算流式解码 · 解码 ≈${dec} · 首字 ≈${ttft} · 总耗时 ≈${lat}${e2eTps ? `（端到端 ≈${e2eTps} tok/s）` : ""}`,
       reqRowTipDecodeSkipped: (e2eStr) =>
         `工具/短思考缓冲或日志估算计时 · 无纯净流式解码${e2eStr ? `（端到端 ${e2eStr} tok/s）` : ""}`,
       reqRowTipEst: (lat, ttft, calls) =>
@@ -1699,12 +1740,19 @@
   }
 
   function formatCompactPct(v) {
+    if (v == null || v === "" || !Number.isFinite(Number(v))) return "--";
     const n = clampPct(v);
     if (n <= 0) return "0%";
     if (n >= 100) return "100%";
     if (n > 99.9) return "99.9%";
     if (n < 0.1) return "<0.1%";
     return `${n.toFixed(1)}%`;
+  }
+
+  function getWindowRemainingPct(win) {
+    if (!win || win.remaining_percent == null || win.remaining_percent === "") return null;
+    const n = Number(win.remaining_percent);
+    return Number.isFinite(n) ? clampPct(n) : null;
   }
 
   function computeCacheHitRate(totals) {
@@ -2083,6 +2131,7 @@
     if (activePid === "trae") return dict.cliNotFoundTrae;
     if (activePid === "commandcode") return dict.cliNotFoundCommandcode;
     if (activePid === "dsh") return dict.cliNotFoundDsh;
+    if (activePid === "opencode") return dict.cliNotFoundOpencode;
     return dict.cliNotFoundInstall(meta.name, meta.loginCmd);
   }
 
@@ -2405,7 +2454,8 @@
       snap.source === "official_qoder_cli_local" ||
       snap.source === "official_trae_cli_local" ||
       snap.source === "official_commandcode_cli_local" ||
-      snap.source === "official_dsh_cli_local"
+      snap.source === "official_dsh_cli_local" ||
+      snap.source === "official_opencode_cli_local"
     );
   }
 
@@ -2520,21 +2570,23 @@
     if (!primary) return null;
     // Weekly remaining quota is primary across the top bar and sidebar agent cards;
     // fall back to 5-hour window only when a provider has no weekly pool.
-    const win = primary.weekly || primary.five_hour;
+    const weeklyPct = getWindowRemainingPct(primary.weekly);
+    const fivePct = getWindowRemainingPct(primary.five_hour);
+    const win = weeklyPct != null ? primary.weekly : fivePct != null ? primary.five_hour : null;
     if (!win) return null;
-    const pct = clampPct(win.remaining_percent);
+    const pct = getWindowRemainingPct(win);
     return {
       text: `${Math.round(pct)}%`,
       pct,
       low: pct <= 35,
       isApi: false,
-      windowKind: primary.weekly ? "weekly" : "5h",
+      windowKind: weeklyPct != null ? "weekly" : "5h",
     };
   }
 
   function getScanPathHint() {
     if (state.tokenScope === "all") {
-      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions";
+      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions · ~/.local/share/opencode/opencode.db";
     }
     return getProviderMeta(getActiveProvider()).logHint;
   }
@@ -2823,6 +2875,7 @@
     });
     setPlaceholder("opt-commandcode-path", dict.cliPathPlaceholder("command-code"));
     setPlaceholder("opt-dsh-path", dict.cliPathPlaceholder("dsh"));
+    setPlaceholder("opt-opencode-path", dict.cliPathPlaceholder("opencode"));
     setText("btn-save-paths", dict.saveBtn);
     setText("btn-back", dict.backBtn);
     setText("btn-quit", dict.quitBtn);
@@ -3108,7 +3161,7 @@
           subEl.textContent = dict.kpiStale;
         } else if (pState?.snapshot?.balance) {
           subEl.textContent = getBalanceInfo(pState.snapshot)?.amount || dict.apiBalanceChip;
-        } else if (isLocalTokenOnlyMode(pState?.snapshot) && pid === "dsh") {
+        } else if (isLocalTokenOnlyMode(pState?.snapshot) && (pid === "dsh" || pid === "opencode")) {
           subEl.textContent = dict.obsidianLocalOnly;
         } else if (planInfo) {
           subEl.textContent = planInfo.label;
@@ -3332,8 +3385,8 @@
       : meta.engineBadge;
 
     // 3 inline KPIs on the right (Weekly first, 5-Hour second, Tokens third)
-    const fivePct = primary?.five_hour?.remaining_percent;
-    const wkPct = primary?.weekly?.remaining_percent;
+    const fivePct = getWindowRemainingPct(primary?.five_hour);
+    const wkPct = getWindowRemainingPct(primary?.weekly);
     const rangeData = getActiveRangeData();
     const totals = getSourceTotals(rangeData);
     const balInfo = getBalanceInfo(effectiveSnap);
@@ -3806,15 +3859,43 @@
     }
 
     // Case 4: Live/cached quota available (handles dual-window & single-window cleanly; weekly first)
-    const has5h = !!primary.five_hour;
-    const hasWk = !!primary.weekly;
-    const effectiveWindow = getEffectiveGaugeWindow(primary);
+    const has5h = getWindowRemainingPct(primary.five_hour) != null;
+    const hasWk = getWindowRemainingPct(primary.weekly) != null;
+
+    if (!has5h && !hasWk) {
+      state.lastGaugePct = null;
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(dict.obsidianZeroOauth)}</span>
+        </div>
+        <div class="gauge-empty">
+          ${buildSegmentedGaugeSvg(0)}
+          <p class="gauge-empty-sub">${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</p>
+          <button type="button" class="pill-btn-accent" id="btn-inline-check">
+            ${escapeHtml(dict.checkQuotaBtn)}
+          </button>
+        </div>
+      `;
+      const btn = $("btn-inline-check");
+      if (btn) btn.addEventListener("click", () => handleManualRefresh());
+      return;
+    }
+
+    const effectiveWindow =
+      state.gaugeWindow === "weekly"
+        ? hasWk
+          ? "weekly"
+          : "5h"
+        : has5h
+          ? "5h"
+          : "weekly";
 
     const win =
       effectiveWindow === "weekly"
         ? primary.weekly || primary.five_hour
         : primary.five_hour || primary.weekly;
-    const pct = win ? clampPct(win.remaining_percent) : 0;
+    const pct = getWindowRemainingPct(win) ?? 0;
     const resetText = formatWindowResetText(win);
 
     const prevPct = state.lastGaugePct;
@@ -3966,10 +4047,10 @@
     const poolRows = groups.slice(0, 2).map((g) => {
       const shortName = shortenPoolName(g.name, activePid);
       const vals = [];
-      if (g.weekly) {
+      if (g.weekly && getWindowRemainingPct(g.weekly) != null) {
         vals.push(`<span>W ${escapeHtml(formatCompactPct(g.weekly.remaining_percent))}</span>`);
       }
-      if (g.five_hour) {
+      if (g.five_hour && getWindowRemainingPct(g.five_hour) != null) {
         vals.push(`<span>5H ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
       }
       const valsHtml = vals.length
@@ -4525,6 +4606,7 @@
         { key: "workbuddy", label: dict.srcWorkbuddy },
         { key: "doubaowork", label: dict.srcDoubaowork },
         { key: "dsh", label: dict.srcDsh },
+        { key: "opencode", label: dict.srcOpencode },
       ];
       return `
         <div class="source-tabs" role="tablist">
@@ -5359,7 +5441,9 @@
   function renderHatchedQuotaBar(label, win, isAccent) {
     const dict = t();
     if (!win) return "";
-    const pct = clampPct(win.remaining_percent);
+    const pctVal = getWindowRemainingPct(win);
+    if (pctVal == null) return "";
+    const pct = pctVal;
     const used = Math.max(0, 100 - pct).toFixed(2);
     const resetText = formatWindowResetText(win);
     return `
@@ -7943,7 +8027,6 @@
   function providerIconPath(src) {
     const s = String(src || "").toLowerCase();
     if (s === "gemini") return "./icons/gemini-color.svg";
-    if (s === "opencode") return "./icons/opencode-color.svg";
     return getProviderMeta(s).iconSrc;
   }
 
@@ -8420,6 +8503,8 @@
   function speedBadgeInfoForMode(mode, prec, dict) {
     if (mode === "decode") {
       if (prec === "exact") return { cls: "exact", text: dict.reqPrecNativeStream };
+      if (prec === "estimated") return { cls: "estimated", text: dict.reqPrecEstimated };
+      if (prec === "mixed") return { cls: "mixed", text: dict.reqPrecWithEst };
       return { cls: "none", text: dict.reqPrecNoStream };
     }
     if (prec === "exact") return { cls: "exact", text: dict.reqPrecNativeTiming };
@@ -8463,13 +8548,13 @@
     const tpsStr = s ? formatTpsNum(s.tps) : null;
     const tpsPrec = s?.tps_precision || "none";
     const tpsBadge = speedBadgeInfoForMode(mode, tpsPrec, dict);
-    const tpsApprox = !isDecodeMode && tpsStr && tpsPrec === "estimated" ? "≈" : "";
+    const tpsApprox = tpsStr && tpsPrec === "estimated" ? "≈" : "";
     const sliceTag = activeSliceTagLabel(dict);
 
     const speedTipParts = [];
     if (isDecodeMode) {
       if (tpsStr) {
-        speedTipParts.push(dict.reqSpeedTipDecode(tpsStr, s?.decode_speed_samples ?? s?.speed_samples ?? 0));
+        speedTipParts.push(dict.reqSpeedTipDecode(`${tpsApprox}${tpsStr}`, s?.decode_speed_samples ?? s?.speed_samples ?? 0));
       }
       if (s?.e2e_tps != null && (s.e2e_speed_samples || 0) > 0) {
         speedTipParts.push(dict.reqSpeedTipE2e(formatTpsNum(s.e2e_tps), s.e2e_speed_samples));
@@ -8673,7 +8758,7 @@
         const y = svgH - padBot - h;
         const isExact =
           metric === "tps"
-            ? mode === "decode" || b.tps_precision === "exact" || b.tps_precision === "mixed"
+            ? b.tps_precision === "exact" || b.tps_precision === "mixed"
             : b.ttft_precision === "exact" || b.ttft_precision === "mixed";
         const fill =
           metric === "tps"
@@ -8741,7 +8826,7 @@
         const ttftTxt = formatSecFromMs(b.ttft_p50_ms);
         const parts = [b.label];
         if (tpsTxt) {
-          parts.push(`${mode !== "decode" && b.tps_precision === "estimated" ? "≈" : ""}${tpsTxt} tok/s`);
+          parts.push(`${b.tps_precision === "estimated" ? "≈" : ""}${tpsTxt} tok/s`);
         }
         if (ttftTxt) {
           parts.push(`TTFT ${b.ttft_precision === "estimated" ? "≈" : ""}${ttftTxt}`);
@@ -8795,7 +8880,7 @@
     const decStr = formatSecFromMs(r.decode_ms);
     const isTimingEst = r.timing_precision === "estimated";
     const tpsPrec = r.tps_precision || (r.tps != null ? r.timing_precision : "none");
-    const isSpeedEst = !isDecodeMode && tpsPrec === "estimated";
+    const isSpeedEst = tpsPrec === "estimated";
     const timingApproxSpan = isTimingEst ? `<span class="req-approx">≈</span>` : "";
     const speedApproxSpan = isSpeedEst ? `<span class="req-approx">≈</span>` : "";
     const hitStr = r.cache_hit_rate != null ? `${r.cache_hit_rate.toFixed(1)}%` : "—";
@@ -8805,7 +8890,9 @@
     let rowTip = dict.reqRowTipNone;
     if (isDecodeMode) {
       if (tpsStr) {
-        rowTip = dict.reqRowTipDecodeExact(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr);
+        rowTip = isSpeedEst
+          ? dict.reqRowTipDecodeEst(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr)
+          : dict.reqRowTipDecodeExact(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr);
       } else if (r.timing_precision === "exact" || r.timing_precision === "estimated") {
         rowTip = dict.reqRowTipDecodeSkipped(altE2eStr ? `${isTimingEst ? "≈" : ""}${altE2eStr}` : null);
       }
@@ -8936,7 +9023,7 @@
           const ttftP50 = formatSecFromMs(m.ttft_p50_ms);
           const ttftP95 = formatSecFromMs(m.ttft_p95_ms);
           const latP50 = formatSecFromMs(m.latency_p50_ms);
-          const isModelSpeedEst = !isDecodeMode && m.tps_precision === "estimated";
+          const isModelSpeedEst = m.tps_precision === "estimated";
           const tpsApprox = tpsStr && isModelSpeedEst ? `<span class="req-approx">≈</span>` : "";
           const ttftApprox = ttftP50 && m.ttft_precision === "estimated" ? `<span class="req-approx">≈</span>` : "";
           const latApprox = latP50 && m.latency_precision === "estimated" ? `<span class="req-approx">≈</span>` : "";
@@ -8957,7 +9044,9 @@
                   : "accent";
           const speedTipParts = [];
           if (isDecodeMode) {
-            if (tpsStr) speedTipParts.push(dict.reqSpeedTipDecode(tpsStr, decodeSamples));
+            if (tpsStr) {
+              speedTipParts.push(dict.reqSpeedTipDecode(`${isModelSpeedEst ? "≈" : ""}${tpsStr}`, decodeSamples));
+            }
             if (isLowSample) speedTipParts.push(dict.reqLowSampleTip(decodeSamples));
             if (m.e2e_tps != null && (m.e2e_samples || 0) > 0) {
               speedTipParts.push(dict.reqSpeedTipE2e(formatTpsNum(m.e2e_tps), m.e2e_samples));
@@ -9743,6 +9832,7 @@
     const traeVal = ($("opt-trae-path")?.value || "").trim();
     const commandcodeVal = ($("opt-commandcode-path")?.value || "").trim();
     const dshVal = ($("opt-dsh-path")?.value || "").trim();
+    const opencodeVal = ($("opt-opencode-path")?.value || "").trim();
     state.dirtyPathInputs.clear();
     await saveSettingsPatch({
       custom_agy_path: agyVal || null,
@@ -9756,6 +9846,7 @@
       custom_trae_path: traeVal || null,
       custom_commandcode_path: commandcodeVal || null,
       custom_dsh_path: dshVal || null,
+      custom_opencode_path: opencodeVal || null,
     });
   }
 

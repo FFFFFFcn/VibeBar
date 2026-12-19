@@ -77,6 +77,7 @@
     workbuddy: "WorkBuddy",
     doubaowork: "Doubao Work",
     dsh: "DeepSeek Harness",
+    opencode: "OpenCode",
   };
 
   const TEXT = {

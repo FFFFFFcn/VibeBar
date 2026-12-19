@@ -23,6 +23,11 @@ function startStaticServer(rootDir) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      if (reqPath === "/favicon.ico") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       const safeRel = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
       const filePath = path.resolve(rootDir, safeRel);
       if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
@@ -246,7 +251,66 @@ function installMockTauriInitScript(mockOptions = {}) {
       cooldown_remaining_secs: null,
       detected_path: "/usr/local/bin/dsh",
     },
+    opencode: {
+      provider: "opencode",
+      snapshot: {
+        provider: "opencode",
+        source: "official_opencode_cli_local",
+        agy_binary: "~/.local/share/opencode/opencode.db",
+        cli_version: null,
+        account: null,
+        plan: "Local Tokens",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [],
+      },
+      refreshing: false,
+      last_error: null,
+      cooldown_remaining_secs: null,
+      detected_path: "~/.local/share/opencode/opencode.db",
+    },
   };
+
+  if (opts.opencodeQuota) {
+    const oq = opts.opencodeQuota;
+    if (oq.unavailable) {
+      providers.opencode.snapshot = null;
+      providers.opencode.last_error =
+        oq.lastError || "OpenCode Go quota unavailable: response omitted required Go quota fields.";
+    } else {
+      const weeklyPct = Number(oq.weeklyPct ?? 73);
+      const fiveHourPct = Number(oq.fiveHourPct ?? 42);
+      providers.opencode.snapshot = {
+        provider: "opencode",
+        source: "official_opencode_cli",
+        agy_binary: "/Users/demo/.opencode/bin/opencode",
+        cli_version: null,
+        account: null,
+        plan: "OpenCode Go",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [
+          {
+            name: "OpenCode Go",
+            models: [],
+            weekly: {
+              remaining_percent: weeklyPct,
+              used_percent: 100 - weeklyPct,
+              status_text: `Resets in ${oq.weeklyReset || "3d 4h"}`,
+              resets_in: oq.weeklyReset || "3d 4h",
+            },
+            five_hour: {
+              remaining_percent: fiveHourPct,
+              used_percent: 100 - fiveHourPct,
+              status_text: `Resets in ${oq.fiveHourReset || "2h 15m"}`,
+              resets_in: oq.fiveHourReset || "2h 15m",
+            },
+          },
+        ],
+      };
+      providers.opencode.last_error = null;
+    }
+  }
 
   for (const [id, dir] of [
     ["workbuddy", "/Users/demo/.workbuddy"],
@@ -321,6 +385,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     custom_trae_path: null,
     custom_commandcode_path: null,
     custom_dsh_path: null,
+    custom_opencode_path: null,
     show_tray_title: true,
     show_tray_tokens: true,
     tray_provider: "active",
@@ -413,7 +478,9 @@ function installMockTauriInitScript(mockOptions = {}) {
         workbuddy_tokens: 3200 * wave,
         doubaowork_tokens: 321 * wave,
         dsh_tokens: 1_500 * wave * scale,
+        opencode_tokens: 0,
         dsh: makeTotals(800 * wave * scale, 500 * wave * scale, 200 * wave * scale, 0, wave, 0),
+        opencode: makeTotals(0, 0, 0, 0, 0, 0),
         totals: tot,
         antigravity: agyTok,
         gemini: zeroTok(),
@@ -435,7 +502,7 @@ function installMockTauriInitScript(mockOptions = {}) {
   const makeRangeSummary = (mult, days = 7, provider = "all") => {
     const daily = makeCalendarDaily(days, 1);
     const bySource = {};
-    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"], ["dsh", "deepseek-flash"]]) {
+    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"], ["dsh", "deepseek-flash"], ["opencode", "opencode-go/deepseek-v4.1-flash"]]) {
       const sum = (key) => daily.reduce((n, day) => n + day[id][key], 0);
       const totals = makeTotals(sum("input_tokens"), sum("cached_input_tokens"), sum("output_tokens"), 0, sum("turns"), 0);
       bySource[id] = totals;
@@ -520,6 +587,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     trae_sessions: 3,
     commandcode_sessions: 2,
     dsh_sessions: 8,
+    opencode_sessions: 0,
     workbuddy_sessions: 8,
     doubaowork_sessions: 6,
     today: makeRangeSummary(1, 1, providerFilter),
@@ -582,6 +650,7 @@ function installMockTauriInitScript(mockOptions = {}) {
           workbuddy: makeTotals(1000, 2000, 200, 0, 1, 0),
           doubaowork: makeTotals(321, 0, 0, 0, 1, 0),
           dsh: makeTotals(800 * base, 500 * base, 200 * base, 0, base, 0),
+          opencode: zeroTok(),
         };
       }),
       models_30d: makeRangeSummary(18, 30).models,
@@ -1376,7 +1445,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
   it("renders the top ten in both Replay formats and keeps the full mixed-source breakdown", async () => {
     const { context, page, errors } = await openPage("index.html", { width: 720, height: 440 }, {
       replayMixed: true,
-      hiddenProviders: ["antigravity", "codex", "claude", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode"],
+      hiddenProviders: ["antigravity", "codex", "claude", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "opencode"],
     });
     try {
       await page.click("#btn-replay");
@@ -1755,7 +1824,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       const shareRailClipped = await page.evaluate(() => {
         const rail = document.querySelector(".share-rail");
         const railRect = rail.getBoundingClientRect();
-        // `#share-scope-seg` intentionally scrolls horizontally across 13 sources when narrow,
+        // `#share-scope-seg` intentionally scrolls horizontally across 14 sources when narrow,
         // while the scope container itself and every range / theme / copy / save control must stay unclipped.
         const items = [
           document.querySelector("#share-scope-seg"),
@@ -1836,8 +1905,8 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       "index.html",
       { width: 984, height: 584 },
       {
-        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"],
-        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"],
+        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"],
+        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"],
         activeProvider: "antigravity",
         language: "zh",
       },
@@ -1851,7 +1920,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         (els) => els.map((el) => el.dataset.provider),
       );
       assert.deepEqual(visibleProviders, ["antigravity", "codex", "claude"]);
-      assert.equal(await page.textContent("#btn-manage-providers"), "+10 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+11 更多");
       await page.waitForSelector("#btn-add-more-providers:not(.hidden)");
       assert.equal(
         await page.locator("#sidebar-add-more-icons .sidebar-add-more-icon").count(),
@@ -1915,7 +1984,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
       await page.click('#provider-vis-chips [data-vis-provider="kimi"]');
       await page.waitForSelector("#prov-kimi:not(.hidden)");
-      assert.equal(await page.textContent("#btn-manage-providers"), "+9 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+10 更多");
 
       // 5. Simulate installing Antigravity CLI, return to Overview, click Re-check -> live quota gauge!
       await page.click("#prov-antigravity");
@@ -2523,6 +2592,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         { pid: "workbuddy", descMatch: "workbuddy.db", sessions: "8", tokens: "89.6K" },
         { pid: "doubaowork", descMatch: "Input tokens only", sessions: "6", tokens: "9.0K" },
         { pid: "commandcode", descMatch: "commandcode", sessions: "2" },
+        { pid: "opencode", descMatch: "opencode.db", sessions: "0" },
       ];
       for (const c of cases) {
         await page.click(`#prov-${c.pid}`);
@@ -2561,11 +2631,11 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       // 3. Share Studio scope pills work for the local providers without overflow or runtime errors
       await page.click("#nav-share");
       await page.waitForSelector("#view-share:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"]) {
         await page.click(`#share-scope-seg [data-share-scope="${pid}"]`);
         await page.waitForSelector(`#share-scope-seg [data-share-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "share (13 providers)");
+      await assertNoHorizontalOverflow(page, "share (14 providers)");
 
       // 4. Requests view scope pills work for the local providers without overflow
       await page.click("#nav-requests");
@@ -2582,13 +2652,13 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.ok(reqScopesSent.includes("opencode"), "Expected OpenCode request-metrics scope query");
       await page.click("#req-scope-all");
       await page.waitForSelector('#req-scope-seg [data-req-scope="all"].active');
-      await assertNoHorizontalOverflow(page, "requests (14 scopes incl. OpenCode)");
+      await assertNoHorizontalOverflow(page, "requests (14 providers)");
 
-      // 5. Settings -> CLIs & Updates lists 13/13 visible providers and persists custom CLI paths
+      // 5. Settings -> CLIs & Updates lists 14/14 visible providers and persists custom CLI paths
       await page.click("#nav-settings");
       await page.click("#tab-settings-clis");
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
-      assert.equal(await page.textContent("#badge-visible-count"), "13/13");
+      assert.equal(await page.textContent("#badge-visible-count"), "14/14");
       await page.evaluate(() => {
         const d = document.getElementById("cli-paths-disclosure");
         if (d) d.open = true;
@@ -2597,6 +2667,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.fill("#opt-trae-path", "/opt/bin/traecli");
       await page.fill("#opt-dsh-path", "/opt/bin/dsh");
       await page.fill("#opt-commandcode-path", "/opt/bin/command-code");
+      await page.fill("#opt-opencode-path", "/opt/bin/opencode");
       await page.click("#btn-save-paths");
       const lastSaved = await page.evaluate(() => {
         const updates = window.__VIBEBAR_E2E_LOG__.filter((e) => e.cmd === "update_settings");
@@ -2606,10 +2677,167 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.equal(lastSaved.custom_trae_path, "/opt/bin/traecli");
       assert.equal(lastSaved.custom_dsh_path, "/opt/bin/dsh");
       assert.equal(lastSaved.custom_commandcode_path, "/opt/bin/command-code");
+      assert.equal(lastSaved.custom_opencode_path, "/opt/bin/opencode");
 
       assert.deepEqual(errors, [], `New local-token providers E2E errors:\n${errors.join("\n")}`);
     } finally {
       await context.close();
+    }
+  });
+
+  it("renders OpenCode Go weekly and 5-hour quota in overview and sidebar with local analytics", async () => {
+    const { context, page, errors } = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "zh",
+        activeProvider: "opencode",
+        opencodeQuota: {
+          weeklyPct: 73,
+          fiveHourPct: 42,
+          weeklyReset: "3d 4h",
+          fiveHourReset: "2h 15m",
+        },
+      },
+    );
+    try {
+      await page.waitForSelector("#view-overview:not(.hidden)");
+      await page.waitForFunction(
+        () => document.getElementById("prov-pct-opencode")?.textContent?.trim() === "73%",
+      );
+      assert.equal((await page.textContent("#prov-pct-opencode")).trim(), "73%");
+      assert.equal((await page.textContent("#prov-sub-opencode")).trim(), "OpenCode Go");
+      assert.equal(await page.$eval("#prov-bar-opencode", (el) => el.style.width), "73%");
+      const sidebarTitle = await page.getAttribute("#prov-opencode", "title");
+      assert.ok(sidebarTitle && sidebarTitle.startsWith("OpenCode"), sidebarTitle);
+
+      // Core quota card starts on weekly, then toggles to 5H; each has its own reset time.
+      const weeklyGauge = await page.innerText("#gauge-card");
+      assert.match(weeklyGauge, /73(?:\.0)?%/);
+      assert.match(weeklyGauge, /3d 4h 后重置/);
+      await page.click('#gauge-card .gauge-toggle-btn[data-gw="5h"]');
+      await page.waitForFunction(
+        () => (document.querySelector("#gauge-card .gauge-num")?.textContent || "") === "42.0%",
+      );
+      const fiveHourGauge = await page.innerText("#gauge-card");
+      assert.match(fiveHourGauge, /42(?:\.0)?%/);
+      assert.match(fiveHourGauge, /2h 15m 后重置/);
+
+      // Hero KPIs & pools card expose both remaining windows; monthly quota is absent.
+      const kpiText = await page.innerText("#inline-kpis");
+      assert.match(kpiText, /73(?:\.0)?%/);
+      assert.match(kpiText, /42(?:\.0)?%/);
+      assert.match(kpiText, /每周总额度/);
+      assert.match(kpiText, /5小时限额/);
+      const poolsText = await page.innerText("#pools-card");
+      assert.match(poolsText, /OpenCode Go/);
+      assert.match(poolsText, /73\.00%/);
+      assert.match(poolsText, /42\.00%/);
+      assert.match(poolsText, /3d 4h 后重置/);
+      assert.match(poolsText, /2h 15m 后重置/);
+      assert.doesNotMatch(poolsText, /Monthly|月度|月额度/);
+
+      // Local token analytics remains rendered alongside official quota.
+      await page.waitForSelector("#analytics-card");
+      const analyticsText = await page.innerText("#analytics-card");
+      assert.ok(analyticsText.length > 0);
+      await assertNoHorizontalOverflow(page, "opencode-go overview");
+      assert.deepEqual(errors, [], `OpenCode Go E2E errors:\n${errors.join("\n")}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("renders real exhausted 0% OpenCode Go quota without hiding sidebar percentage", async () => {
+    const { context, page, errors } = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "en",
+        activeProvider: "opencode",
+        opencodeQuota: { weeklyPct: 0, fiveHourPct: 0 },
+      },
+    );
+    try {
+      await page.waitForSelector("#view-overview:not(.hidden)");
+      await page.waitForFunction(
+        () => document.getElementById("prov-pct-opencode")?.textContent?.trim() === "0%",
+      );
+      assert.equal((await page.textContent("#prov-pct-opencode")).trim(), "0%");
+      assert.ok(
+        !(await page.$eval("#prov-pct-opencode", (el) => el.classList.contains("hidden"))),
+      );
+      const gaugeText = await page.innerText("#gauge-card");
+      assert.match(gaugeText, /0%/);
+      assert.match(gaugeText, /Resets in 3d 4h/);
+      const poolsText = await page.innerText("#pools-card");
+      assert.match(poolsText, /0\.00%/);
+      assert.match(poolsText, /Used 100(?:\.00)?%/);
+      assert.deepEqual(errors, [], `OpenCode Go 0% E2E errors:\n${errors.join("\n")}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("marks cached OpenCode Go quota stale on refresh failure and shows unavailable without fake 0%", async () => {
+    const stalePage = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "zh",
+        activeProvider: "opencode",
+        opencodeQuota: { weeklyPct: 61, fiveHourPct: 27 },
+        staleProviders: {
+          opencode: {
+            last_error: "OpenCode Go quota unavailable: response omitted required Go quota fields.",
+            fetched_at: "2026-01-01T00:00:00Z",
+          },
+        },
+      },
+    );
+    try {
+      await stalePage.page.waitForSelector("#gauge-stale-badge");
+      assert.equal((await stalePage.page.textContent("#prov-pct-opencode")).trim(), "61%");
+      assert.equal((await stalePage.page.textContent("#prov-sub-opencode")).trim(), "旧数据");
+      assert.ok(
+        await stalePage.page.$eval("#prov-pct-opencode", (el) => el.classList.contains("stale")),
+      );
+      assert.match(await stalePage.page.innerText("#gauge-card"), /旧数据/);
+      assert.match(await stalePage.page.innerText("#gauge-card"), /61(?:\.0)?%/);
+      assert.deepEqual(
+        stalePage.errors,
+        [],
+        `OpenCode Go stale E2E errors:\n${stalePage.errors.join("\n")}`,
+      );
+    } finally {
+      await stalePage.context.close();
+    }
+
+    const unavailable = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      { language: "zh", activeProvider: "opencode", opencodeQuota: { unavailable: true } },
+    );
+    try {
+      await unavailable.page.waitForSelector("#view-overview:not(.hidden)");
+      const pctState = await unavailable.page.$eval("#prov-pct-opencode", (el) => ({
+        hidden: el.classList.contains("hidden"),
+        text: el.textContent.trim(),
+      }));
+      assert.equal(pctState.hidden, true, "Unavailable quota must hide sidebar percentage");
+      assert.equal(pctState.text, "");
+      const gaugeText = await unavailable.page.innerText("#gauge-card");
+      assert.doesNotMatch(gaugeText, /0%|0\.0%/);
+      const kpiText = await unavailable.page.innerText("#inline-kpis");
+      assert.match(kpiText, /--/);
+      assert.doesNotMatch(kpiText, /\b0%/);
+      assert.deepEqual(
+        unavailable.errors,
+        [],
+        `OpenCode Go unavailable E2E errors:\n${unavailable.errors.join("\n")}`,
+      );
+    } finally {
+      await unavailable.context.close();
     }
   });
 

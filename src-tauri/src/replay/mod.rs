@@ -130,11 +130,8 @@ fn model_id(source: &str, raw: &str) -> Option<String> {
         Some(("moonshotai", id @ ("kimi-k3" | "kimi-k3.1-pro" | "kimi-k3.1-pro-highspeed"))) => id,
         Some(("stepfun", id @ ("step-5-preview" | "step-5"))) => id,
         Some(("tencent", id @ ("hy4" | "hy4-preview" | "hy4-flash-free"))) => id,
-        Some(("opencode-go", id @ ("space-bunny" | "gemini-4-argon-contributor"))) => id,
-        Some((
-            "opencode",
-            id @ ("hungerg-free" | "cat-jam-free" | "space-bunny-free" | "hy4-flash-free"),
-        )) => id,
+        Some(("opencode-go", id)) => id,
+        Some(("opencode", id)) => id,
         Some(("devin", id)) if id.starts_with("claude-") => id,
         Some(_) => return None,
         None => &raw,
