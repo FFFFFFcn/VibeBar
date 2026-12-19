@@ -158,8 +158,16 @@ pub fn short_group_name_for(provider: &str, name: &str) -> String {
             }
         }
         PROVIDER_QODER => {
-            if upper.is_empty() || upper == "QODER" || upper == "QODER CLI" {
+            if upper.is_empty()
+                || upper == "QODER"
+                || upper == "QODER CLI"
+                || upper == "QODER CREDITS"
+            {
                 "Qoder".to_string()
+            } else if upper == "ADD-ON CREDITS" {
+                "Add-on Credits".to_string()
+            } else if upper == "ORG RESOURCE PACKAGE" {
+                "Org Package".to_string()
             } else {
                 trimmed.to_string()
             }
@@ -718,6 +726,30 @@ mod tests {
         );
         assert_eq!(payload.items[0].provider, PROVIDER_OPENCODE);
         assert_eq!(payload.items[0].group_short_name, "OpenCode Go");
+        assert_eq!(payload.items[0].window, QuotaWindowKind::Weekly);
+    }
+
+    #[test]
+    fn qoder_alert_maps_credit_groups() {
+        assert_eq!(short_group_name_for(PROVIDER_QODER, "QODER CREDITS"), "Qoder");
+        assert_eq!(
+            short_group_name_for(PROVIDER_QODER, "ADD-ON CREDITS"),
+            "Add-on Credits"
+        );
+        assert_eq!(
+            short_group_name_for(PROVIDER_QODER, "ORG RESOURCE PACKAGE"),
+            "Org Package"
+        );
+        let mut tracker = AlertTracker::default();
+        let payload = tracker.build_test_payload_for(
+            PROVIDER_QODER,
+            &[10, 5],
+            "zh",
+            "system",
+            "dark",
+        );
+        assert_eq!(payload.items[0].provider, PROVIDER_QODER);
+        assert_eq!(payload.items[0].group_short_name, "Qoder");
         assert_eq!(payload.items[0].window, QuotaWindowKind::Weekly);
     }
 }

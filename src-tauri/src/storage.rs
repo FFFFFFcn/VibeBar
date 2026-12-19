@@ -61,6 +61,7 @@ pub const QUOTA_TRAY_PROVIDERS: &[&str] = &[
     PROVIDER_GROK,
     PROVIDER_KIMI,
     PROVIDER_MINIMAX,
+    PROVIDER_QODER,
     PROVIDER_OPENCODE,
 ];
 
@@ -114,6 +115,7 @@ pub fn sanitize_tray_quota_providers(raw: &[String], hidden_providers: &[String]
             "grok" => Some(PROVIDER_GROK),
             "kimi" => Some(PROVIDER_KIMI),
             "minimax" | "mmx" => Some(PROVIDER_MINIMAX),
+            "qoder" | "qodercli" | "qodercn" | "qoderclicn" | "qoder-cn" => Some(PROVIDER_QODER),
             "opencode" | "open-code" | "opencode-desktop" | "opencode-cli" => {
                 Some(PROVIDER_OPENCODE)
             }

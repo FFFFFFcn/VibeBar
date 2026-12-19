@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use crate::pty_quota::{QuotaGroup, QuotaSnapshot};
 use crate::storage::{
     self, AppSettings, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEX, PROVIDER_GROK,
-    PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_OPENCODE, QUOTA_TRAY_PROVIDERS, TRAY_METRIC_LOWEST,
-    TRAY_METRIC_SESSION,
+    PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_OPENCODE, PROVIDER_QODER, QUOTA_TRAY_PROVIDERS,
+    TRAY_METRIC_LOWEST, TRAY_METRIC_SESSION,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +110,13 @@ fn select_primary_group<'a>(provider: &str, groups: &'a [QuotaGroup]) -> Option<
         PROVIDER_MINIMAX => groups
             .iter()
             .find(|g| g.name.to_ascii_uppercase().contains("GENERAL"))
+            .or_else(|| groups.first()),
+        PROVIDER_QODER => groups
+            .iter()
+            .find(|g| {
+                let u = g.name.to_ascii_uppercase();
+                u.contains("QODER") || u.contains("PLAN")
+            })
             .or_else(|| groups.first()),
         PROVIDER_OPENCODE => groups
             .iter()
@@ -286,6 +293,7 @@ mod macos_render {
     const ICON_GROK: &[u8] = include_bytes!("../icons/tray-grok.png");
     const ICON_KIMI: &[u8] = include_bytes!("../icons/tray-kimi.png");
     const ICON_MINIMAX: &[u8] = include_bytes!("../icons/tray-minimax.png");
+    const ICON_QODER: &[u8] = include_bytes!("../icons/tray-qoder.png");
     const ICON_OPENCODE: &[u8] = include_bytes!("../icons/tray-opencode.png");
 
     fn provider_icon_bytes(provider: &str) -> &'static [u8] {
@@ -296,6 +304,7 @@ mod macos_render {
             PROVIDER_GROK => ICON_GROK,
             PROVIDER_KIMI => ICON_KIMI,
             PROVIDER_MINIMAX => ICON_MINIMAX,
+            PROVIDER_QODER => ICON_QODER,
             PROVIDER_OPENCODE => ICON_OPENCODE,
             _ => ICON_VIBEBAR,
         }
@@ -813,6 +822,49 @@ mod tests {
                     let _ = std::fs::write(&raw_path, &buf);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn qoder_monthly_credits_render_in_tray_metrics() {
+        let snap = QuotaSnapshot {
+            provider: PROVIDER_QODER.to_string(),
+            source: crate::qoder_quota::QODER_OFFICIAL_SOURCE.to_string(),
+            agy_binary: "/usr/local/bin/qodercli".to_string(),
+            cli_version: Some("1.2.1".to_string()),
+            account: Some("dev@example.com".to_string()),
+            plan: Some("Pro".to_string()),
+            balance: None,
+            fetched_at: "2026-12-19T00:00:00Z".to_string(),
+            cached: false,
+            groups: vec![QuotaGroup {
+                name: "QODER CREDITS".to_string(),
+                models: vec!["Plan Credits".to_string()],
+                weekly: Some(crate::pty_quota::QuotaWindow {
+                    remaining_percent: 77.5,
+                    used_percent: 22.5,
+                    status_text: "Monthly Plan Credits · 1550/2000 left".to_string(),
+                    resets_in: Some("14d 2h".to_string()),
+                }),
+                five_hour: None,
+            }],
+        };
+        assert_eq!(
+            select_quota_metric_for_snapshot(PROVIDER_QODER, &snap, "weekly"),
+            Some(("Monthly", 78))
+        );
+        #[cfg(target_os = "macos")]
+        {
+            let plan = TrayRenderPlan {
+                quota_items: vec![TrayQuotaItem {
+                    provider: PROVIDER_QODER,
+                    label: "Monthly".to_string(),
+                    value: "78%".to_string(),
+                }],
+                tokens: None,
+            };
+            let rendered = macos_render::render_macos_tray_rgba(&plan);
+            assert!(rendered.is_some());
         }
     }
 }

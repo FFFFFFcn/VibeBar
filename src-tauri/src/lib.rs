@@ -142,7 +142,7 @@ struct AutoSweepTracker {
 fn is_networked_provider(provider_id: &str) -> bool {
     !matches!(
         provider_id,
-        PROVIDER_CODEBUDDY | PROVIDER_QODER | PROVIDER_TRAE | PROVIDER_COMMANDCODE
+        PROVIDER_CODEBUDDY | PROVIDER_TRAE | PROVIDER_COMMANDCODE
             | PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK
     )
 }
@@ -2515,11 +2515,13 @@ fn trigger_refresh_provider(
                         .as_ref()
                         .map(|prev| refresh_policy::quota_usage_changed(prev, &snapshot));
 
-                    // A signed-out Harness or local-only OpenCode probe can succeed entirely offline.
+                    // A signed-out Harness or local-only OpenCode/Qoder probe can succeed entirely offline.
                     if networked
                         && !matches!(
                             snapshot.source.as_str(),
-                            dsh_quota::LOCAL_SOURCE | opencode_quota::LOCAL_SOURCE
+                            dsh_quota::LOCAL_SOURCE
+                                | opencode_quota::LOCAL_SOURCE
+                                | qoder_quota::QODER_LOCAL_SOURCE
                         )
                     {
                         if in_auto_sweep {
@@ -2795,7 +2797,7 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
 fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, provider: &str) {
     let provider_id = storage::normalize_provider(provider);
     if is_networked_provider(provider_id)
-        && !matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE)
+        && !matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE | PROVIDER_QODER)
     {
         return;
     }
@@ -2813,9 +2815,9 @@ fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, 
         guard.settings.clone()
     };
 
-    // DSH / OpenCode may have local records without a CLI. With a CLI, respect
+    // DSH / OpenCode / Qoder may have local records without a CLI. With a CLI, respect
     // the usual network refresh policy, including manual-only settings.
-    if matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE)
+    if matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE | PROVIDER_QODER)
         && detect_provider_path(provider_id, &settings).is_some()
     {
         return;
@@ -5700,7 +5702,7 @@ mod tests {
     #[test]
     fn sleep_wake_jump_and_networked_provider_helpers() {
         assert!(!is_networked_provider(PROVIDER_CODEBUDDY));
-        assert!(!is_networked_provider(PROVIDER_QODER));
+        assert!(is_networked_provider(PROVIDER_QODER));
         assert!(!is_networked_provider(PROVIDER_TRAE));
         assert!(!is_networked_provider(PROVIDER_COMMANDCODE));
         assert!(!is_networked_provider(PROVIDER_WORKBUDDY));
