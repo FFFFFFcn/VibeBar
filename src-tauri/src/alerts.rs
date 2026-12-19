@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use crate::pty_quota::{QuotaSnapshot, QuotaWindow};
 use crate::storage::{
     normalize_provider, normalize_theme, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE, PROVIDER_CODEBUDDY,
-    PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX,
-    PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
+    PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DOUBAOWORK, PROVIDER_GROK, PROVIDER_KIMI,
+    PROVIDER_MINIMAX, PROVIDER_OPENCODE, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY,
 };
 
 pub const DEFAULT_ALERT_THRESHOLDS: &[u32] = &[10, 5];
@@ -174,6 +174,13 @@ pub fn short_group_name_for(provider: &str, name: &str) -> String {
         PROVIDER_COMMANDCODE => {
             if upper.is_empty() || upper == "COMMANDCODE" || upper == "COMMAND CODE" {
                 "Command Code".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        PROVIDER_OPENCODE => {
+            if upper.is_empty() || upper == "OPENCODE" || upper == "OPENCODE GO" {
+                "OpenCode Go".to_string()
             } else {
                 trimmed.to_string()
             }
@@ -381,6 +388,7 @@ impl AlertTracker {
             PROVIDER_COMMANDCODE => ("COMMAND CODE", "Command Code", QuotaWindowKind::Weekly),
             PROVIDER_WORKBUDDY => ("WORKBUDDY", "WorkBuddy", QuotaWindowKind::Weekly),
             PROVIDER_DOUBAOWORK => ("DOUBAO WORK", "Doubao Work", QuotaWindowKind::Weekly),
+            PROVIDER_OPENCODE => ("OPENCODE GO", "OpenCode Go", QuotaWindowKind::Weekly),
             _ => ("GEMINI MODELS", "Gemini", QuotaWindowKind::FiveHour),
         };
 
@@ -692,5 +700,24 @@ mod tests {
         assert_eq!(parsed.language, "zh");
         assert_eq!(parsed.theme, "system");
         assert_eq!(parsed.resolved_theme, "dark");
+    }
+
+    #[test]
+    fn opencode_alert_uses_opencode_go_weekly() {
+        assert_eq!(
+            short_group_name_for(PROVIDER_OPENCODE, "OpenCode Go"),
+            "OpenCode Go"
+        );
+        let mut tracker = AlertTracker::default();
+        let payload = tracker.build_test_payload_for(
+            PROVIDER_OPENCODE,
+            &[10, 5],
+            "zh",
+            "system",
+            "dark",
+        );
+        assert_eq!(payload.items[0].provider, PROVIDER_OPENCODE);
+        assert_eq!(payload.items[0].group_short_name, "OpenCode Go");
+        assert_eq!(payload.items[0].window, QuotaWindowKind::Weekly);
     }
 }

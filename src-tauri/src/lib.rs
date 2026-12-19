@@ -18,6 +18,7 @@ mod linux_tray;
 mod macos_window;
 mod minimax_quota;
 mod node_cli;
+mod opencode_quota;
 mod pty_quota;
 mod qoder_quota;
 mod refresh_policy;
@@ -52,8 +53,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use storage::{
     AppSettings, CachedHeatmapUsage, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE,
-    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI,
-    PROVIDER_MINIMAX, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
+    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DOUBAOWORK, PROVIDER_DSH,
+    PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_OPENCODE, PROVIDER_QODER,
+    PROVIDER_TRAE, PROVIDER_WORKBUDDY,
 };
 use tauri::image::Image;
 #[cfg(target_os = "macos")]
@@ -490,6 +492,7 @@ fn detect_provider_path(provider: &str, settings: &AppSettings) -> Option<String
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
             desktop_usage::Roots::from_env().detected_path(provider)
         }
+        PROVIDER_OPENCODE => opencode_quota::detect_provider_path(settings.custom_opencode_path.as_deref()),
         _ => None,
     };
     found.map(|p| p.to_string_lossy().into_owned())
@@ -505,6 +508,7 @@ fn has_local_provider_logs(provider: &str) -> bool {
         PROVIDER_TRAE => trae_quota::has_local_trae_logs(),
         PROVIDER_DSH => dsh_quota::sessions_dir().is_some_and(|p| p.is_dir()),
         PROVIDER_COMMANDCODE => commandcode_quota::has_local_commandcode_logs(),
+        PROVIDER_OPENCODE => opencode_quota::has_local_opencode_db(),
         _ => false,
     }
 }
@@ -557,6 +561,7 @@ fn provider_display_name(provider: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "WorkBuddy",
         PROVIDER_DOUBAOWORK => "Doubao Work",
         PROVIDER_DSH => "DeepSeek Harness",
+        PROVIDER_OPENCODE => "OpenCode",
         _ => "Antigravity",
     }
 }
@@ -2289,6 +2294,7 @@ fn fetch_provider_quota_once(
             desktop_usage::Roots::from_env().snapshot(provider_id)
         }
         PROVIDER_DSH => dsh_quota::fetch_dsh_quota(custom_path, timeout),
+        PROVIDER_OPENCODE => opencode_quota::fetch_opencode_quota(custom_path, timeout),
         _ => pty_quota::fetch_live_quota(custom_path, timeout),
     }
 }
@@ -2306,6 +2312,7 @@ fn provider_custom_path<'a>(settings: &'a AppSettings, provider_id: &str) -> Opt
         PROVIDER_COMMANDCODE => settings.custom_commandcode_path.as_deref(),
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => None,
         PROVIDER_DSH => settings.custom_dsh_path.as_deref(),
+        PROVIDER_OPENCODE => settings.custom_opencode_path.as_deref(),
         _ => settings.custom_agy_path.as_deref(),
     };
     raw.map(str::trim).filter(|s| !s.is_empty())
@@ -2508,8 +2515,13 @@ fn trigger_refresh_provider(
                         .as_ref()
                         .map(|prev| refresh_policy::quota_usage_changed(prev, &snapshot));
 
-                    // A signed-out Harness probe can succeed entirely offline.
-                    if networked && snapshot.source != dsh_quota::LOCAL_SOURCE {
+                    // A signed-out Harness or local-only OpenCode probe can succeed entirely offline.
+                    if networked
+                        && !matches!(
+                            snapshot.source.as_str(),
+                            dsh_quota::LOCAL_SOURCE | opencode_quota::LOCAL_SOURCE
+                        )
+                    {
                         if in_auto_sweep {
                             guard.auto_sweep.any_succeeded = true;
                             match changed {
@@ -2782,7 +2794,9 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
 /// Purely offline (zero network calls) so it also heals upgraded installs and newly unhidden tabs.
 fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, provider: &str) {
     let provider_id = storage::normalize_provider(provider);
-    if is_networked_provider(provider_id) && provider_id != PROVIDER_DSH {
+    if is_networked_provider(provider_id)
+        && !matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE)
+    {
         return;
     }
     let settings = {
@@ -2799,9 +2813,11 @@ fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, 
         guard.settings.clone()
     };
 
-    // DSH may have retained sessions without a CLI. With a CLI, respect
+    // DSH / OpenCode may have local records without a CLI. With a CLI, respect
     // the usual network refresh policy, including manual-only settings.
-    if provider_id == PROVIDER_DSH && detect_provider_path(provider_id, &settings).is_some() {
+    if matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE)
+        && detect_provider_path(provider_id, &settings).is_some()
+    {
         return;
     }
     if is_provider_refreshable(provider_id, &settings) {
@@ -3811,6 +3827,7 @@ async fn update_settings(
     custom_trae_path: Option<String>,
     custom_commandcode_path: Option<String>,
     custom_dsh_path: Option<String>,
+    custom_opencode_path: Option<String>,
     show_tray_title: Option<bool>,
     show_tray_tokens: Option<bool>,
     pinned: Option<bool>,
@@ -3914,6 +3931,11 @@ async fn update_settings(
                 } else {
                     custom_dsh_path.or(current.custom_dsh_path)
                 },
+                custom_opencode_path: if is_full_flat_payload {
+                    custom_opencode_path
+                } else {
+                    custom_opencode_path.or(current.custom_opencode_path)
+                },
                 show_tray_title: show_tray_title.unwrap_or(current.show_tray_title),
                 show_tray_tokens: show_tray_tokens.unwrap_or(current.show_tray_tokens),
                 tray_provider: tray_provider.unwrap_or(current.tray_provider),
@@ -3978,6 +4000,8 @@ async fn update_settings(
                 guard.settings.custom_commandcode_path != clean.custom_commandcode_path;
             let dsh_path_changed =
                 guard.settings.custom_dsh_path != clean.custom_dsh_path;
+            let opencode_path_changed =
+                guard.settings.custom_opencode_path != clean.custom_opencode_path;
             let lang_changed = guard.settings.language != clean.language;
             let theme_changed = guard.settings.theme != clean.theme;
             let pinned_changed = guard.settings.pinned != clean.pinned;
@@ -4003,6 +4027,7 @@ async fn update_settings(
                 (PROVIDER_TRAE, trae_path_changed),
                 (PROVIDER_COMMANDCODE, commandcode_path_changed),
                 (PROVIDER_DSH, dsh_path_changed),
+                (PROVIDER_OPENCODE, opencode_path_changed),
             ] {
                 if let Some(entry) = guard.providers.get_mut(provider_id) {
                     entry.cooldown_until = None;
@@ -4541,6 +4566,7 @@ fn provider_install_url(provider: &str, lang: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "https://www.workbuddy.cn/",
         PROVIDER_DOUBAOWORK => "https://www.doubao.com/work",
         PROVIDER_DSH => "https://github.com/deepseek-ai/deepseek-harness",
+        PROVIDER_OPENCODE => "https://opencode.ai/docs/",
         _ => "https://antigravity.google/download",
     }
 }
@@ -5679,6 +5705,7 @@ mod tests {
         assert!(!is_networked_provider(PROVIDER_COMMANDCODE));
         assert!(!is_networked_provider(PROVIDER_WORKBUDDY));
         assert!(!is_networked_provider(PROVIDER_DOUBAOWORK));
+        assert!(is_networked_provider(PROVIDER_OPENCODE));
         assert!(is_networked_provider(PROVIDER_ANTIGRAVITY));
         assert!(is_networked_provider(PROVIDER_MINIMAX));
         assert!(is_networked_provider(PROVIDER_DSH));

@@ -332,7 +332,7 @@ window.createReplayFilm = async function ({
       [...ids, ...ranking.map((r) => r.icon), talkId, night?.source].filter(Boolean),
     )) {
       logo[id] = iconsById[id] ? await loadImage(iconsById[id]) : vb;
-      const dark = ["grok", "kimi"].includes(id);
+      const dark = ["grok", "kimi", "opencode"].includes(id);
       card[id] = surface(640, 662, () => {
         g.shadowColor = "#00000060";
         g.shadowBlur = 28;

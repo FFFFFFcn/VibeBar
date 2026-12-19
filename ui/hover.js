@@ -55,6 +55,7 @@
     workbuddy: "./icons/workbuddy-color.png",
     doubaowork: "./icons/doubaowork-color.png",
     dsh: "./icons/dsh-color.svg",
+    opencode: "./icons/opencode-color.svg",
   };
 
   const SHORT_NAMES = {
@@ -71,6 +72,7 @@
     workbuddy: "Work",
     doubaowork: "Doubao",
     dsh: "DSH",
+    opencode: "OpenCode",
   };
 
   const TEXT = {
