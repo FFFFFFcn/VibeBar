@@ -2644,6 +2644,14 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         await page.click(`#req-scope-seg [data-req-scope="${pid}"]`);
         await page.waitForSelector(`#req-scope-seg [data-req-scope="${pid}"].active`);
       }
+      const reqScopesSent = await page.evaluate(() =>
+        window.__VIBEBAR_E2E_LOG__
+          .filter((e) => e.cmd === "get_request_metrics")
+          .map((e) => e.args?.query?.provider),
+      );
+      assert.ok(reqScopesSent.includes("opencode"), "Expected OpenCode request-metrics scope query");
+      await page.click("#req-scope-all");
+      await page.waitForSelector('#req-scope-seg [data-req-scope="all"].active');
       await assertNoHorizontalOverflow(page, "requests (14 providers)");
 
       // 5. Settings -> CLIs & Updates lists 14/14 visible providers and persists custom CLI paths

@@ -884,6 +884,8 @@
         `Native CLI timing · Duration ${lat}${ttft ? ` · TTFT ${ttft}` : ""}${dec ? ` · Decode ${dec}` : ""}${decTps ? ` (Stream ${decTps} tok/s)` : ""}`,
       reqRowTipDecodeExact: (lat, ttft, dec, e2eTps) =>
         `Native streaming decode · Decode ${dec} · TTFT ${ttft} · Total ${lat}${e2eTps ? ` (E2E ${e2eTps} tok/s)` : ""}`,
+      reqRowTipDecodeEst: (lat, ttft, dec, e2eTps) =>
+        `Log-estimated streaming decode · Decode ≈${dec} · TTFT ≈${ttft} · Total ≈${lat}${e2eTps ? ` (E2E ≈${e2eTps} tok/s)` : ""}`,
       reqRowTipDecodeSkipped: (e2eStr) =>
         `Buffered/short thinking or log-estimated timing · No pure stream decode${e2eStr ? ` (E2E ${e2eStr} tok/s)` : ""}`,
       reqRowTipEst: (lat, ttft, calls) =>
@@ -1424,6 +1426,8 @@
         `CLI 原生耗时 ${lat}${ttft ? ` · 首字 ${ttft}` : ""}${dec ? ` · 解码 ${dec}` : ""}${decTps ? `（纯流式 ${decTps} tok/s）` : ""}`,
       reqRowTipDecodeExact: (lat, ttft, dec, e2eTps) =>
         `CLI 原生流式解码 · 解码 ${dec} · 首字 ${ttft} · 总耗时 ${lat}${e2eTps ? `（端到端 ${e2eTps} tok/s）` : ""}`,
+      reqRowTipDecodeEst: (lat, ttft, dec, e2eTps) =>
+        `日志估算流式解码 · 解码 ≈${dec} · 首字 ≈${ttft} · 总耗时 ≈${lat}${e2eTps ? `（端到端 ≈${e2eTps} tok/s）` : ""}`,
       reqRowTipDecodeSkipped: (e2eStr) =>
         `工具/短思考缓冲或日志估算计时 · 无纯净流式解码${e2eStr ? `（端到端 ${e2eStr} tok/s）` : ""}`,
       reqRowTipEst: (lat, ttft, calls) =>
@@ -8499,6 +8503,8 @@
   function speedBadgeInfoForMode(mode, prec, dict) {
     if (mode === "decode") {
       if (prec === "exact") return { cls: "exact", text: dict.reqPrecNativeStream };
+      if (prec === "estimated") return { cls: "estimated", text: dict.reqPrecEstimated };
+      if (prec === "mixed") return { cls: "mixed", text: dict.reqPrecWithEst };
       return { cls: "none", text: dict.reqPrecNoStream };
     }
     if (prec === "exact") return { cls: "exact", text: dict.reqPrecNativeTiming };
@@ -8542,13 +8548,13 @@
     const tpsStr = s ? formatTpsNum(s.tps) : null;
     const tpsPrec = s?.tps_precision || "none";
     const tpsBadge = speedBadgeInfoForMode(mode, tpsPrec, dict);
-    const tpsApprox = !isDecodeMode && tpsStr && tpsPrec === "estimated" ? "≈" : "";
+    const tpsApprox = tpsStr && tpsPrec === "estimated" ? "≈" : "";
     const sliceTag = activeSliceTagLabel(dict);
 
     const speedTipParts = [];
     if (isDecodeMode) {
       if (tpsStr) {
-        speedTipParts.push(dict.reqSpeedTipDecode(tpsStr, s?.decode_speed_samples ?? s?.speed_samples ?? 0));
+        speedTipParts.push(dict.reqSpeedTipDecode(`${tpsApprox}${tpsStr}`, s?.decode_speed_samples ?? s?.speed_samples ?? 0));
       }
       if (s?.e2e_tps != null && (s.e2e_speed_samples || 0) > 0) {
         speedTipParts.push(dict.reqSpeedTipE2e(formatTpsNum(s.e2e_tps), s.e2e_speed_samples));
@@ -8752,7 +8758,7 @@
         const y = svgH - padBot - h;
         const isExact =
           metric === "tps"
-            ? mode === "decode" || b.tps_precision === "exact" || b.tps_precision === "mixed"
+            ? b.tps_precision === "exact" || b.tps_precision === "mixed"
             : b.ttft_precision === "exact" || b.ttft_precision === "mixed";
         const fill =
           metric === "tps"
@@ -8820,7 +8826,7 @@
         const ttftTxt = formatSecFromMs(b.ttft_p50_ms);
         const parts = [b.label];
         if (tpsTxt) {
-          parts.push(`${mode !== "decode" && b.tps_precision === "estimated" ? "≈" : ""}${tpsTxt} tok/s`);
+          parts.push(`${b.tps_precision === "estimated" ? "≈" : ""}${tpsTxt} tok/s`);
         }
         if (ttftTxt) {
           parts.push(`TTFT ${b.ttft_precision === "estimated" ? "≈" : ""}${ttftTxt}`);
@@ -8874,7 +8880,7 @@
     const decStr = formatSecFromMs(r.decode_ms);
     const isTimingEst = r.timing_precision === "estimated";
     const tpsPrec = r.tps_precision || (r.tps != null ? r.timing_precision : "none");
-    const isSpeedEst = !isDecodeMode && tpsPrec === "estimated";
+    const isSpeedEst = tpsPrec === "estimated";
     const timingApproxSpan = isTimingEst ? `<span class="req-approx">≈</span>` : "";
     const speedApproxSpan = isSpeedEst ? `<span class="req-approx">≈</span>` : "";
     const hitStr = r.cache_hit_rate != null ? `${r.cache_hit_rate.toFixed(1)}%` : "—";
@@ -8884,7 +8890,9 @@
     let rowTip = dict.reqRowTipNone;
     if (isDecodeMode) {
       if (tpsStr) {
-        rowTip = dict.reqRowTipDecodeExact(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr);
+        rowTip = isSpeedEst
+          ? dict.reqRowTipDecodeEst(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr)
+          : dict.reqRowTipDecodeExact(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr);
       } else if (r.timing_precision === "exact" || r.timing_precision === "estimated") {
         rowTip = dict.reqRowTipDecodeSkipped(altE2eStr ? `${isTimingEst ? "≈" : ""}${altE2eStr}` : null);
       }
@@ -9015,7 +9023,7 @@
           const ttftP50 = formatSecFromMs(m.ttft_p50_ms);
           const ttftP95 = formatSecFromMs(m.ttft_p95_ms);
           const latP50 = formatSecFromMs(m.latency_p50_ms);
-          const isModelSpeedEst = !isDecodeMode && m.tps_precision === "estimated";
+          const isModelSpeedEst = m.tps_precision === "estimated";
           const tpsApprox = tpsStr && isModelSpeedEst ? `<span class="req-approx">≈</span>` : "";
           const ttftApprox = ttftP50 && m.ttft_precision === "estimated" ? `<span class="req-approx">≈</span>` : "";
           const latApprox = latP50 && m.latency_precision === "estimated" ? `<span class="req-approx">≈</span>` : "";
@@ -9036,7 +9044,9 @@
                   : "accent";
           const speedTipParts = [];
           if (isDecodeMode) {
-            if (tpsStr) speedTipParts.push(dict.reqSpeedTipDecode(tpsStr, decodeSamples));
+            if (tpsStr) {
+              speedTipParts.push(dict.reqSpeedTipDecode(`${isModelSpeedEst ? "≈" : ""}${tpsStr}`, decodeSamples));
+            }
             if (isLowSample) speedTipParts.push(dict.reqLowSampleTip(decodeSamples));
             if (m.e2e_tps != null && (m.e2e_samples || 0) > 0) {
               speedTipParts.push(dict.reqSpeedTipE2e(formatTpsNum(m.e2e_tps), m.e2e_samples));
