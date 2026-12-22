@@ -102,6 +102,10 @@
 
 ---
 
+## Special thanks
+
+[@informalgit](https://github.com/informalgit), thank you for sharing your idea during the livestream. That conversation inspired me to build VibeBar.
+
 ## Highlights
 
 - **Native Rust + Tauri v2**: Zero `node_modules`, zero frontend bundler, ~11 MB signed &amp; Apple-notarized macOS bundle (plus Windows x64/ARM64 and Linux x64 installers), standalone Dock/Taskbar window with background tray (plus optional tray-only mode), Light/Dark/System themes, and instant startup via persistent local caches.
