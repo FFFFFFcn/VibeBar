@@ -102,6 +102,10 @@
 
 ---
 
+## 特别致谢
+
+[@informalgit](https://github.com/informalgit)，谢谢你，兄弟！你当时在直播间分享的那个点子，给了我最初的灵感。后来，就有了 VibeBar。
+
 ## 核心特性
 
 - **原生 Rust + Tauri v2**：零 `node_modules`、零前端打包器、约 11 MB 轻量体积，macOS 版经 Developer ID 签名与 Apple 公证（支持 Windows x64 / ARM64 与 Linux x64）；支持独立 Dock/任务栏桌面应用与后台托盘常驻（可选仅托盘模式）、浅色/深色/跟随系统主题，配合持久化本地缓存实现秒开即显。
