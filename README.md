@@ -115,6 +115,28 @@
 
 ---
 
+### Daily quota usage
+
+Select **Used today** under **Overview → Quota Health** for the last seven local calendar days (00:00–23:59). Each row shows the cumulative drop, first and last remaining percentages, sample times and count. Switch pools and windows with the dropdown. Weekly and five-hour limits can reflect the same requests, so keep them separate.
+
+![Daily quota usage for a sample Codex account over seven local calendar days](./assets/readme/quota-history.png)
+
+- The first successful reading each day sets the baseline. Only decreases between consecutive readings count. For example, 80% → 60% → 100% → 90% adds up to 30 percentage points (pp). Multiple refills can push the total above 100 pp. One reading alone leaves usage unknown.
+- History follows your automatic or manual refresh settings. Cached readings and changes across midnight are excluded. Sleep, downtime and refills between checks can hide usage. The observed drop cannot be converted directly into tokens or cost.
+- Daily summaries stay in `quota-history.sqlite` in the local configuration directory. Nothing is uploaded. The database uses a per-installation salted hash to separate identifiable accounts and plans without storing email addresses in plain text. If a CLI omits the account, as Kimi and OpenCode do, switching accounts can mix readings. To clear history, quit VibeBar and delete this file.
+- When Antigravity explicitly reports a sign-out, VibeBar clears its quota cache. Consecutive unidentified readings have a separate baseline that survives a restart. Losing a previously known identity starts a new baseline. If a write fails, the panel warns you and shows the last saved data.
+
+**Analysis fields** live in the `daily_quota` table. Version 2 groups readings by provider, account and plan scope, local day, pool and window. Earlier records remain available separately in the dropdown. Missing metrics stay null.
+
+| Field | Meaning |
+| --- | --- |
+| `plan_tier` | Normalized known subscription tier. Unknown or model-inferred tiers stay null. Temporary boosts are excluded. |
+| `pool_id` | Stable within a provider. Codex uses the CLI limit ID. Other providers use the pool name with normalized case and whitespace. |
+| `window_minutes` | Known duration in minutes. Null for unknown, calendar-month and credit limits. Codex limits without durations are tracked by their original primary or secondary role. |
+| `reset_count` | Observed increases in remaining quota between consecutive readings that day. This includes partial refills and can miss resets between checks. |
+| `max_sample_gap` | Longest interval in seconds between consecutive valid readings that day. Null for one reading. Check the first and last sample times as well when assessing coverage. |
+| `schema_version` | Daily record format. Filter for version 2 when analyzing the new fields. |
+
 ### Year in review · VibeBar Replay
 
 ![VibeBar Replay showing the top ten models with sample data](./assets/readme/replay.png)
@@ -290,7 +312,7 @@ cargo tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
 | **Incremental log scanner** | File-level `(mtime, size)` index · 4 workers max · `150s` TTL | Zero re-parsing of unchanged historical sessions, zero idle disk writes, 0ms idle tray checks |
 | **Credential &amp; AI network access** | None | Never touches Keychain, Secret Service, API keys, or OAuth files; never calls AI provider endpoints |
 | **Signed online updates** | Optional · GitHub Releases only | Ed25519 signature verified against embedded public key; supports OS system proxy, custom proxy, or direct |
-| **Local state** | `~/.config/vibebar/` | Stores only `settings.json`, quota/heatmap caches, and `token-index-v1.json.zst` (no credentials) |
+| **Local state** | `~/.config/vibebar/` on Linux by default | Stores `settings.json`, quota and heatmap caches, `quota-history.sqlite`, and local usage indexes (no credentials) |
 
 ---
 

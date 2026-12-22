@@ -1355,6 +1355,24 @@
       </div>
     </div>
 
+    <dialog id="quota-history" aria-labelledby="quota-history-title">
+      <div class="card-head">
+        <div>
+          <h2 id="quota-history-title"></h2>
+          <p id="quota-history-period"></p>
+        </div>
+        <select id="quota-history-pool"></select>
+        <button type="button" class="circle-btn" id="quota-history-close">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+      <p id="quota-history-warning" role="status" hidden></p>
+      <div id="quota-history-data" aria-live="polite"></div>
+      <p id="quota-history-note"></p>
+    </dialog>
+
     <dialog id="replay-dialog" aria-labelledby="replay-title">
       <header>
         <img src="./replay/vibebar.png" alt="" width="25" height="25" />
