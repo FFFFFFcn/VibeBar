@@ -3,7 +3,7 @@ name = "vibebar"
 version = "0.1.19"
 description = "Lightweight cross-platform tray monitor for Antigravity, Codex, Claude Code, and Grok quotas and offline local token usage"
 edition = "2021"
-license = "MIT"
+license-file = "../LICENSE"
 
 [lib]
 name = "vibebar_lib"

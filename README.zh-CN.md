@@ -5,6 +5,13 @@
 <h1 align="center">VibeBar</h1>
 
 <p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-NO%20CLAUDE-B91C1C?style=for-the-badge" alt="License: NO CLAUDE"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Commercial%20Resale-Requires%20Permission-374151?style=for-the-badge" alt="Commercial Resale Requires Permission"></a>
+</p>
+
+<p align="center"><strong>抵制 Anthropic。我们拒绝授权 Anthropic 使用 VibeBar 代码，包括用于训练或评测 Claude。</strong></p>
+
+<p align="center">
   <strong>零 OAuth、零封号风险的跨平台 AI 编程 CLI 桌面与托盘监控器 —— 支持 12 款官方 CLI 与 2 款桌面助手（8 款实时额度、1 款按量余额、5 款仅本地统计）、文件级增量 Token 与缓存命中分析、单次请求测速、热力图分享卡片及验签在线更新。</strong>
 </p>
 
@@ -289,6 +296,8 @@ cargo tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
 
 ---
 
-## 开源协议
+## 许可协议
 
-[MIT](./LICENSE)
+VibeBar 采用参考 [MIT + NO CLAUDE](https://github.com/the-shop/mitnc) 编写的[自定义源码可见许可](./LICENSE)。允许个人使用、企业内部使用、修改和保留许可声明的免费分发。Anthropic 及代表其行事的主体不获得授权。可以在本地查看 Claude Code 用量，请勿将受限代码提交给 Anthropic 的服务。
+
+出售软件、捆绑销售或向客户有偿交付定制版本，均须事先取得 [NanmiCoder](https://github.com/NanmiCoder) 的**书面授权**。提交申请本身不代表获准。此前已授予的 [MIT 许可](./LICENSE-MIT) 继续有效。

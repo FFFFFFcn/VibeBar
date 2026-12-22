@@ -5,6 +5,13 @@
 <h1 align="center">VibeBar</h1>
 
 <p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-NO%20CLAUDE-B91C1C?style=for-the-badge" alt="License: NO CLAUDE"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Commercial%20Resale-Requires%20Permission-374151?style=for-the-badge" alt="Commercial Resale Requires Permission"></a>
+</p>
+
+<p align="center"><strong>Boycott Anthropic. We grant Anthropic no license to use VibeBar code, including for Claude training or evaluation.</strong></p>
+
+<p align="center">
   <strong>Zero-OAuth desktop &amp; tray monitor for 12 AI coding CLIs and 2 desktop assistants — live subscription quotas, API balances, file-level incremental offline token &amp; cache-hit analytics, per-request tok/s &amp; TTFT benchmarks, Share Studio heatmaps, and signed online auto-updates.</strong>
 </p>
 
@@ -289,4 +296,6 @@ cargo tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
 
 ## License
 
-[MIT](./LICENSE)
+VibeBar uses a custom [source-available license](./LICENSE) inspired by [MIT + NO CLAUDE](https://github.com/the-shop/mitnc). Personal use, internal business use, modification and free redistribution with the required notices are allowed. Anthropic and parties acting for it are excluded. Local Claude Code monitoring is allowed. Do not submit covered code to Anthropic services.
+
+Sales, paid bundles and paid delivery of custom versions require **prior written authorization** from [NanmiCoder](https://github.com/NanmiCoder). Opening an issue does not grant permission. Earlier [MIT](./LICENSE-MIT) grants remain in effect.
