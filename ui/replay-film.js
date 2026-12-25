@@ -4,6 +4,13 @@ window.replayTiming = {
   wide: { duration: 36, rankStart: 20.44, rankDuration: 6 },
   portrait: { duration: 19, rankStart: 10.6, rankDuration: 4 },
 };
+const replayRankLimit = 10;
+window.replayRankTitle = function (report, zh) {
+  const models = report.models.length > 0;
+  const full = (models ? report.models : report.sources).length >= replayRankLimit;
+  if (zh) return (models ? "年度模型榜" : "年度助手榜") + (full ? " · TOP " + replayRankLimit : "");
+  return "Top " + (full ? replayRankLimit + " " : "") + (models ? "models" : "agents");
+};
 
 // Use the same units for the film, its preview and the usage panel. Round only
 // for display, promoting e.g. a rounded 10000 万 to 1 亿.
@@ -25,6 +32,7 @@ window.formatReplayTokens = function (value, zh) {
 window.createReplayFilm = async function ({
   report,
   namesById,
+  iconsById,
   zh,
   portrait: P,
   showCost,
@@ -42,6 +50,8 @@ window.createReplayFilm = async function ({
   }
   const ids = report.sources.map((s) => s.id),
     names = ids.map((id) => namesById[id]);
+  const agentLines = names[0].length > 9 ? names[0].split(/ (?=\S+$)/) : [names[0]];
+  const agentSize = Math.min(235, 1550 / names[0].length);
   const year = String(report.year),
     daysInYear = new Date(report.year, 1, 29).getMonth() === 1 ? 366 : 365;
   const activeDays = report.sources[0].activeDays;
@@ -83,7 +93,7 @@ window.createReplayFilm = async function ({
         .slice()
         .sort((a, b) => b.tokens - a.tokens)
         .map((s, i) => ({ model: namesById[s.id], source: s.id, tokens: s.tokens, rank: i + 1 }));
-  const ranking = leaders.slice(0, 3).map((row) => {
+  const ranking = leaders.slice(0, replayRankLimit).map((row) => {
     const family = row.model.split("-")[0];
     const icon = {
       gpt: "codex",
@@ -92,25 +102,37 @@ window.createReplayFilm = async function ({
       grok: "grok",
       kimi: "kimi",
       minimax: "minimax",
+      deepseek: "dsh",
+      doubao: "doubaowork",
     }[family];
     const annual = BigInt(report.exactTokens);
     const tenths = (BigInt(row.tokens) * 1000n + annual / 2n) / annual;
+    const name = row.model
+      .replace(/^gpt-/, "GPT-")
+      .replace(
+        /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)-(\d+)(?=-|$)/,
+        (_, family, major, minor) =>
+          "Claude " + family[0].toUpperCase() + family.slice(1) + " " + major + "." + minor,
+      )
+      .replace(/^claude-/, "Claude ")
+      .replace(/^gemini-/, "Gemini ")
+      .replace(/^deepseek-/, "DeepSeek ")
+      .replace(/^DeepSeek v(\d[\d.]*)-/, "DeepSeek V$1 ")
+      .replace(/[- ]flash\b/, " Flash")
+      .replace(/^doubao-model-/, "Doubao Model ")
+      .replace(/^minimax-m(?=\d)/, "MiniMax M")
+      .replace(/^minimax-/, "MiniMax-")
+      .replace(/^kimi-k(?=\d)/, "Kimi K")
+      .replace(/^kimi-/, "Kimi ")
+      .replace(/^grok-/, "Grok ")
+      .replace(/^qwen(?=\d|-)/, "Qwen")
+      .replace(/[- ](max|build|sol|astra|terra|luna|pro|codex|neon|carbon|argon|hydrogen)$/, (_, word) =>
+        " " + word[0].toUpperCase() + word.slice(1));
     return {
       ...row,
       icon: typeof icon === "string" ? icon : row.source,
-      name: row.model
-        .replace(/^gpt-/, "GPT-")
-        .replace(
-          /^claude-(opus|sonnet|haiku)-(\d+)-(\d+)(?=-|$)/,
-          (_, family, major, minor) =>
-            "Claude " + family[0].toUpperCase() + family.slice(1) + " " + major + "." + minor,
-        )
-        .replace(/^claude-/, "Claude ")
-        .replace(/^gemini-/, "Gemini ")
-        .replace(/-sol$/, " Sol")
-        .replace(/-astra$/, " Astra")
-        .replace(/-pro$/, " Pro")
-        .replace(/-codex$/, " Codex"),
+      // Keep the family and version suffix legible. Details show the exact ID.
+      name: name.length > 32 ? name.slice(0, 20) + "…" + name.slice(-10) : name,
       percent:
         tenths === 0n
           ? "<0.1%"
@@ -309,8 +331,8 @@ window.createReplayFilm = async function ({
     for (const id of new Set(
       [...ids, ...ranking.map((r) => r.icon), talkId, night?.source].filter(Boolean),
     )) {
-      logo[id] = await loadImage("./icons/" + id + "-color.svg");
-      const dark = ["grok", "kimi"].includes(id);
+      logo[id] = iconsById[id] ? await loadImage(iconsById[id]) : vb;
+      const dark = ["grok", "kimi", "opencode"].includes(id);
       card[id] = surface(640, 662, () => {
         g.shadowColor = "#00000060";
         g.shadowBlur = 28;
@@ -566,14 +588,25 @@ window.createReplayFilm = async function ({
         let dx = 1064;
         clip(873, 260, 1006, 583, () => {
           tr((1 - r) * -721, 0);
-          label("MOST ACTIVE AGENT", dx - 150, 373, white, 26, "left");
-          txt(names[0], dx - 167, 601, 243, white, bold, 900, "left", 851, -16);
+          const stacked = agentLines.length > 1;
+          label("MOST ACTIVE AGENT", dx - 150, stacked ? 310 : 373, white, 26, "left");
+          if (stacked) {
+            txt(agentLines[0], dx - 158, 456, 150, white, bold, 900, "left", 851, -7);
+            txt(agentLines[1], dx - 158, 606, 150, white, bold, 900, "left", 851, -7);
+          } else {
+            txt(names[0], dx - 160, 601, agentSize, white, bold, 900, "left", 851, -agentSize * 0.055);
+          }
           rect(dx - 150, 659, 829, 2, "#ffffff80");
           txt(copy("年度搭档", "Together"), dx - 150, 742, 54, white, cn, 700, "left");
           txt(countLabel, dx + 679, 743, 65, white, norm, 700, "right");
         });
       } else {
-        glyphs(names[0], X, 1300, 235, white, t - 5.8, bold, 930, -0.056);
+        if (agentLines.length > 1) {
+          glyphs(agentLines[0], X, 1180, 160, white, t - 5.8, bold, 930);
+          glyphs(agentLines[1], X, 1340, 160, white, t - 6, bold, 930);
+        } else {
+          glyphs(names[0], X, 1300, agentSize, white, t - 5.8, bold, 930, -0.056);
+        }
         rise(copy("年度搭档", "Together") + "  /  " + countLabel, X, 1447, 58, white, t - 6.05);
       }
     });
@@ -768,26 +801,32 @@ window.createReplayFilm = async function ({
     txt(text, x, y + 5, s, "#4551c5", bold, 900, "center", width, -s * 0.057);
     txt(text, x, y, s, c, bold, 900, "center", width, -s * 0.057);
   }
-  // One reveal per beat, then hold the full table while the winner comes forward.
+  // Keep the podium on the original beats. The remaining rows cascade in
+  // underneath it, leaving the whole table visible at the seek cue.
+  const podiumBeats = [1.48, 0.95, 0.42];
+  const rankTitle = window.replayRankTitle(report, zh);
+  const compactBoard = ranking.length > 3;
+  const horizontalHero = P && ranking.length > 5;
   function leaderboard(t) {
     bg("cobalt");
     const lead = ranking[0];
     const reveal = out(1.63, 2.55, t);
     const focus = ease(1.6, 2.22, t);
-    const stageX = P ? X : 465;
-    const stageY = P ? 478 : 397;
+    const stageX = horizontalHero ? 272 : P ? X : compactBoard ? 405 : 465;
+    const stageY = horizontalHero ? 371 : P ? 478 : 397;
+    const stageScale = horizontalHero ? 0.6 : !P && compactBoard ? 0.84 : 1;
     const radius = P ? 231 : 218;
     const podium = t < 0.95 ? 2 : t < 1.48 ? 1 : 0;
     const index = Math.min(podium, ranking.length - 1);
     const current = ranking[index];
-    const beat = out(0, 0.43, t - [1.48, 0.95, 0.42][index]);
+    const beat = out(0, 0.43, t - podiumBeats[index]);
     const tint = gradient(0, 0, P ? 0 : W, H, "#070c3790", "#152ace10", "#07155890");
     rect(0, 0, W, H, tint);
     grid("#a8caff16", 84, t * 18);
     glow(stageX, stageY, 710, "#829eff7a");
     // Rotating metallic ribbon with moving specular highlights.
     wrap(() => {
-      tr(stageX, stageY, -0.17 + 0.05 * S(t * 2), 0.82 + 0.18 * focus + 0.14 * (1 - beat));
+      tr(stageX, stageY, -0.17 + 0.05 * S(t * 2), stageScale * (0.82 + 0.18 * focus + 0.14 * (1 - beat)));
       for (let i = 0; i < 94; i++) {
         const a = (ta * i) / 94 + 0.45 * t;
         const z = S(a * 3 + t * 1.64);
@@ -823,36 +862,50 @@ window.createReplayFilm = async function ({
       dot(medal, medal, 55, focus > 0.45 ? acid : white);
       txt("#" + current.rank, medal, medal + 16, 49, black, bold, 900, "center", 93, -3);
     });
-    const captionY = P ? 982 : 886;
+    const captionX = horizontalHero ? 750 : stageX;
+    const captionY = horizontalHero ? 417 : P ? 982 : 886;
+    const captionWidth = horizontalHero ? 525 : P ? 928 : 716;
+    if (horizontalHero || (!P && compactBoard)) {
+      alpha(beat, () => {
+        txt(current.name, captionX, horizontalHero ? 274 : 735, horizontalHero ? 50 : 52,
+          white, norm, 800, "center", captionWidth, -1);
+      });
+    }
     alpha(reveal, () => {
       const value = counter(lead.tokens, out(1.69, 3.04, t));
-      textMetal(value, stageX, captionY, P ? 179 : 162, P ? 928 : 760);
+      textMetal(value, captionX, captionY, horizontalHero ? 120 : P ? 179 : compactBoard ? 147 : 162, captionWidth);
       const percent = lead.percent;
       rise(
         copy("占全年 Token 的 " + percent, percent + " OF ALL TOKENS"),
-        stageX,
-        captionY + (P ? 80 : 76),
-        P ? 45 : 40,
+        captionX,
+        captionY + (horizontalHero ? 73 : P ? 80 : 76),
+        horizontalHero ? 35 : P ? 45 : 40,
         acid,
         t - 1.82,
-        P ? 940 : 730,
+        captionWidth,
         cn,
         700,
       );
     });
-    const left = P ? 62 : 903,
-      width = W - left - (P ? 62 : 100);
-    const titleY = P ? 1172 : 222;
-    const titleText = hasModels ? copy("年度模型榜", "Top models") : copy("年度助手榜", "Top agents");
+    const left = P ? 62 : compactBoard ? 811 : 903,
+      width = W - left - (P ? 62 : 92);
+    const titleY = horizontalHero ? 670 : P ? 1172 : compactBoard ? 157 : 222;
+    const ruleY = titleY + (compactBoard ? 25 : 36);
     alpha(out(0, 0.38, t), () => {
-      txt(titleText, left, titleY, P ? 75 : 83, white, cn, 800, "left", width * 0.65, -2);
+      txt(rankTitle, left, titleY, compactBoard ? 65 : P ? 75 : 83, white, cn, 800, "left", width * 0.72, -2);
       label("BY TOKENS", left + width, titleY - 7, acid, P ? 27 : 26, "right", 3);
-      line(left, titleY + 36, left + width, titleY + 36, "#d6e3ffaa", 2);
+      line(left, ruleY, left + width, ruleY, "#d6e3ffaa", 2);
     });
-    const spacing = P ? 161 : 200,
-      rowY = titleY + (P ? 126 : 155);
+    const space = (P ? 1734 : 966) - ruleY - 16;
+    const spacing = Math.min(P ? 161 : 200, space / ranking.length);
+    const rowY = ruleY + 16 + spacing / 2;
+    const scale = Math.min(1, spacing / 138);
+    const fontSize = Math.min(P ? 52 : 56, 27 + spacing * 0.2);
+    const nameX = 220 * scale;
+    const barY = Math.min(29, spacing * 0.3);
+    const barHeight = Math.min(9, spacing * 0.067);
     ranking.forEach((item, i) => {
-      const delay = [1.48, 0.95, 0.42][i];
+      const delay = podiumBeats[i] ?? 0.49 + (i - 3) * 0.1;
       const u = out(delay, delay + 0.55, t);
       if (!u) return;
       const y = rowY + i * spacing,
@@ -861,18 +914,19 @@ window.createReplayFilm = async function ({
       const accent = top ? blue : acid;
       alpha(u, () => {
         tr(left + width * (1 - u), y);
-        if (top) round(-16, -spacing * 0.44, width + 32, spacing * 0.88, 24, acid);
+        if (top) round(-16, -spacing * 0.46, width + 32, spacing * 0.92, 24 * scale, acid);
         else line(0, spacing * 0.48, width, spacing * 0.48, "#ffffff54", 1.5);
-        txt(String(item.rank).padStart(2, "0"), 12, 14, 47, ink, mono, 700, "left", 68, -2);
-        tile(item.icon, 142, 0, P ? 86 : 94, -0.08);
-        const nameX = 220;
+        const rankSize = Math.min(47, spacing * 0.45);
+        txt(String(item.rank).padStart(2, "0"), 8 * scale, rankSize * 0.34, rankSize,
+          !top && item.rank <= 3 ? acid : ink, mono, 700, "left", 68, -2);
+        tile(item.icon, 142 * scale, 0, (P ? 86 : 94) * scale, -0.08);
         const value = counter(item.tokens, out(delay, delay + 0.83, t));
-        txt(item.name, nameX, 4, P ? 52 : 56, ink, norm, 800, "left", width - nameX - 236, -1.5);
-        txt(value, width - 12, 4, P ? 48 : 51, ink, bold, 900, "right", 211, -2);
+        txt(item.name, nameX, 8, fontSize, ink, norm, 800, "left", width - nameX - 248, -1.2);
+        txt(value, width - 12, 8, fontSize * 0.92, ink, bold, 900, "right", 218, -1.5);
         const track = width - nameX - 12;
         const length = ((track * Number(item.tokens)) / Number(lead.tokens)) * out(delay, delay + 0.88, t);
-        round(nameX, 29, track, 9, 5, top ? "#121b3b37" : "#00043f52");
-        if (length > 0) round(nameX, 29, length, 9, 5, accent);
+        round(nameX, barY, track, barHeight, 5, top ? "#121b3b37" : "#00043f52");
+        if (length > 0) round(nameX, barY, length, barHeight, 5, accent);
       });
     });
     frame("05   /   " + (hasModels ? "MODELS" : "AGENTS"));
@@ -956,7 +1010,9 @@ window.createReplayFilm = async function ({
       );
       rise(
         price
-          ? copy("非实际账单", "Not a bill") + "    /    " + report.rateDate
+          ? (report.estimate.referenceTokens > 0
+              ? copy("含参考价，非实际账单", "Includes reference rates · Not a bill")
+              : copy("非实际账单", "Not a bill")) + "    /    " + report.rateDate
           : report.first + "   —   " + report.last,
         0,
         376,

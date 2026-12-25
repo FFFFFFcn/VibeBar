@@ -245,7 +245,7 @@ pub(crate) fn collect_trae_rollout_candidates(
 pub(crate) fn parse_trae_rollout_file(
     path: &Path,
     cutoff_date: NaiveDate,
-) -> Vec<(Option<String>, ProviderTokenRecord)> {
+) -> std::io::Result<Vec<(Option<String>, ProviderTokenRecord)>> {
     codex_quota::parse_codex_rollout_file_with_default_model(path, cutoff_date, TRAE_DEFAULT_MODEL)
 }
 
@@ -279,6 +279,7 @@ pub fn fetch_trae_quota(
                         account: None,
                         plan: Some("Local Tokens".to_string()),
                         fetched_at: Utc::now().to_rfc3339(),
+                        anonymous_since: None,
                         cached: false,
                         groups: Vec::new(),
                     });
@@ -295,6 +296,7 @@ pub fn fetch_trae_quota(
                     account: None,
                     plan: Some("Local Tokens".to_string()),
                     fetched_at: Utc::now().to_rfc3339(),
+                    anonymous_since: None,
                     cached: false,
                     groups: Vec::new(),
                 });
@@ -315,6 +317,7 @@ pub fn fetch_trae_quota(
                     account: None,
                     plan: Some("Local Tokens".to_string()),
                     fetched_at: Utc::now().to_rfc3339(),
+                    anonymous_since: None,
                     cached: false,
                     groups: Vec::new(),
                 });
@@ -338,7 +341,7 @@ pub fn scan_local_usage_in_dirs(
     let mut seen_response_ids: HashSet<String> = HashSet::new();
 
     for path in files {
-        let tagged = parse_trae_rollout_file(&path, cutoff_date);
+        let tagged = parse_trae_rollout_file(&path, cutoff_date).unwrap_or_default();
         let mut accepted = false;
         for (resp_id, rec) in tagged {
             if let Some(id) = resp_id {
@@ -489,7 +492,7 @@ mod tests {
         .unwrap();
 
         let cutoff_date = Local::now().date_naive() - chrono::Duration::days(7);
-        let parsed = parse_trae_rollout_file(&file, cutoff_date);
+        let parsed = parse_trae_rollout_file(&file, cutoff_date).unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].1.model, TRAE_DEFAULT_MODEL);
 

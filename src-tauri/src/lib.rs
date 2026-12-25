@@ -20,8 +20,10 @@ mod linux_tray;
 mod macos_window;
 mod minimax_quota;
 mod node_cli;
+mod opencode_quota;
 mod pty_quota;
 mod qoder_quota;
+mod quota_history;
 mod refresh_policy;
 mod request_metrics;
 mod replay;
@@ -54,8 +56,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use storage::{
     AppSettings, CachedHeatmapUsage, ALL_PROVIDERS, PROVIDER_ANTIGRAVITY, PROVIDER_CLAUDE,
-    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DSH, PROVIDER_GROK, PROVIDER_KIMI,
-    PROVIDER_MINIMAX, PROVIDER_QODER, PROVIDER_TRAE, PROVIDER_WORKBUDDY, PROVIDER_DOUBAOWORK,
+    PROVIDER_CODEBUDDY, PROVIDER_CODEX, PROVIDER_COMMANDCODE, PROVIDER_DOUBAOWORK, PROVIDER_DSH,
+    PROVIDER_GROK, PROVIDER_KIMI, PROVIDER_MINIMAX, PROVIDER_OPENCODE, PROVIDER_QODER,
+    PROVIDER_TRAE, PROVIDER_WORKBUDDY,
 };
 use tauri::image::Image;
 #[cfg(target_os = "macos")]
@@ -115,6 +118,7 @@ pub struct AppStateSnapshot {
 
 #[derive(Default)]
 struct ProviderRuntimeState {
+    history_write_failed: bool,
     snapshot: Option<QuotaSnapshot>,
     refreshing: bool,
     last_error: Option<String>,
@@ -142,7 +146,7 @@ struct AutoSweepTracker {
 fn is_networked_provider(provider_id: &str) -> bool {
     !matches!(
         provider_id,
-        PROVIDER_CODEBUDDY | PROVIDER_QODER | PROVIDER_TRAE | PROVIDER_COMMANDCODE
+        PROVIDER_CODEBUDDY | PROVIDER_TRAE | PROVIDER_COMMANDCODE
             | PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK
     )
 }
@@ -492,6 +496,7 @@ fn detect_provider_path(provider: &str, settings: &AppSettings) -> Option<String
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => {
             desktop_usage::Roots::from_env().detected_path(provider)
         }
+        PROVIDER_OPENCODE => opencode_quota::detect_provider_path(settings.custom_opencode_path.as_deref()),
         _ => None,
     };
     found.map(|p| p.to_string_lossy().into_owned())
@@ -507,6 +512,7 @@ fn has_local_provider_logs(provider: &str) -> bool {
         PROVIDER_TRAE => trae_quota::has_local_trae_logs(),
         PROVIDER_DSH => dsh_quota::sessions_dir().is_some_and(|p| p.is_dir()),
         PROVIDER_COMMANDCODE => commandcode_quota::has_local_commandcode_logs(),
+        PROVIDER_OPENCODE => opencode_quota::has_local_opencode_db(),
         _ => false,
     }
 }
@@ -559,6 +565,7 @@ fn provider_display_name(provider: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "WorkBuddy",
         PROVIDER_DOUBAOWORK => "Doubao Work",
         PROVIDER_DSH => "DeepSeek Harness",
+        PROVIDER_OPENCODE => "OpenCode",
         _ => "Antigravity",
     }
 }
@@ -2291,6 +2298,7 @@ fn fetch_provider_quota_once(
             desktop_usage::Roots::from_env().snapshot(provider_id)
         }
         PROVIDER_DSH => dsh_quota::fetch_dsh_quota(custom_path, timeout),
+        PROVIDER_OPENCODE => opencode_quota::fetch_opencode_quota(custom_path, timeout),
         _ => pty_quota::fetch_live_quota(custom_path, timeout),
     }
 }
@@ -2308,6 +2316,7 @@ fn provider_custom_path<'a>(settings: &'a AppSettings, provider_id: &str) -> Opt
         PROVIDER_COMMANDCODE => settings.custom_commandcode_path.as_deref(),
         PROVIDER_WORKBUDDY | PROVIDER_DOUBAOWORK => None,
         PROVIDER_DSH => settings.custom_dsh_path.as_deref(),
+        PROVIDER_OPENCODE => settings.custom_opencode_path.as_deref(),
         _ => settings.custom_agy_path.as_deref(),
     };
     raw.map(str::trim).filter(|s| !s.is_empty())
@@ -2351,6 +2360,21 @@ where
             force || !has_last_error.get(provider).copied().unwrap_or(false)
         })
         .collect()
+}
+
+fn agy_signed_out(provider: &str, err: &str) -> bool {
+    provider == PROVIDER_ANTIGRAVITY
+        && !cli_proxy::looks_like_transient_network_error(err)
+        && err.to_ascii_lowercase().contains("not signed in")
+}
+
+// A definitive sign-out from the fallback route supersedes an earlier network error.
+fn quota_retry_error(provider: &str, first: String, retry: String) -> String {
+    if agy_signed_out(provider, &retry) {
+        retry
+    } else {
+        first
+    }
 }
 
 /// Core per-provider single-flight refresh runner with anti-spam cooldown protection.
@@ -2461,7 +2485,7 @@ fn trigger_refresh_provider(
                             )
                         }) {
                             Ok(snap) => Ok(snap),
-                            Err(_) => Err(first_err),
+                            Err(err) => Err(quota_retry_error(provider_id, first_err, err)),
                         }
                     } else {
                         Err(first_err)
@@ -2473,14 +2497,33 @@ fn trigger_refresh_provider(
             fetch_provider_quota_once(provider_id, custom_path.as_deref(), timeout)
         };
 
-        let mut snapshot_to_persist: Option<QuotaSnapshot> = None;
+        // Finish recording before publishing this snapshot, even when another
+        // provider emits state concurrently. Never hold the state lock during I/O.
+        let prev_snapshot = state
+            .inner
+            .0
+            .lock()
+            .unwrap()
+            .providers
+            .get(provider_id)
+            .and_then(|p| p.snapshot.clone());
+        let signed_out = res.as_ref().is_err_and(|err| agy_signed_out(provider_id, err));
+        if signed_out {
+            if let Err(err) = storage::clear_cached_snapshot_for(provider_id) {
+                eprintln!("Could not clear signed-out quota cache: {err}");
+            }
+        }
+        let mut history_write_failed = false;
+        let res = res.map(|mut snapshot| {
+            snapshot.provider = provider_id.to_string();
+            quota_history::prepare_identity(&mut snapshot, prev_snapshot.as_ref());
+            history_write_failed = quota_history::record(&snapshot).is_err();
+            storage::save_cached_snapshot_for(provider_id, &snapshot);
+            snapshot
+        });
 
         let (alert_payload, should_notify_scheduler) = {
             let mut guard = state.inner.0.lock().unwrap();
-            let prev_snapshot = guard
-                .providers
-                .get(provider_id)
-                .and_then(|p| p.snapshot.clone());
             let enabled = guard.settings.low_quota_alert_enabled;
             let thresholds = guard.settings.alert_thresholds.clone();
             let lang = resolve_language(&guard.settings.language, detect_system_language());
@@ -2492,26 +2535,20 @@ fn trigger_refresh_provider(
                 && Some(guard.auto_sweep.sweep_id) == sweep_id;
 
             let payload = match res {
-                Ok(mut snapshot) => {
-                    snapshot.provider = provider_id.to_string();
-                    // Headless `agy usage --json` omits account/plan metadata; preserve the
-                    // last known account/plan so UI badges stay populated across fast refreshes.
-                    if provider_id == PROVIDER_ANTIGRAVITY {
-                        if let Some(prev) = prev_snapshot.as_ref() {
-                            if snapshot.account.is_none() {
-                                snapshot.account = prev.account.clone();
-                            }
-                            if snapshot.plan.is_none() {
-                                snapshot.plan = prev.plan.clone();
-                            }
-                        }
-                    }
+                Ok(snapshot) => {
                     let changed = prev_snapshot
                         .as_ref()
                         .map(|prev| refresh_policy::quota_usage_changed(prev, &snapshot));
 
-                    // A signed-out Harness probe can succeed entirely offline.
-                    if networked && snapshot.source != dsh_quota::LOCAL_SOURCE {
+                    // A signed-out Harness or local-only OpenCode/Qoder probe can succeed entirely offline.
+                    if networked
+                        && !matches!(
+                            snapshot.source.as_str(),
+                            dsh_quota::LOCAL_SOURCE
+                                | opencode_quota::LOCAL_SOURCE
+                                | qoder_quota::QODER_LOCAL_SOURCE
+                        )
+                    {
                         if in_auto_sweep {
                             guard.auto_sweep.any_succeeded = true;
                             match changed {
@@ -2534,7 +2571,6 @@ fn trigger_refresh_provider(
                         }
                     }
 
-                    snapshot_to_persist = Some(snapshot.clone());
                     let items = guard.alert_tracker.evaluate(&snapshot, enabled, &thresholds);
 
                     let entry = guard
@@ -2543,6 +2579,7 @@ fn trigger_refresh_provider(
                         .or_default();
                     entry.refreshing = false;
                     entry.cooldown_until = None;
+                    entry.history_write_failed = history_write_failed;
                     entry.snapshot = Some(snapshot);
                     entry.last_error = None;
                     entry.last_live_fetch = Some(Instant::now());
@@ -2564,22 +2601,17 @@ fn trigger_refresh_provider(
                 }
                 Err(err) => {
                     let transient_err = cli_proxy::looks_like_transient_network_error(&err);
-                    let is_agy_signed_out = provider_id == PROVIDER_ANTIGRAVITY
-                        && !transient_err
-                        && err.to_ascii_lowercase().contains("not signed in");
                     let entry = guard
                         .providers
                         .entry(provider_id.to_string())
                         .or_default();
                     entry.refreshing = false;
                     entry.cooldown_until = None;
-                    if is_agy_signed_out {
-                        // Clear account/plan on cached Antigravity snapshot so signing into
-                        // a different account later never inherits the previous user's metadata.
-                        if let Some(ref mut snap) = entry.snapshot {
-                            snap.account = None;
-                            snap.plan = None;
-                        }
+                    if signed_out {
+                        entry.snapshot = None;
+                        entry.history_write_failed = false;
+                        entry.last_live_fetch = None;
+                        entry.last_live_fetch_utc = None;
                     }
                     entry.last_error = Some(err);
                     if networked && in_auto_sweep {
@@ -2611,11 +2643,6 @@ fn trigger_refresh_provider(
             }
             (payload, !any_still_refreshing)
         };
-
-        // Persist cache outside `state.inner.0` mutex so disk I/O never stalls UI/window events.
-        if let Some(snapshot) = snapshot_to_persist {
-            storage::save_cached_snapshot_for(provider_id, &snapshot);
-        }
 
         reset_guard.disarm();
         if should_notify_scheduler {
@@ -2784,7 +2811,9 @@ fn maybe_self_heal_errored_provider(app: &AppHandle, state: &AppStateHandle, pro
 /// Purely offline (zero network calls) so it also heals upgraded installs and newly unhidden tabs.
 fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, provider: &str) {
     let provider_id = storage::normalize_provider(provider);
-    if is_networked_provider(provider_id) && provider_id != PROVIDER_DSH {
+    if is_networked_provider(provider_id)
+        && !matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE | PROVIDER_QODER)
+    {
         return;
     }
     let settings = {
@@ -2801,9 +2830,11 @@ fn maybe_bootstrap_local_only_provider(app: &AppHandle, state: &AppStateHandle, 
         guard.settings.clone()
     };
 
-    // DSH may have retained sessions without a CLI. With a CLI, respect
+    // DSH / OpenCode / Qoder may have local records without a CLI. With a CLI, respect
     // the usual network refresh policy, including manual-only settings.
-    if provider_id == PROVIDER_DSH && detect_provider_path(provider_id, &settings).is_some() {
+    if matches!(provider_id, PROVIDER_DSH | PROVIDER_OPENCODE | PROVIDER_QODER)
+        && detect_provider_path(provider_id, &settings).is_some()
+    {
         return;
     }
     if is_provider_refreshable(provider_id, &settings) {
@@ -3813,6 +3844,7 @@ async fn update_settings(
     custom_trae_path: Option<String>,
     custom_commandcode_path: Option<String>,
     custom_dsh_path: Option<String>,
+    custom_opencode_path: Option<String>,
     show_tray_title: Option<bool>,
     show_tray_tokens: Option<bool>,
     pinned: Option<bool>,
@@ -3916,6 +3948,11 @@ async fn update_settings(
                 } else {
                     custom_dsh_path.or(current.custom_dsh_path)
                 },
+                custom_opencode_path: if is_full_flat_payload {
+                    custom_opencode_path
+                } else {
+                    custom_opencode_path.or(current.custom_opencode_path)
+                },
                 show_tray_title: show_tray_title.unwrap_or(current.show_tray_title),
                 show_tray_tokens: show_tray_tokens.unwrap_or(current.show_tray_tokens),
                 tray_provider: tray_provider.unwrap_or(current.tray_provider),
@@ -3980,6 +4017,8 @@ async fn update_settings(
                 guard.settings.custom_commandcode_path != clean.custom_commandcode_path;
             let dsh_path_changed =
                 guard.settings.custom_dsh_path != clean.custom_dsh_path;
+            let opencode_path_changed =
+                guard.settings.custom_opencode_path != clean.custom_opencode_path;
             let lang_changed = guard.settings.language != clean.language;
             let theme_changed = guard.settings.theme != clean.theme;
             let pinned_changed = guard.settings.pinned != clean.pinned;
@@ -4005,6 +4044,7 @@ async fn update_settings(
                 (PROVIDER_TRAE, trae_path_changed),
                 (PROVIDER_COMMANDCODE, commandcode_path_changed),
                 (PROVIDER_DSH, dsh_path_changed),
+                (PROVIDER_OPENCODE, opencode_path_changed),
             ] {
                 if let Some(entry) = guard.providers.get_mut(provider_id) {
                     entry.cooldown_until = None;
@@ -4102,6 +4142,33 @@ async fn update_settings(
         maybe_bootstrap_local_only_provider(&app, state.inner(), provider_id);
     }
     Ok(emitted)
+}
+
+#[derive(Serialize)]
+struct QuotaHistoryPreview {
+    rows: Vec<quota_history::DailyQuota>,
+    write_failed: bool,
+}
+
+#[tauri::command]
+async fn get_quota_history(
+    state: State<'_, AppStateHandle>,
+    provider: String,
+) -> Result<QuotaHistoryPreview, String> {
+    let (snapshot, write_failed) = {
+        let guard = state.inner.0.lock().unwrap();
+        let entry = guard.providers.get(&provider).ok_or("Unknown provider")?;
+        (entry.snapshot.clone(), entry.history_write_failed)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let rows = match snapshot {
+            Some(snapshot) => quota_history::recent(&snapshot).map_err(|e| e.to_string())?,
+            None => vec![],
+        };
+        Ok(QuotaHistoryPreview { rows, write_failed })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -4543,6 +4610,7 @@ fn provider_install_url(provider: &str, lang: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "https://www.workbuddy.cn/",
         PROVIDER_DOUBAOWORK => "https://www.doubao.com/work",
         PROVIDER_DSH => "https://github.com/deepseek-ai/deepseek-harness",
+        PROVIDER_OPENCODE => "https://opencode.ai/docs/",
         _ => "https://antigravity.google/download",
     }
 }
@@ -4926,6 +4994,7 @@ pub fn run() {
             provider_id.to_string(),
             ProviderRuntimeState {
                 snapshot: cached,
+                history_write_failed: false,
                 refreshing: false,
                 last_error: None,
                 cooldown_until: None,
@@ -5333,6 +5402,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            get_quota_history,
             get_cached_token_usage,
             get_local_token_usage,
             get_token_usage_range,
@@ -5403,17 +5473,23 @@ mod tests {
             account: None,
             plan: None,
             fetched_at: Utc::now().to_rfc3339(),
+            anonymous_since: None,
             cached: false,
             groups: vec![QuotaGroup {
+                pool_id: None,
                 name: group_name.to_string(),
                 models: vec![],
                 weekly: weekly.map(|rem| QuotaWindow {
+                    window_role: None,
+                    window_minutes: None,
                     remaining_percent: rem,
                     used_percent: 100.0 - rem,
                     status_text: "Refreshes in 2d".to_string(),
                     resets_in: Some("2d".to_string()),
                 }),
                 five_hour: five_h.map(|rem| QuotaWindow {
+                    window_role: None,
+                    window_minutes: None,
                     remaining_percent: rem,
                     used_percent: 100.0 - rem,
                     status_text: "Refreshes in 2h".to_string(),
@@ -5684,13 +5760,26 @@ mod tests {
     }
 
     #[test]
+    fn explicit_agy_sign_out_on_retry_invalidates_the_session() {
+        let network = "network timeout";
+        let auth = "`agy` is not signed in. Open Terminal and run `agy` to complete official sign-in.";
+        let err = quota_retry_error(PROVIDER_ANTIGRAVITY, network.into(), auth.into());
+        assert!(agy_signed_out(PROVIDER_ANTIGRAVITY, &err));
+        let err = quota_retry_error(PROVIDER_ANTIGRAVITY, network.into(), "proxy error".into());
+        assert_eq!(err, network);
+        assert!(!agy_signed_out(PROVIDER_ANTIGRAVITY, &err));
+        assert!(!agy_signed_out(PROVIDER_CODEX, auth));
+    }
+
+    #[test]
     fn sleep_wake_jump_and_networked_provider_helpers() {
         assert!(!is_networked_provider(PROVIDER_CODEBUDDY));
-        assert!(!is_networked_provider(PROVIDER_QODER));
+        assert!(is_networked_provider(PROVIDER_QODER));
         assert!(!is_networked_provider(PROVIDER_TRAE));
         assert!(!is_networked_provider(PROVIDER_COMMANDCODE));
         assert!(!is_networked_provider(PROVIDER_WORKBUDDY));
         assert!(!is_networked_provider(PROVIDER_DOUBAOWORK));
+        assert!(is_networked_provider(PROVIDER_OPENCODE));
         assert!(is_networked_provider(PROVIDER_ANTIGRAVITY));
         assert!(is_networked_provider(PROVIDER_MINIMAX));
         assert!(is_networked_provider(PROVIDER_DSH));

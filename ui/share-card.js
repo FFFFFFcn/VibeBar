@@ -35,6 +35,7 @@
     "workbuddy",
     "doubaowork",
     "dsh",
+    "opencode",
   ];
 
   const THEMES = {
@@ -87,6 +88,7 @@
         workbuddy: "#006BFF",
         doubaowork: "#7359DA",
         dsh: "#4D6BFE",
+        opencode: "#111827",
       },
       watermarkAlpha: 0.9,
       footerPillBg: "#F3F5F8",
@@ -151,6 +153,7 @@
         workbuddy: "#61ABFF",
         doubaowork: "#B4A6FF",
         dsh: "#8BA3FF",
+        opencode: "#F1F5F9",
       },
       watermarkAlpha: 0.92,
       footerPillBg: "rgba(255, 255, 255, 0.068)",
@@ -192,6 +195,7 @@
     workbuddy: { name: "WorkBuddy", short: "Work", icon: "./icons/workbuddy-color.png" },
     doubaowork: { name: "Doubao Work", short: "Doubao", icon: "./icons/doubaowork-color.png" },
     dsh: { name: "DeepSeek Harness", short: "DSH", icon: "./icons/dsh-color.svg" },
+    opencode: { name: "OpenCode", short: "OC", icon: "./icons/opencode-color.svg" },
   };
 
   const SOURCE_SHORT = {
@@ -209,6 +213,7 @@
     workbuddy: "Work",
     doubaowork: "Doubao",
     dsh: "DSH",
+    opencode: "OpenCode",
   };
 
   const iconCache = new Map();
@@ -344,6 +349,7 @@
     if (scope === "workbuddy") return addTotals(emptyTotals(), dayPoint.workbuddy);
     if (scope === "doubaowork") return addTotals(emptyTotals(), dayPoint.doubaowork);
     if (scope === "dsh") return addTotals(emptyTotals(), dayPoint.dsh);
+    if (scope === "opencode") return addTotals(emptyTotals(), dayPoint.opencode);
     return addTotals(emptyTotals(), dayPoint.totals);
   }
 
@@ -449,6 +455,7 @@
       workbuddy: 0,
       doubaowork: 0,
       dsh: 0,
+      opencode: 0,
     };
 
     const cells = [];
@@ -484,6 +491,7 @@
           agentTotals.workbuddy += Number(pt.workbuddy?.total_tokens) || 0;
           agentTotals.doubaowork += Number(pt.doubaowork?.total_tokens) || 0;
           agentTotals.dsh += Number(pt.dsh?.total_tokens) || 0;
+          agentTotals.opencode += Number(pt.opencode?.total_tokens) || 0;
         }
 
         const val = dayTot.total_tokens;
@@ -529,6 +537,7 @@
             agentTotals.workbuddy += Number(pt.workbuddy?.total_tokens) || 0;
             agentTotals.doubaowork += Number(pt.doubaowork?.total_tokens) || 0;
             agentTotals.dsh += Number(pt.dsh?.total_tokens) || 0;
+            agentTotals.opencode += Number(pt.opencode?.total_tokens) || 0;
           }
 
           const val = dayTot.total_tokens;
@@ -585,6 +594,7 @@
       { id: "workbuddy", tokens: agentTotals.workbuddy },
       { id: "doubaowork", tokens: agentTotals.doubaowork },
       { id: "dsh", tokens: agentTotals.dsh },
+      { id: "opencode", tokens: agentTotals.opencode },
     ]
       .filter((a) => a.tokens > 0)
       .sort((a, b) => b.tokens - a.tokens);

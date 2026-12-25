@@ -172,6 +172,8 @@ fn build_minimax_window(
     };
 
     Some(QuotaWindow {
+        window_role: None,
+        window_minutes: None,
         remaining_percent: rem,
         used_percent: used,
         status_text,
@@ -225,6 +227,7 @@ fn parse_quota_payload(
                 account,
                 plan: Some(plan_label),
                 fetched_at: Utc::now().to_rfc3339(),
+                anonymous_since: None,
                 cached: false,
                 groups: Vec::new(),
             });
@@ -299,6 +302,8 @@ fn parse_quota_payload(
             && (interval_total > 0 || weekly_total > 0)
         {
             weekly = Some(QuotaWindow {
+                window_role: None,
+                window_minutes: None,
                 remaining_percent: 100.0,
                 used_percent: 0.0,
                 status_text: "Unlimited".to_string(),
@@ -317,6 +322,7 @@ fn parse_quota_payload(
 
         if five_h.is_some() || weekly.is_some() {
             groups.push(QuotaGroup {
+                pool_id: None,
                 name,
                 models: vec![raw_name.to_string()],
                 weekly,
@@ -349,6 +355,7 @@ fn parse_quota_payload(
         account,
         plan,
         fetched_at: Utc::now().to_rfc3339(),
+        anonymous_since: None,
         cached: false,
         groups,
     })
@@ -547,6 +554,7 @@ pub(crate) struct MinimaxDbPaths {
 pub(crate) struct MinimaxParsedRow {
     pub local_date: NaiveDate,
     pub session_id: String,
+    pub cache_writes: Option<u64>,
     pub record: MinimaxUsageRecord,
 }
 
@@ -689,7 +697,7 @@ fn query_minimax_token_rows(
             row.get::<_, i64>(5).unwrap_or(0),
             row.get::<_, i64>(6).unwrap_or(0),
             row.get::<_, i64>(7).unwrap_or(0),
-            row.get::<_, i64>(8).unwrap_or(0),
+            row.get::<_, i64>(8).ok().filter(|&n| n >= 0).map(sane_i64),
         ))
     })?;
 
@@ -711,7 +719,7 @@ fn query_minimax_token_rows(
             outp
         );
 
-        let input_tokens = sane_i64(inp).saturating_add(sane_i64(cache_w));
+        let input_tokens = sane_i64(inp).saturating_add(cache_w.unwrap_or(0));
         let cached_input_tokens = sane_i64(cache_r);
         let output_tokens = sane_i64(outp);
         let reasoning_tokens = sane_i64(reas);
@@ -728,6 +736,7 @@ fn query_minimax_token_rows(
             MinimaxParsedRow {
                 local_date,
                 session_id,
+                cache_writes: cache_w,
                 record: MinimaxUsageRecord {
                     local_date,
                     model: normalize_minimax_model(model_raw.as_deref()),

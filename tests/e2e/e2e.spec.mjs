@@ -23,6 +23,11 @@ function startStaticServer(rootDir) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      if (reqPath === "/favicon.ico") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       const safeRel = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
       const filePath = path.resolve(rootDir, safeRel);
       if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
@@ -246,7 +251,126 @@ function installMockTauriInitScript(mockOptions = {}) {
       cooldown_remaining_secs: null,
       detected_path: "/usr/local/bin/dsh",
     },
+    opencode: {
+      provider: "opencode",
+      snapshot: {
+        provider: "opencode",
+        source: "official_opencode_cli_local",
+        agy_binary: "~/.local/share/opencode/opencode.db",
+        cli_version: null,
+        account: null,
+        plan: "Local Tokens",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [],
+      },
+      refreshing: false,
+      last_error: null,
+      cooldown_remaining_secs: null,
+      detected_path: "~/.local/share/opencode/opencode.db",
+    },
   };
+
+  if (opts.opencodeQuota) {
+    const oq = opts.opencodeQuota;
+    if (oq.unavailable) {
+      providers.opencode.snapshot = null;
+      providers.opencode.last_error =
+        oq.lastError || "OpenCode Go quota unavailable: response omitted required Go quota fields.";
+    } else {
+      const weeklyPct = Number(oq.weeklyPct ?? 73);
+      const fiveHourPct = Number(oq.fiveHourPct ?? 42);
+      providers.opencode.snapshot = {
+        provider: "opencode",
+        source: "official_opencode_cli",
+        agy_binary: "/Users/demo/.opencode/bin/opencode",
+        cli_version: null,
+        account: null,
+        plan: "OpenCode Go",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [
+          {
+            name: "OpenCode Go",
+            models: [],
+            weekly: {
+              remaining_percent: weeklyPct,
+              used_percent: 100 - weeklyPct,
+              status_text: `Resets in ${oq.weeklyReset || "3d 4h"}`,
+              resets_in: oq.weeklyReset || "3d 4h",
+            },
+            five_hour: {
+              remaining_percent: fiveHourPct,
+              used_percent: 100 - fiveHourPct,
+              status_text: `Resets in ${oq.fiveHourReset || "2h 15m"}`,
+              resets_in: oq.fiveHourReset || "2h 15m",
+            },
+          },
+        ],
+      };
+      providers.opencode.last_error = null;
+    }
+  }
+
+  if (opts.qoderQuota) {
+    const qq = opts.qoderQuota;
+    if (qq.desktopOnly) {
+      providers.qoder.detected_path = null;
+      providers.qoder.last_error = null;
+      providers.qoder.snapshot = {
+        provider: "qoder",
+        source: "official_qoder_cli_local",
+        agy_binary: "",
+        cli_version: null,
+        account: null,
+        plan: qq.plan || "Local Tokens",
+        fetched_at: nowIso,
+        cached: false,
+        groups: [],
+      };
+    } else {
+      const planPct = Number(qq.planPct ?? 77.5);
+      const addonPct = qq.addonPct == null ? null : Number(qq.addonPct);
+      const groups = [
+        {
+          name: "QODER CREDITS",
+          models: ["Plan Credits"],
+          weekly: {
+            remaining_percent: planPct,
+            used_percent: 100 - planPct,
+            status_text: qq.planStatus || "Monthly Plan Credits · 1550/2000 left",
+            resets_in: qq.resetsIn || "14d 2h",
+          },
+          five_hour: null,
+        },
+      ];
+      if (addonPct != null) {
+        groups.push({
+          name: "ADD-ON CREDITS",
+          models: ["Add-on Credits"],
+          weekly: {
+            remaining_percent: addonPct,
+            used_percent: 100 - addonPct,
+            status_text: qq.addonStatus || "Add-on Credits · 400/500 left",
+            resets_in: null,
+          },
+          five_hour: null,
+        });
+      }
+      providers.qoder.snapshot = {
+        provider: "qoder",
+        source: "official_qoder_cli",
+        agy_binary: "/usr/local/bin/qodercli",
+        cli_version: "1.2.1",
+        account: qq.account || "dev@example.com",
+        plan: qq.plan || "Pro",
+        fetched_at: nowIso,
+        cached: false,
+        groups,
+      };
+      providers.qoder.last_error = null;
+    }
+  }
 
   for (const [id, dir] of [
     ["workbuddy", "/Users/demo/.workbuddy"],
@@ -321,6 +445,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     custom_trae_path: null,
     custom_commandcode_path: null,
     custom_dsh_path: null,
+    custom_opencode_path: null,
     show_tray_title: true,
     show_tray_tokens: true,
     tray_provider: "active",
@@ -413,7 +538,9 @@ function installMockTauriInitScript(mockOptions = {}) {
         workbuddy_tokens: 3200 * wave,
         doubaowork_tokens: 321 * wave,
         dsh_tokens: 1_500 * wave * scale,
+        opencode_tokens: 0,
         dsh: makeTotals(800 * wave * scale, 500 * wave * scale, 200 * wave * scale, 0, wave, 0),
+        opencode: makeTotals(0, 0, 0, 0, 0, 0),
         totals: tot,
         antigravity: agyTok,
         gemini: zeroTok(),
@@ -435,7 +562,7 @@ function installMockTauriInitScript(mockOptions = {}) {
   const makeRangeSummary = (mult, days = 7, provider = "all") => {
     const daily = makeCalendarDaily(days, 1);
     const bySource = {};
-    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"], ["dsh", "deepseek-flash"]]) {
+    for (const [id, model] of [["workbuddy", "hy4dev"], ["doubaowork", "doubao-model-38"], ["dsh", "deepseek-flash"], ["opencode", "opencode-go/deepseek-v4.1-flash"]]) {
       const sum = (key) => daily.reduce((n, day) => n + day[id][key], 0);
       const totals = makeTotals(sum("input_tokens"), sum("cached_input_tokens"), sum("output_tokens"), 0, sum("turns"), 0);
       bySource[id] = totals;
@@ -520,6 +647,7 @@ function installMockTauriInitScript(mockOptions = {}) {
     trae_sessions: 3,
     commandcode_sessions: 2,
     dsh_sessions: 8,
+    opencode_sessions: 0,
     workbuddy_sessions: 8,
     doubaowork_sessions: 6,
     today: makeRangeSummary(1, 1, providerFilter),
@@ -582,6 +710,7 @@ function installMockTauriInitScript(mockOptions = {}) {
           workbuddy: makeTotals(1000, 2000, 200, 0, 1, 0),
           doubaowork: makeTotals(321, 0, 0, 0, 1, 0),
           dsh: makeTotals(800 * base, 500 * base, 200 * base, 0, base, 0),
+          opencode: zeroTok(),
         };
       }),
       models_30d: makeRangeSummary(18, 30).models,
@@ -917,6 +1046,7 @@ function installMockTauriInitScript(mockOptions = {}) {
   });
 
   window.__VIBEBAR_E2E_LOG__ = [];
+  window.__VIBEBAR_E2E_HISTORY__ = opts.quotaHistory || {};
   window.__VIBEBAR_E2E_SET_TRAY__ = (available) => {
     opts.trayAvailable = available;
     emit("quota-state-updated", getAppState());
@@ -974,6 +1104,53 @@ function installMockTauriInitScript(mockOptions = {}) {
             if (opts.replayError) throw new Error("Unavailable");
             if (opts.replayDelay) await new Promise(r => setTimeout(r, opts.replayDelay));
             const year = args.year, priced = !opts.replayUnpriced;
+            if (opts.replayMixed) {
+              const beta = "deepseek-v4.1-flash-expires-on-0910";
+              const flash = {
+                reference: "DeepSeek V4.1 Flash",
+                rates: [150, 3, 600, 0, 0], peakRates: [300, 6, 1200, 0, 0],
+                counts: [150000000, 120000000, 50000000, 0, 0, 0, 0],
+                lowNanos: "52860000000", highNanos: "105720000000",
+              };
+              const opus = {
+                rates: [4000, 200, 20000, 5000, 8000],
+                counts: [0, 130000000, 0, 0, 0, 0, 20000000],
+                lowNanos: "106000000000", highNanos: "186000000000",
+              };
+              const models = [
+                [beta, 320, "dsh"], ["gpt-5.4", 228], ["claude-opus-5-5", 150],
+                ["gemini-4-neon", 96], ["kimi-k3", 68], ["minimax-m4", 50],
+                ["doubao-model-38", 32, "doubaowork"], ["grok-custom", 20],
+                ["hy4-flash-free", 16], ["qwen4-max", 10], ["glm-x-custom", 6],
+              ].map(([model, n, source = "workbuddy"], i) => ({ model, source, tokens: String(n * 1000000), rank: i + 1 }));
+              return {
+                year, first: year+"-01-02", last: year+"-12-03", through: year+"-12-17",
+                exactTokens: "1000000000", activeDays: 243, peak: [year+"-02-17", 21123456],
+                months: [23, 143, 69, 72, 86, 107, 90, 54, 108, 88, 148, 12].map(n => n * 1000000),
+                models,
+                sources: [
+                  { id: "dsh", activeDays: 176, tokens: 322000000 },
+                  { id: "workbuddy", activeDays: 104, tokens: 646000000 },
+                  { id: "doubaowork", activeDays: 16, tokens: 32000000 },
+                ],
+                totals: { ...makeTotals(479000000, 320000000, 180000000, 20000000, 1024, 87), total_tokens: 1000000000 },
+                rateDate: "2026-12-17", incomplete: false,
+                readIssues: [{ source: "dsh", kind: "storyLine", count: 2 }],
+                estimate: {
+                  pricedTokens: "470000000", referenceTokens: "320000000", boundedTokens: "150000000", recordedOnlyTokens: "30000000", unmatchedTokens: "30000000",
+                  lowNanos: "158860000000", highNanos: "291720000000",
+                  lines: { [beta]: flash, "claude-opus-5-5": opus },
+                  gaps: [
+                    ...models.filter(m => ![1, 3].includes(m.rank)).map(m => ({
+                      ...m, reason: m.source === "doubaowork" ? "inputOnly"
+                        : m.rank === 9 ? "freeRoute" : m.rank < 7 || m.rank === 10 ? "missingDetails" : "noRate",
+                    })),
+                    ...["dsh", "workbuddy"].map(source => ({ source, model: null, reason: "unidentified", tokens: "2000000" })),
+                  ],
+                },
+                moments: args.stories ? { night: { date: "10/18", time: "02:17", source: "dsh" }, longest: { source: "dsh", messages: 86 } } : {},
+              };
+            }
             return {
               year, first: year+"-01-02", last: year+"-12-03", through: year+"-12-12",
               exactTokens: "1280456789", activeDays: 243,
@@ -993,6 +1170,17 @@ function installMockTauriInitScript(mockOptions = {}) {
               },
               moments: args.stories ? {night:{date:"10/18",time:"02:17",source:"codex"},longest:{source:"claude",messages:86}} : {},
             };
+          }
+          case "get_quota_history": {
+            const data = window.__VIBEBAR_E2E_HISTORY__[args.provider] || [];
+            if (data === "fail") throw new Error("Quota history unavailable");
+            const rows = (data.rows || data).map(({ daysAgo = 0, ...row }) => {
+              const date = new Date(nowMs);
+              date.setDate(date.getDate() - daysAgo);
+              const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+              return { schema_version: 2, pool_id: row.pool.toLowerCase(), ...row, day };
+            });
+            return { rows, write_failed: !!data.write_failed };
           }
           case "get_state":
             return getAppState();
@@ -1105,7 +1293,7 @@ function installMockTauriInitScript(mockOptions = {}) {
           case "get_update_status":
             if (opts.updateStatus) return opts.updateStatus;
             return {
-              current_version: "0.1.17",
+              current_version: "0.1.20",
               status: "idle",
               latest_version: null,
               release_notes: null,
@@ -1323,6 +1511,82 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.keyboard.press("Escape");
       await page.waitForSelector("#replay-dialog",{state:"hidden"});
       assert.deepEqual(errors,[]);
+    } finally { await context.close(); }
+  });
+
+  it("renders the top ten in both Replay formats and keeps the full mixed-source breakdown", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 720, height: 440 }, {
+      replayMixed: true,
+      hiddenProviders: ["antigravity", "codex", "claude", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "opencode"],
+    });
+    try {
+      await page.click("#btn-replay");
+      assert.match(await page.innerText("#replay-sources"), /豆包工作/);
+      await page.uncheck('#replay-sources input[value="dsh"]');
+      assert.equal(await page.isDisabled("#replay-stories"), true);
+      await page.check('#replay-sources input[value="dsh"]');
+      await page.check("#replay-stories");
+      await page.click("#replay-build");
+      await page.waitForSelector("#replay-screen canvas");
+      const args = await page.evaluate(() => window.__VIBEBAR_E2E_LOG__.find(e => e.cmd === "build_replay").args);
+      assert.deepEqual(args.providers, ["workbuddy", "doubaowork", "dsh"]);
+      assert.equal(args.stories, true);
+      assert.match(await page.innerText("#replay-summary"), /豆包工作仅统计输入 Token/);
+      const summary = await page.innerText("#replay-summary");
+      assert.match(summary, /\$158\.86–\$291\.72/);
+      assert.match(summary, /覆盖 47%/);
+      assert.match(summary, /含参考价，去除后覆盖 15%/);
+      assert.match(summary, /部分对话未读到/);
+      assert.doesNotMatch(summary, /部分用量记录未读到/);
+      assert.match(await page.innerText("#replay-ranking"), /TOP 10/);
+      for (const height of [1080, 1920]) {
+        if (height === 1920) await page.check("#replay-portrait");
+        await page.waitForSelector('#replay-screen canvas[height="' + height + '"]');
+        // Observe the actual seek frame, including row coordinates after transforms.
+        const drawn = await page.evaluate(() => {
+          const canvas = document.querySelector("#replay-screen canvas");
+          const ctx = canvas.getContext("2d");
+          const rows = [], text = [];
+          const drawText = ctx.fillText;
+          ctx.fillText = function (label, x, y, ...args) {
+            text.push(label);
+            if (/^(0[1-9]|10)$/.test(label)) {
+              const p = ctx.getTransform().transformPoint({ x, y });
+              rows.push({ label, x: p.x, y: p.y });
+            }
+            drawText.call(this, label, x, y, ...args);
+          };
+          document.getElementById("replay-ranking").click();
+          ctx.fillText = drawText;
+          return { rows, text, width: canvas.width };
+        });
+        assert.deepEqual(drawn.rows.map(r => r.label), ["01","02","03","04","05","06","07","08","09","10"]);
+        assert.ok(drawn.rows.every((r, i) => r.x > 0 && r.x < drawn.width && r.y < height - 80 &&
+          r.y > (i ? drawn.rows[i - 1].y + 60 : 0)));
+        assert.ok(drawn.text.some(text => text.startsWith("DeepSeek V4.1 Flash")) && drawn.text.includes("占全年 Token 的 32%"));
+        assert.ok(drawn.text.includes("Gemini 4 Neon"));
+        assert.ok(drawn.text.includes("Qwen4 Max") && !drawn.text.includes("glm-x-custom"));
+      }
+      await page.click("#replay-details-title");
+      await page.click("#replay-breakdown summary");
+      await page.check("#replay-breakdown input");
+      const details = await page.innerText("#replay-breakdown");
+      assert.match(details, /#11 +glm-x-custom · 6,000,000/);
+      assert.match(details, /模型未识别 · 4,000,000/);
+      assert.match(details, /未提供分类明细 · 1,000,000/);
+      assert.match(details, /对话行过长，已跳过 × 2/);
+      assert.match(details, /未计价 · 530,000,000/);
+      assert.match(details, /其中按参考价估算 · 320,000,000/);
+      assert.match(details, /参考价来自 DeepSeek V4\.1 Flash/);
+      assert.match(details, /WorkBuddy · hy4-flash-free · 标为免费渠道，未折算 · 16,000,000/);
+      assert.match(details, /Harness 仅按已记录分类计价 · 30,000,000/);
+      assert.match(details, /计费明细不足 · 452,000,000/);
+      assert.match(details, /暂无对应单价 · 26,000,000/);
+      assert.match(details, /WorkBuddy · glm-x-custom · 暂无对应单价 · 6,000,000/);
+      assert.match(details, /豆包工作 · doubao-model-38 · 仅记录输入 · 32,000,000/);
+      assert.match(details, /输入及写入 · 20,000,000 × \$4–\$8/);
+      assert.match(details, /\$0\.003–\$0\.006/);
+      assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
 
@@ -1632,7 +1896,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       const shareRailClipped = await page.evaluate(() => {
         const rail = document.querySelector(".share-rail");
         const railRect = rail.getBoundingClientRect();
-        // `#share-scope-seg` intentionally scrolls horizontally across 13 sources when narrow,
+        // `#share-scope-seg` intentionally scrolls horizontally across 14 sources when narrow,
         // while the scope container itself and every range / theme / copy / save control must stay unclipped.
         const items = [
           document.querySelector("#share-scope-seg"),
@@ -1713,8 +1977,8 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       "index.html",
       { width: 984, height: 584 },
       {
-        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"],
-        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"],
+        hiddenProviders: ["grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"],
+        missingProviders: ["antigravity", "grok", "kimi", "minimax", "codebuddy", "qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"],
         activeProvider: "antigravity",
         language: "zh",
       },
@@ -1728,7 +1992,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         (els) => els.map((el) => el.dataset.provider),
       );
       assert.deepEqual(visibleProviders, ["antigravity", "codex", "claude"]);
-      assert.equal(await page.textContent("#btn-manage-providers"), "+10 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+11 更多");
       await page.waitForSelector("#btn-add-more-providers:not(.hidden)");
       assert.equal(
         await page.locator("#sidebar-add-more-icons .sidebar-add-more-icon").count(),
@@ -1792,7 +2056,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
       await page.click('#provider-vis-chips [data-vis-provider="kimi"]');
       await page.waitForSelector("#prov-kimi:not(.hidden)");
-      assert.equal(await page.textContent("#btn-manage-providers"), "+9 更多");
+      assert.equal(await page.textContent("#btn-manage-providers"), "+10 更多");
 
       // 5. Simulate installing Antigravity CLI, return to Overview, click Re-check -> live quota gauge!
       await page.click("#prov-antigravity");
@@ -2400,6 +2664,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
         { pid: "workbuddy", descMatch: "workbuddy.db", sessions: "8", tokens: "89.6K" },
         { pid: "doubaowork", descMatch: "Input tokens only", sessions: "6", tokens: "9.0K" },
         { pid: "commandcode", descMatch: "commandcode", sessions: "2" },
+        { pid: "opencode", descMatch: "opencode.db", sessions: "0" },
       ];
       for (const c of cases) {
         await page.click(`#prov-${c.pid}`);
@@ -2438,26 +2703,34 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       // 3. Share Studio scope pills work for the local providers without overflow or runtime errors
       await page.click("#nav-share");
       await page.waitForSelector("#view-share:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"]) {
         await page.click(`#share-scope-seg [data-share-scope="${pid}"]`);
         await page.waitForSelector(`#share-scope-seg [data-share-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "share (13 providers)");
+      await assertNoHorizontalOverflow(page, "share (14 providers)");
 
       // 4. Requests view scope pills work for the local providers without overflow
       await page.click("#nav-requests");
       await page.waitForSelector("#view-requests:not(.hidden)");
-      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh"]) {
+      for (const pid of ["qoder", "trae", "commandcode", "workbuddy", "doubaowork", "dsh", "opencode"]) {
         await page.click(`#req-scope-seg [data-req-scope="${pid}"]`);
         await page.waitForSelector(`#req-scope-seg [data-req-scope="${pid}"].active`);
       }
-      await assertNoHorizontalOverflow(page, "requests (13 providers)");
+      const reqScopesSent = await page.evaluate(() =>
+        window.__VIBEBAR_E2E_LOG__
+          .filter((e) => e.cmd === "get_request_metrics")
+          .map((e) => e.args?.query?.provider),
+      );
+      assert.ok(reqScopesSent.includes("opencode"), "Expected OpenCode request-metrics scope query");
+      await page.click("#req-scope-all");
+      await page.waitForSelector('#req-scope-seg [data-req-scope="all"].active');
+      await assertNoHorizontalOverflow(page, "requests (14 providers)");
 
-      // 5. Settings -> CLIs & Updates lists 13/13 visible providers and persists custom CLI paths
+      // 5. Settings -> CLIs & Updates lists 14/14 visible providers and persists custom CLI paths
       await page.click("#nav-settings");
       await page.click("#tab-settings-clis");
       await page.waitForSelector("#settings-panel-clis:not(.hidden)");
-      assert.equal(await page.textContent("#badge-visible-count"), "13/13");
+      assert.equal(await page.textContent("#badge-visible-count"), "14/14");
       await page.evaluate(() => {
         const d = document.getElementById("cli-paths-disclosure");
         if (d) d.open = true;
@@ -2466,6 +2739,7 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       await page.fill("#opt-trae-path", "/opt/bin/traecli");
       await page.fill("#opt-dsh-path", "/opt/bin/dsh");
       await page.fill("#opt-commandcode-path", "/opt/bin/command-code");
+      await page.fill("#opt-opencode-path", "/opt/bin/opencode");
       await page.click("#btn-save-paths");
       const lastSaved = await page.evaluate(() => {
         const updates = window.__VIBEBAR_E2E_LOG__.filter((e) => e.cmd === "update_settings");
@@ -2475,10 +2749,421 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.equal(lastSaved.custom_trae_path, "/opt/bin/traecli");
       assert.equal(lastSaved.custom_dsh_path, "/opt/bin/dsh");
       assert.equal(lastSaved.custom_commandcode_path, "/opt/bin/command-code");
+      assert.equal(lastSaved.custom_opencode_path, "/opt/bin/opencode");
 
       assert.deepEqual(errors, [], `New local-token providers E2E errors:\n${errors.join("\n")}`);
     } finally {
       await context.close();
+    }
+  });
+
+  it("previews local daily quota drops by pool and window, including refills and partial days", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 720, height: 440 }, {
+      activeProvider: "codex",
+      quotaHistory: { codex: [
+        { pool: "Codex", window: "weekly", samples: 12, drop_points: 12.25,
+          first_remaining: 92.25, last_remaining: 80, first_time: "00:08", last_time: "19:53" },
+        { pool: "Codex", window: "five_hour", samples: 21, drop_points: 131,
+          first_remaining: 72, last_remaining: 91, first_time: "00:08", last_time: "19:53" },
+        { pool: "Codex", window: "weekly", daysAgo: 1, samples: 2, drop_points: 0,
+          first_remaining: 93, last_remaining: 93, first_time: "00:01", last_time: "23:59" },
+        { pool: "Extra", window: "weekly", daysAgo: 2, samples: 1, drop_points: 0,
+          first_remaining: 51, last_remaining: 51, first_time: "11:20", last_time: "11:20" },
+      ] },
+    });
+    try {
+      assert.match(await page.innerText("#btn-quota-history"), /12.25 个百分点/);
+      await page.click("#btn-quota-history");
+      assert.equal(await page.locator("#quota-history tbody tr").count(), 7);
+      const today = "#quota-history tbody tr:first-child";
+      assert.match(await page.innerText(today), /00:08 – 19:53/);
+      assert.equal(await page.innerText("#quota-history tbody tr:nth-child(2) strong"), "0");
+      assert.match(await page.innerText("#quota-history tbody tr:last-child"), /暂无采样/);
+      await page.selectOption("#quota-history-pool", { label: "Extra · 每周总额度" });
+      assert.match(await page.innerText("#quota-history-data"), /仅采样 1 次/);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("#quota-history", { state: "hidden" });
+      await page.click('[data-gw="5h"]');
+      assert.match(await page.innerText("#btn-quota-history"), /131 个百分点/);
+      await page.click("#btn-quota-history");
+      assert.equal(await page.innerText(today + " strong"), "131");
+      assert.equal(await page.$eval("#quota-history", (d) => d.scrollWidth <= d.clientWidth), true);
+      await page.click("#quota-history-close");
+      await page.click("#prov-codebuddy");
+      await page.waitForSelector("#btn-quota-history", { state: "detached" });
+      const calls = await page.evaluate(() => window.__VIBEBAR_E2E_LOG__
+        .filter((e) => e.cmd === "get_quota_history").map((e) => e.args));
+      assert.deepEqual(calls, [{ provider: "codex" }]);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("keeps secondary history accessible with an empty primary and merges renamed Antigravity pools", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 720, height: 440 }, {
+      activeProvider: "antigravity",
+      staleProviders: { antigravity: { groups: [
+        { name: "GEMINI MODELS" },
+        { name: "CLAUDE AND GPT MODELS", weekly: { remaining_percent: 23 } },
+      ] } },
+      quotaHistory: { antigravity: [
+        { pool: "Claude and GPT models", pool_id: "claude and gpt models", window: "weekly",
+          samples: 2, first_time: "05:30", last_time: "06:40", first_remaining: 55, last_remaining: 23, drop_points: 32 },
+      ] },
+    });
+    try {
+      assert.equal(await page.locator("#btn-quota-history").count(), 1);
+      await page.click("#btn-quota-history");
+      assert.equal(await page.locator("#quota-history-pool option").count(), 1);
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "32");
+      await page.evaluate(async () => {
+        const { providers } = await window.__TAURI__.core.invoke("get_state");
+        const snapshot = { ...providers.antigravity.snapshot, fetched_at: new Date().toISOString(),
+          groups: [{ name: "Claude   and GPT models", weekly: { remaining_percent: 23 } }] };
+        window.__VIBEBAR_E2E_EMIT_PROVIDER_PATCH__("antigravity", { snapshot });
+      });
+      await page.waitForFunction(() => document.querySelector("#btn-quota-history strong")?.textContent === "32 个百分点");
+      assert.equal(await page.locator("#quota-history-pool option").count(), 1);
+      await page.evaluate(() => window.__VIBEBAR_E2E_EMIT_PROVIDER_PATCH__("antigravity", { last_error: "not signed in" }));
+      await page.waitForSelector("#quota-history", { state: "hidden" });
+      assert.equal(await page.locator("#btn-quota-history").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("tracks a Codex history window by limit ID and actual duration when its display slot changes", async () => {
+    const group = { name: "Codex Spark", pool_id: "alpha_spark",
+      weekly: { remaining_percent: 80, window_minutes: 360 }, five_hour: { remaining_percent: 90, window_minutes: 300 } };
+    const row = { pool: "Old Name", pool_id: "alpha_spark", samples: 3, first_time: "00:15", last_time: "05:55",
+      first_remaining: 88, last_remaining: 80, drop_points: 8 };
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      activeProvider: "codex", language: "en", staleProviders: { codex: { groups: [group] } },
+      quotaHistory: { codex: [
+        { ...row, window: "duration_360", window_minutes: 360 },
+        { ...row, window: "five_hour", window_minutes: 300, drop_points: 2 },
+      ] },
+    });
+    try {
+      assert.match(await page.innerText("#gauge-card"), /6H/);
+      assert.match(await page.innerText("#btn-quota-history"), /8 pp/);
+      await page.click("#btn-quota-history");
+      assert.equal(await page.locator("#quota-history-pool option").count(), 2);
+      assert.match(await page.locator("#quota-history-pool option:checked").innerText(), /Codex Spark · 6/);
+      await page.evaluate(async (group) => {
+        const { providers } = await window.__TAURI__.core.invoke("get_state");
+        const snapshot = { ...providers.codex.snapshot, fetched_at: new Date().toISOString(),
+          groups: [{ ...group, name: "Codex 2", five_hour: group.weekly, weekly: null }] };
+        window.__VIBEBAR_E2E_EMIT_PROVIDER_PATCH__("codex", { snapshot });
+      }, group);
+      await page.waitForFunction(() => document.querySelector("#quota-history-pool option:checked")?.textContent.includes("Codex 2"));
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "8");
+      await page.click("#quota-history-close");
+      assert.match(await page.innerText("#gauge-card .chip-muted"), /6H/);
+      assert.match(await page.innerText("#btn-quota-history"), /8 pp/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("separates legacy history and a Codex limit with unknown duration from a known five-hour window", async () => {
+    const row = { pool: "Codex", pool_id: "codex", samples: 2, first_time: "03:30", last_time: "04:30",
+      first_remaining: 80, last_remaining: 70, drop_points: 10 };
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      activeProvider: "codex",
+      staleProviders: { codex: { groups: [
+        { name: "Codex", pool_id: "codex", five_hour: { remaining_percent: 70, window_role: "secondary" } },
+      ] } },
+      quotaHistory: { codex: [
+        { ...row, window: "secondary" },
+        { ...row, window: "five_hour", window_minutes: 300, drop_points: 3 },
+        { ...row, window: "five_hour", schema_version: 1, drop_points: 42 },
+      ] },
+    });
+    try {
+      assert.match(await page.innerText("#btn-quota-history"), /10 个百分点/);
+      await page.click("#btn-quota-history");
+      assert.equal(await page.locator("#quota-history-pool option").count(), 3);
+      assert.match(await page.locator("#quota-history-pool option:checked").innerText(), /次窗口/);
+      await page.selectOption("#quota-history-pool", { index: 2 });
+      assert.match(await page.locator("#quota-history-pool option:checked").innerText(), /旧版记录/);
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "42");
+      await page.selectOption("#quota-history-pool", { index: 1 });
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "3");
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("shows saved history and a warning after a write failure, then clears it on success", async () => {
+    const { context, page, errors } = await openPage("index.html", { width: 720, height: 440 }, {
+      activeProvider: "codex", language: "en",
+      quotaHistory: { codex: { write_failed: true, rows: [
+        { pool: "Codex", window: "weekly", samples: 2, drop_points: 12,
+          first_remaining: 92, last_remaining: 80, first_time: "09:00", last_time: "10:00" },
+      ] } },
+    });
+    try {
+      assert.match(await page.innerText("#btn-quota-history"), /Not saved/);
+      await page.click("#btn-quota-history");
+      assert.match(await page.innerText("#quota-history-warning"), /last saved/i);
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "12");
+      await page.evaluate(async () => {
+        const { providers } = await window.__TAURI__.core.invoke("get_state");
+        window.__VIBEBAR_E2E_HISTORY__.codex.write_failed = false;
+        const snapshot = { ...providers.codex.snapshot, fetched_at: new Date().toISOString() };
+        window.__VIBEBAR_E2E_EMIT_PROVIDER_PATCH__("codex", { snapshot });
+      });
+      await page.waitForFunction(() => document.querySelector("#btn-quota-history strong")?.textContent === "12 pp");
+      assert.equal(await page.isVisible("#quota-history-warning"), false);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("distinguishes a missing baseline from a failed history read and recovers on a new snapshot", async () => {
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      language: "en", activeProvider: "codex", quotaHistory: { codex: "fail" },
+    });
+    try {
+      assert.match(await page.innerText("#btn-quota-history"), /Unavailable/);
+      assert.match(await page.innerText("#gauge-card .gauge-num"), /80/);
+      await page.click("#btn-quota-history");
+      assert.match(await page.innerText("#quota-history-data"), /Check local storage/);
+      await page.click("#quota-history-close");
+      await page.click("#prov-claude");
+      await page.waitForFunction(() => document.querySelector("#btn-quota-history")?.innerText.includes("No readings"));
+      await page.evaluate(async () => {
+        const { providers } = await window.__TAURI__.core.invoke("get_state");
+        const snapshot = { ...providers.claude.snapshot, fetched_at: new Date().toISOString() };
+        window.__VIBEBAR_E2E_HISTORY__.claude = [{
+          pool: "Claude", window: "weekly", samples: 1, first_remaining: 64, last_remaining: 64,
+          first_time: "10:33", last_time: "10:33", drop_points: 0,
+        }];
+        window.__VIBEBAR_E2E_EMIT_PROVIDER_PATCH__("claude", { snapshot });
+      });
+      await page.waitForFunction(() => document.querySelector("#btn-quota-history")?.innerText.includes("One reading"));
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("rolls an open history preview over at local midnight without probing any CLI", async () => {
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      activeProvider: "codex", language: "en",
+      quotaHistory: { codex: [
+        { pool: "Codex", window: "weekly", samples: 3, drop_points: 12,
+          first_remaining: 92, last_remaining: 80, first_time: "08:08", last_time: "23:59" },
+      ] },
+    });
+    try {
+      await page.click("#btn-quota-history");
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "12");
+      const tomorrow = await page.evaluate(() => new Date().setHours(24, 0, 0, 0));
+      await page.clock.setFixedTime(tomorrow);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.waitForFunction(() => document.querySelector("#btn-quota-history strong")?.textContent === "No readings");
+      assert.equal(await page.innerText("#quota-history tbody tr:nth-child(2) strong"), "12");
+      const probes = await page.evaluate(() => window.__VIBEBAR_E2E_LOG__
+        .filter((e) => ["refresh_quota", "refresh_all_quotas"].includes(e.cmd)));
+      assert.equal(probes.length, 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("separates Kimi monthly data and keeps a finite secondary MiniMax pool accessible", async () => {
+    const win = (remaining_percent, status_text) => ({ remaining_percent, status_text });
+    const row = { samples: 2, first_time: "00:10", last_time: "09:31", first_remaining: 89.99,
+      last_remaining: 89.98, drop_points: 89.99 - 89.98 };
+    const { context, page, errors } = await openPage("index.html", undefined, {
+      activeProvider: "kimi",
+      staleProviders: {
+        kimi: { groups: [{ name: "Kimi Code", weekly: win(89.98, "Monthly · Resets in 14d") }] },
+        minimax: { groups: [
+          { name: "MiniMax General", weekly: win(100, "Unlimited") },
+          { name: "MiniMax Video", five_hour: win(89.98, "OK") },
+        ] },
+      },
+      quotaHistory: {
+        kimi: [{ ...row, pool: "Kimi Code", window: "monthly" }],
+        minimax: [{ ...row, pool: "MiniMax Video", window: "five_hour" }],
+      },
+    });
+    try {
+      assert.match(await page.innerText("#gauge-card"), /每月总额度/);
+      assert.equal(await page.innerText("#btn-quota-history strong"), "0.01 个百分点");
+      await page.click("#prov-minimax");
+      await page.waitForFunction(() => document.querySelector("#btn-quota-history strong")?.textContent === "每日额度消耗");
+      await page.click("#btn-quota-history");
+      assert.match(await page.innerText("#quota-history-pool"), /MiniMax Video/);
+      assert.equal(await page.innerText("#quota-history tbody tr:first-child strong"), "0.01");
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("renders OpenCode Go weekly and 5-hour quota in overview and sidebar with local analytics", async () => {
+    const { context, page, errors } = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "zh",
+        activeProvider: "opencode",
+        opencodeQuota: {
+          weeklyPct: 73,
+          fiveHourPct: 42,
+          weeklyReset: "3d 4h",
+          fiveHourReset: "2h 15m",
+        },
+      },
+    );
+    try {
+      await page.waitForSelector("#view-overview:not(.hidden)");
+      await page.waitForFunction(
+        () => document.getElementById("prov-pct-opencode")?.textContent?.trim() === "73%",
+      );
+      assert.equal((await page.textContent("#prov-pct-opencode")).trim(), "73%");
+      assert.equal((await page.textContent("#prov-sub-opencode")).trim(), "OpenCode Go");
+      assert.equal(await page.$eval("#prov-bar-opencode", (el) => el.style.width), "73%");
+      const sidebarTitle = await page.getAttribute("#prov-opencode", "title");
+      assert.ok(sidebarTitle && sidebarTitle.startsWith("OpenCode"), sidebarTitle);
+
+      // Core quota card starts on weekly, then toggles to 5H; each has its own reset time.
+      const weeklyGauge = await page.innerText("#gauge-card");
+      assert.match(weeklyGauge, /73(?:\.0)?%/);
+      assert.match(weeklyGauge, /3d 4h 后重置/);
+      await page.click('#gauge-card .gauge-toggle-btn[data-gw="5h"]');
+      await page.waitForFunction(
+        () => (document.querySelector("#gauge-card .gauge-num")?.textContent || "") === "42.0%",
+      );
+      const fiveHourGauge = await page.innerText("#gauge-card");
+      assert.match(fiveHourGauge, /42(?:\.0)?%/);
+      assert.match(fiveHourGauge, /2h 15m 后重置/);
+
+      // Hero KPIs & pools card expose both remaining windows; monthly quota is absent.
+      const kpiText = await page.innerText("#inline-kpis");
+      assert.match(kpiText, /73(?:\.0)?%/);
+      assert.match(kpiText, /42(?:\.0)?%/);
+      assert.match(kpiText, /每周总额度/);
+      assert.match(kpiText, /5小时限额/);
+      const poolsText = await page.innerText("#pools-card");
+      assert.match(poolsText, /OpenCode Go/);
+      assert.match(poolsText, /73\.00%/);
+      assert.match(poolsText, /42\.00%/);
+      assert.match(poolsText, /3d 4h 后重置/);
+      assert.match(poolsText, /2h 15m 后重置/);
+      assert.doesNotMatch(poolsText, /Monthly|月度|月额度/);
+
+      // Local token analytics remains rendered alongside official quota.
+      await page.waitForSelector("#analytics-card");
+      const analyticsText = await page.innerText("#analytics-card");
+      assert.ok(analyticsText.length > 0);
+      await assertNoHorizontalOverflow(page, "opencode-go overview");
+      assert.deepEqual(errors, [], `OpenCode Go E2E errors:\n${errors.join("\n")}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("renders real exhausted 0% OpenCode Go quota without hiding sidebar percentage", async () => {
+    const { context, page, errors } = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "en",
+        activeProvider: "opencode",
+        opencodeQuota: { weeklyPct: 0, fiveHourPct: 0 },
+      },
+    );
+    try {
+      await page.waitForSelector("#view-overview:not(.hidden)");
+      await page.waitForFunction(
+        () => document.getElementById("prov-pct-opencode")?.textContent?.trim() === "0%",
+      );
+      assert.equal((await page.textContent("#prov-pct-opencode")).trim(), "0%");
+      assert.ok(
+        !(await page.$eval("#prov-pct-opencode", (el) => el.classList.contains("hidden"))),
+      );
+      const gaugeText = await page.innerText("#gauge-card");
+      assert.match(gaugeText, /0%/);
+      assert.match(gaugeText, /Resets in 3d 4h/);
+      const poolsText = await page.innerText("#pools-card");
+      assert.match(poolsText, /0\.00%/);
+      assert.match(poolsText, /Used 100(?:\.00)?%/);
+      assert.deepEqual(errors, [], `OpenCode Go 0% E2E errors:\n${errors.join("\n")}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it("marks cached OpenCode Go quota stale on refresh failure and shows unavailable without fake 0%", async () => {
+    const stalePage = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "zh",
+        activeProvider: "opencode",
+        opencodeQuota: { weeklyPct: 61, fiveHourPct: 27 },
+        staleProviders: {
+          opencode: {
+            last_error: "OpenCode Go quota unavailable: response omitted required Go quota fields.",
+            fetched_at: "2026-01-01T00:00:00Z",
+          },
+        },
+      },
+    );
+    try {
+      await stalePage.page.waitForSelector("#gauge-stale-badge");
+      assert.equal((await stalePage.page.textContent("#prov-pct-opencode")).trim(), "61%");
+      assert.equal((await stalePage.page.textContent("#prov-sub-opencode")).trim(), "旧数据");
+      assert.ok(
+        await stalePage.page.$eval("#prov-pct-opencode", (el) => el.classList.contains("stale")),
+      );
+      assert.match(await stalePage.page.innerText("#gauge-card"), /旧数据/);
+      assert.match(await stalePage.page.innerText("#gauge-card"), /61(?:\.0)?%/);
+      assert.deepEqual(
+        stalePage.errors,
+        [],
+        `OpenCode Go stale E2E errors:\n${stalePage.errors.join("\n")}`,
+      );
+    } finally {
+      await stalePage.context.close();
+    }
+
+    const unavailable = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      { language: "zh", activeProvider: "opencode", opencodeQuota: { unavailable: true } },
+    );
+    try {
+      await unavailable.page.waitForSelector("#view-overview:not(.hidden)");
+      const pctState = await unavailable.page.$eval("#prov-pct-opencode", (el) => ({
+        hidden: el.classList.contains("hidden"),
+        text: el.textContent.trim(),
+      }));
+      assert.equal(pctState.hidden, true, "Unavailable quota must hide sidebar percentage");
+      assert.equal(pctState.text, "");
+      const gaugeText = await unavailable.page.innerText("#gauge-card");
+      assert.doesNotMatch(gaugeText, /0%|0\.0%/);
+      const kpiText = await unavailable.page.innerText("#inline-kpis");
+      assert.match(kpiText, /--/);
+      assert.doesNotMatch(kpiText, /\b0%/);
+      assert.deepEqual(
+        unavailable.errors,
+        [],
+        `OpenCode Go unavailable E2E errors:\n${unavailable.errors.join("\n")}`,
+      );
+    } finally {
+      await unavailable.context.close();
     }
   });
 
@@ -2609,6 +3294,82 @@ describe("VibeBar UI Headless Chromium E2E", () => {
       assert.deepEqual(errors, [], `Retention guidance E2E errors:\n${errors.join("\n")}`);
     } finally {
       await context.close();
+    }
+  });
+
+  it("renders Qoder live Credits quota alongside local analytics and distinguishes Desktop-only offline mode", async () => {
+    const live = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "en",
+        activeProvider: "qoder",
+        qoderQuota: {
+          plan: "Pro",
+          account: "dev@example.com",
+          planPct: 77.5,
+          addonPct: 80,
+          planStatus: "Monthly Plan Credits · 1550/2000 left",
+          addonStatus: "Add-on Credits · 400/500 left",
+          resetsIn: "14d 2h",
+        },
+      },
+    );
+    try {
+      await live.page.waitForSelector("#view-overview:not(.hidden)");
+      await live.page.waitForFunction(
+        () => document.getElementById("prov-pct-qoder")?.textContent?.trim() === "78%",
+      );
+      assert.equal((await live.page.textContent("#prov-sub-qoder")).trim(), "Pro");
+      const kpiText = await live.page.innerText("#inline-kpis");
+      assert.match(kpiText, /Plan Credits/);
+      assert.match(kpiText, /Add-on Credits/);
+      assert.match(kpiText, /77\.5%|78%/);
+      assert.match(kpiText, /80(?:\.0)?%/);
+      const poolsText = await live.page.innerText("#pools-card");
+      assert.match(poolsText, /QODER CREDITS/);
+      assert.match(poolsText, /Monthly Plan Credits · 1550\/2000 left/);
+      assert.match(poolsText, /14d 2h/);
+      assert.match(poolsText, /ADD-ON CREDITS/);
+      await assertNoHorizontalOverflow(live.page, "qoder live credits overview");
+      assert.deepEqual(live.errors, [], `Qoder live credits E2E errors:\n${live.errors.join("\n")}`);
+    } finally {
+      await live.context.close();
+    }
+
+    const desktopOnly = await openPage(
+      "index.html",
+      { width: 984, height: 640 },
+      {
+        language: "zh",
+        activeProvider: "qoder",
+        qoderQuota: { desktopOnly: true },
+      },
+    );
+    try {
+      await desktopOnly.page.waitForSelector("#view-overview:not(.hidden)");
+      const gaugeText = await desktopOnly.page.innerText("#gauge-card");
+      assert.match(gaugeText, /qoder-cn/);
+      assert.match(gaugeText, /qodercli login|qoderclicn login/);
+      assert.doesNotMatch(gaugeText, /旧数据|同步失败/);
+      assert.equal(await desktopOnly.page.$("#gauge-stale-badge"), null);
+
+      await desktopOnly.page.click("#nav-settings");
+      await desktopOnly.page.click("#tab-settings-clis");
+      await desktopOnly.page.waitForSelector("#settings-panel-clis:not(.hidden)");
+      await desktopOnly.page.evaluate(() => {
+        const d = document.getElementById("cli-paths-disclosure");
+        if (d) d.open = true;
+      });
+      const qoderStatus = (await desktopOnly.page.textContent("#cli-status-qoder"))?.trim() || "";
+      assert.match(qoderStatus, /已检测到本地日志（离线统计）/);
+      const dotHasDetected = await desktopOnly.page.$eval("#cli-dot-qoder", (el) =>
+        el.classList.contains("detected"),
+      );
+      assert.equal(dotHasDetected, true);
+      assert.deepEqual(desktopOnly.errors, [], `Qoder desktop-only E2E errors:\n${desktopOnly.errors.join("\n")}`);
+    } finally {
+      await desktopOnly.context.close();
     }
   });
 });

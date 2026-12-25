@@ -26,6 +26,7 @@ pub const PROVIDER_COMMANDCODE: &str = "commandcode";
 pub const PROVIDER_WORKBUDDY: &str = "workbuddy";
 pub const PROVIDER_DOUBAOWORK: &str = "doubaowork";
 pub const PROVIDER_DSH: &str = "dsh";
+pub const PROVIDER_OPENCODE: &str = "opencode";
 pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_ANTIGRAVITY,
     PROVIDER_CODEX,
@@ -40,6 +41,7 @@ pub const ALL_PROVIDERS: &[&str] = &[
     PROVIDER_WORKBUDDY,
     PROVIDER_DOUBAOWORK,
     PROVIDER_DSH,
+    PROVIDER_OPENCODE,
 ];
 
 /// Core global CLIs shown by default on a fresh install; additional providers are
@@ -59,6 +61,8 @@ pub const QUOTA_TRAY_PROVIDERS: &[&str] = &[
     PROVIDER_GROK,
     PROVIDER_KIMI,
     PROVIDER_MINIMAX,
+    PROVIDER_QODER,
+    PROVIDER_OPENCODE,
 ];
 
 pub const TRAY_METRIC_WEEKLY: &str = "weekly";
@@ -81,6 +85,7 @@ pub fn normalize_provider(raw: &str) -> &'static str {
         "trae" | "traecli" | "trae-cli" | "traex" => PROVIDER_TRAE,
         "dsh" | "deepseek" | "deepseek-harness" => PROVIDER_DSH,
         "commandcode" | "command-code" | "cmdc" => PROVIDER_COMMANDCODE,
+        "opencode" | "open-code" | "opencode-desktop" | "opencode-cli" => PROVIDER_OPENCODE,
         _ => PROVIDER_ANTIGRAVITY,
     }
 }
@@ -110,6 +115,10 @@ pub fn sanitize_tray_quota_providers(raw: &[String], hidden_providers: &[String]
             "grok" => Some(PROVIDER_GROK),
             "kimi" => Some(PROVIDER_KIMI),
             "minimax" | "mmx" => Some(PROVIDER_MINIMAX),
+            "qoder" | "qodercli" | "qodercn" | "qoderclicn" | "qoder-cn" => Some(PROVIDER_QODER),
+            "opencode" | "open-code" | "opencode-desktop" | "opencode-cli" => {
+                Some(PROVIDER_OPENCODE)
+            }
             _ => None,
         };
         if let Some(p) = canonical {
@@ -216,6 +225,8 @@ pub struct AppSettings {
     pub custom_commandcode_path: Option<String>,
     /// Optional path to the official DeepSeek Harness CLI.
     pub custom_dsh_path: Option<String>,
+    /// Optional explicit path to the official `opencode` / `opencode-cli` binary.
+    pub custom_opencode_path: Option<String>,
     /// Show compact percentage next to the macOS menu bar icon.
     pub show_tray_title: bool,
     /// Show today's total local token usage (all CLIs) next to the macOS menu bar icon.
@@ -270,6 +281,7 @@ impl Default for AppSettings {
             custom_trae_path: None,
             custom_commandcode_path: None,
             custom_dsh_path: None,
+            custom_opencode_path: None,
             show_tray_title: true,
             show_tray_tokens: false,
             tray_provider: "active".to_string(),
@@ -328,6 +340,7 @@ impl AppSettings {
         self.custom_trae_path = sanitize_optional_path(self.custom_trae_path);
         self.custom_commandcode_path = sanitize_optional_path(self.custom_commandcode_path);
         self.custom_dsh_path = sanitize_optional_path(self.custom_dsh_path);
+        self.custom_opencode_path = sanitize_optional_path(self.custom_opencode_path);
         self.alert_thresholds = sanitize_thresholds(self.alert_thresholds);
         self.update_proxy_mode = normalize_update_proxy_mode(&self.update_proxy_mode).to_string();
         self.update_custom_proxy = sanitize_optional_path(self.update_custom_proxy);
@@ -405,6 +418,7 @@ fn cache_filename_for(provider: &str) -> Option<&'static str> {
         PROVIDER_WORKBUDDY => Some("last-quota-workbuddy.json"),
         PROVIDER_DOUBAOWORK => Some("last-quota-doubaowork.json"),
         PROVIDER_DSH => Some("last-quota-dsh.json"),
+        PROVIDER_OPENCODE => Some("last-quota-opencode.json"),
         _ => None,
     }
 }
@@ -428,6 +442,7 @@ fn token_cache_filename_for(provider_filter: &str) -> &'static str {
         PROVIDER_WORKBUDDY => "last-tokens-workbuddy.json",
         PROVIDER_DOUBAOWORK => "last-tokens-doubaowork.json",
         PROVIDER_DSH => "last-tokens-dsh.json",
+        PROVIDER_OPENCODE => "last-tokens-opencode.json",
         _ => "last-tokens-all.json",
     }
 }
@@ -555,7 +570,9 @@ fn load_cached_snapshot_from_paths(normalized: &str, paths: &[&Path]) -> Option<
         let Ok(raw) = fs::read_to_string(path) else {
             continue;
         };
-        if let Ok(mut snap) = serde_json::from_str::<QuotaSnapshot>(&raw) {
+        // An explicit JSON null marks a sign-out. Do not resurrect a legacy cache.
+        if let Ok(saved) = serde_json::from_str::<Option<QuotaSnapshot>>(&raw) {
+            let mut snap = saved?;
             snap.provider = normalized.to_string();
             snap.cached = true;
             return Some(snap);
@@ -579,6 +596,7 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
         PROVIDER_WORKBUDDY => PROVIDER_WORKBUDDY,
         PROVIDER_DOUBAOWORK => PROVIDER_DOUBAOWORK,
         PROVIDER_DSH => PROVIDER_DSH,
+        PROVIDER_OPENCODE => PROVIDER_OPENCODE,
         _ => return None,
     };
     let file_name = cache_filename_for(normalized)?;
@@ -590,6 +608,11 @@ pub fn load_cached_snapshot_for(provider: &str) -> Option<QuotaSnapshot> {
     } else {
         load_cached_snapshot_from_paths(normalized, &[&path, &fallback_agy_usage])
     }
+}
+
+pub(crate) fn clear_cached_snapshot_for(provider: &str) -> Result<(), String> {
+    let path = cache_path_for(provider).ok_or("Unknown provider")?;
+    write_atomic_json(&path, "null")
 }
 
 pub fn save_cached_snapshot_for(provider: &str, snapshot: &QuotaSnapshot) {
@@ -897,6 +920,7 @@ mod tests {
                 "workbuddy".to_string(),
                 "doubaowork".to_string(),
                 "dsh".to_string(),
+                "opencode".to_string(),
             ],
             ..AppSettings::default()
         }
@@ -915,7 +939,8 @@ mod tests {
                 "commandcode",
                 "workbuddy",
                 "doubaowork",
-                "dsh"
+                "dsh",
+                "opencode"
             ]
         );
         assert_eq!(all_hidden.active_provider, "codex");
@@ -1014,6 +1039,12 @@ mod tests {
         .expect("must recover valid legacy snapshot");
         assert!(snap.cached);
         assert_eq!(snap.plan.as_deref(), Some("Pro"));
+
+        write_atomic_json(&primary_snap, "null").unwrap();
+        assert!(load_cached_snapshot_from_paths(
+            PROVIDER_ANTIGRAVITY,
+            &[&primary_snap, &legacy_snap],
+        ).is_none());
 
         let _ = fs::remove_dir_all(&root);
     }

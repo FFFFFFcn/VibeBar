@@ -143,6 +143,7 @@ impl Roots {
             account: None,
             plan: Some("Local Tokens".into()),
             fetched_at: Utc::now().to_rfc3339(),
+            anonymous_since: None,
             cached: false,
             groups: Vec::new(),
         })
@@ -563,6 +564,10 @@ mod tests {
             .unwrap()
             .write_all(&bytes[cut..])
             .unwrap();
+        let (live, incomplete) = doubaowork_quota::replay_records(desktop);
+        assert!(!incomplete);
+        assert_eq!(live.len(), 1);
+        assert!(!desktop.capture_path.exists());
         doubaowork_quota::refresh(desktop);
         assert_eq!(
             doubaowork_quota::read_captured(&desktop.capture_path)
@@ -574,6 +579,11 @@ mod tests {
         fs::create_dir_all(&mac).unwrap();
         fs::write(mac.join("000001.ldb"), sstable(&value(ts, 75))).unwrap();
         fs::write(mac.join("000002.sst"), sstable(&value(ts, 125))).unwrap();
+        let before_replay = fs::read(&desktop.capture_path).unwrap();
+        let (merged, incomplete) = doubaowork_quota::replay_records(desktop);
+        assert!(!incomplete);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(fs::read(&desktop.capture_path).unwrap(), before_replay);
         let mut bad = wal(&value(ts, 999));
         bad[0] ^= 1;
         fs::write(mac.join("000003.log"), bad).unwrap();

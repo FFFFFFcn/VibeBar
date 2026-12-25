@@ -16,10 +16,10 @@
     "workbuddy",
     "doubaowork",
     "dsh",
+    "opencode",
   ];
   const LOCAL_TOKEN_PROVIDERS = new Set([
     "codebuddy",
-    "qoder",
     "trae",
     "commandcode",
     "workbuddy",
@@ -32,6 +32,8 @@
     "grok",
     "kimi",
     "minimax",
+    "qoder",
+    "opencode",
   ];
   const SETTINGS_TABS = ["general", "menubar", "clis"];
 
@@ -44,6 +46,8 @@
     grok: `<svg viewBox="-1 -1 26 26" width="15" height="15" aria-hidden="true"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" fill="currentColor" fill-rule="evenodd"/></svg>`,
     kimi: `<svg viewBox="-1 -2.5 26 26" width="15" height="15" aria-hidden="true"><path d="M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z" fill="currentColor"/><path d="M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z" fill="currentColor"/></svg>`,
     minimax: `<svg viewBox="-0.8 -0.8 25.6 25.6" width="15" height="15" aria-hidden="true"><path d="M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z" fill="currentColor" fill-rule="nonzero"/></svg>`,
+    qoder: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><g fill="currentColor"><path d="M23.376 14.458v-4.056c0-2.304-1.003-4.154-2.748-5.075L11.612.574l-.046.086-.045.086c1.68.886 2.644 2.673 2.644 4.902v4.056a7.928 7.928 0 01-.014.454l-.005.061c-.005.081-.01.164-.018.245a4.897 4.897 0 01-.011.1l-.01.076c-.008.068-.015.135-.025.203l-.018.113-.01.058a9.99 9.99 0 01-.098.513l-.007.03a7.209 7.209 0 01-.074.294l-.024.086c-.027.099-.056.197-.087.296l-.027.085a9.592 9.592 0 01-.111.323l-.033.085-.018.046c-.032.082-.064.166-.098.248-.019.048-.04.096-.061.145l-.007.017a6 6 0 01-.084.187c-.024.056-.05.11-.077.165-.03.061-.058.122-.089.182a9.423 9.423 0 01-.176.332c-.03.056-.062.111-.094.167-.031.053-.062.108-.095.16-.033.055-.066.11-.101.164-.033.053-.065.104-.1.155-.034.055-.07.107-.111.169l-.099.144a15.193 15.193 0 01-.34.457c-.04.05-.08.102-.121.151l-.107.128-.007.008a6.987 6.987 0 01-.262.298l-.149.16-.116.12a9.562 9.562 0 01-.204.198l-.03.03-.072.069a9.05 9.05 0 01-.263.235l-.025.022-.029.026-.042.035a11.7 11.7 0 01-.22.18l-.07.055-.018.013a8.904 8.904 0 01-.194.146c-.029.02-.057.042-.086.063a7.7 7.7 0 01-.22.152l-.057.04a8.865 8.865 0 01-.293.185l-.062.037a10.424 10.424 0 01-.307.173l-.037.02-.196.103-.108.052-.012.006a6.196 6.196 0 01-.315.143c-.065.028-.13.054-.196.08l-.035.014-.086.034c-.07.026-.143.05-.215.075l-.039.014-.064.023a8.056 8.056 0 01-.323.097l-.63.173a7.285 7.285 0 01-.33.08l-.07.015c-.053.012-.104.023-.157.032l-.065.011-.085.015a2.332 2.332 0 01-.194.027l-.085.01a4.715 4.715 0 01-.16.018l-.034.003a4.861 4.861 0 01-.246.016h-.033a2.714 2.714 0 01-.155.005h-.106a3.384 3.384 0 01-.225-.007H4.86l-.15-.012-.066-.006a5.586 5.586 0 01-.187-.02l-.04-.005a5.14 5.14 0 01-.219-.035l-.054-.01a6.943 6.943 0 01-.347-.082l-.03-.008-.038-.01a5.034 5.034 0 01-.269-.086l-.063-.023a4.216 4.216 0 01-.188-.073l-.071-.031-.016-.007a4.959 4.959 0 01-.16-.074l-.026-.013a.164.164 0 00-.014-.007l-.671-.351.486.486h.016l8.995 4.742.093.048.03.014.02.01c.056.026.111.052.169.076l.016.008.073.032.195.076.022.008a.718.718 0 01.03.012l.014.004a4.693 4.693 0 00.323.1l.027.007c.073.02.147.038.22.055l.018.004.027.006.066.013.088.016c.075.014.15.026.226.038l.042.004c.064.009.128.016.193.022l.126.012.06.003.05.002.098.005c.046.002.094.002.14.003h.12c.05 0 .1-.002.161-.005h.033l.07-.004a6.17 6.17 0 00.184-.014l.033-.003a.753.753 0 00.058-.005l.108-.012.081-.01.08-.01.129-.021.082-.014.071-.012c.054-.01.107-.021.16-.033l.066-.013.059-.013c.096-.022.192-.046.287-.073l.63-.172a7.354 7.354 0 00.397-.122l.04-.015c.075-.025.149-.051.222-.078.032-.011.062-.024.093-.037l.03-.012c.067-.027.135-.054.2-.082l.128-.056.195-.09.021-.01.102-.05c.068-.034.135-.069.202-.105l.037-.02.073-.038c.08-.044.16-.092.24-.139l.026-.015a8.086 8.086 0 00.322-.2l.065-.045 1.98.902a1.748 1.748 0 002.472-1.59v-7.33l.004.004z"/><path d="M11.617.576a3.904 3.904 0 00-.093-.047c-.016-.009-.033-.016-.05-.024a5.854 5.854 0 00-.166-.077l-.09-.04a4.094 4.094 0 00-.194-.074c-.017-.006-.035-.015-.053-.02l-.013-.005a5.18 5.18 0 00-.277-.088l-.07-.019a4.034 4.034 0 00-.219-.053c-.015-.003-.03-.008-.044-.012L10.253.1l-.057-.011a5.177 5.177 0 00-.225-.036L9.928.047a5.972 5.972 0 00-.191-.022L9.669.02a1.33 1.33 0 00-.058-.005L9.515.009a4.058 4.058 0 00-.111-.005C9.354 0 9.304 0 9.254 0h-.109c-.052 0-.106.004-.16.004L8.884.01A5.32 5.32 0 008.7.022l-.083.006h-.008c-.05.005-.1.013-.15.019l-.12.014c-.056.008-.112.018-.169.028-.037.006-.074.011-.11.018a7.054 7.054 0 00-.572.133l-.63.172c-.111.031-.22.064-.33.1-.037.011-.072.025-.108.037a12.91 12.91 0 00-.345.126c-.067.027-.133.054-.2.083l-.128.055a11.916 11.916 0 00-.318.15 7.376 7.376 0 00-.311.163c-.082.045-.16.092-.24.14a9.424 9.424 0 00-.35.218l-.016.01-.06.04a9.242 9.242 0 00-.51.37 12.54 12.54 0 00-.315.254l-.043.034-.01.007-.045.041c-.09.078-.18.158-.268.24l-.106.101c-.07.067-.139.135-.207.204l-.056.054-.063.067-.153.164-.12.133-.148.17c-.024.03-.049.057-.073.086l-.043.053a5.96 5.96 0 00-.123.155l-.118.151c-.04.053-.08.106-.118.16l-.075.101-.038.056-.107.155-.11.164a9.91 9.91 0 00-.168.265c-.012.02-.023.043-.037.063a12.43 12.43 0 00-.192.335l-.09.168c-.019.034-.04.07-.057.105-.011.022-.02.043-.032.065l-.092.188-.08.167a19.15 19.15 0 00-.083.192c-.017.038-.035.076-.05.115-.008.016-.014.034-.021.051-.035.083-.067.167-.1.253l-.051.134c-.04.11-.077.22-.113.33l-.02.057c0 .002 0 .005-.002.007l-.008.026c-.032.1-.06.2-.09.301l-.023.089c-.027.1-.052.2-.075.301l-.007.03a7.63 7.63 0 00-.057.267l-.008.048c-.015.074-.026.148-.038.223L.082 8.4c-.011.078-.02.156-.029.234-.006.051-.013.103-.017.154a6.57 6.57 0 00-.02.26c-.003.044-.007.086-.009.13-.004.128-.007.257-.007.386v4.056c0 1.478.42 2.741 1.138 3.692A4.75 4.75 0 002.73 18.67l9.015 4.753c-1.656-.874-2.728-2.685-2.73-5.051v-4.056c0-.13.004-.26.01-.39.002-.043.006-.085.01-.128.005-.088.01-.174.019-.261l.017-.155c.01-.077.018-.155.029-.234l.026-.164c.013-.074.025-.15.039-.223.02-.105.04-.21.064-.313l.008-.031c.023-.1.048-.201.075-.301l.023-.088c.028-.1.058-.202.09-.302l.008-.025.021-.063c.036-.11.073-.22.113-.33l.052-.134c.031-.085.065-.169.1-.253.022-.056.047-.111.07-.166a13.856 13.856 0 01.164-.358c.03-.063.06-.126.092-.188l.088-.172a9.22 9.22 0 01.187-.338l.096-.164c.034-.057.069-.112.104-.168l.1-.159a10.49 10.49 0 01.567-.786l.123-.155.116-.139c.05-.057.098-.115.148-.171a14.092 14.092 0 01.272-.297 9.706 9.706 0 01.432-.425c.088-.083.177-.163.268-.241l.054-.048a10.08 10.08 0 01.553-.435l.092-.068c.075-.053.15-.105.226-.156.019-.013.038-.028.06-.04a9.18 9.18 0 01.362-.227c.08-.047.16-.094.241-.139l.11-.058a7.643 7.643 0 01.521-.256l.126-.056a7.509 7.509 0 01.546-.208l.107-.037c.11-.036.22-.069.33-.1l.63-.172c.095-.026.191-.05.287-.072l.097-.02c.062-.014.125-.029.187-.04l.114-.018c.055-.01.11-.02.166-.028.04-.006.08-.01.12-.014.053-.007.105-.014.157-.019l.083-.006c.061-.005.123-.01.184-.013.034-.003.067-.003.101-.004l.16-.006h.11a3.187 3.187 0 01.261.008l.153.01.067.007c.064.006.128.013.192.022l.043.005a5.232 5.232 0 01.281.047l.141.03c.073.016.146.035.218.053l.07.019c.094.026.187.055.278.087l.067.025a4.326 4.326 0 01.449.19l.143.072L11.617.576z"/></g></svg>`,
+    opencode: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true"><path d="M15.5 11.5h-7v5h7v-5z" fill="currentColor" fill-opacity="0.45"/><path d="M15.5 7.5h-7v9h7v-9zM19 20H5V4h14v16z" fill="currentColor"/></svg>`,
   };
 
   const IS_WINDOWS =
@@ -219,16 +223,16 @@
       iconSrc: "./icons/qoder-color.svg",
       engineBadge: "Official Qoder CLI",
       engineBadgeZh: "官方 Qoder CLI",
-      poolsBadge: "Local Logs",
-      poolsBadgeZh: "本地日志",
+      poolsBadge: "Official CLI",
+      poolsBadgeZh: "官方 CLI",
       logHint: "~/.qoder-cn/projects · ~/.qoder/projects",
       installCmd: "curl -fsSL https://qoder.com/install | bash",
       installCmdWin: "irm https://qoder.com/install.ps1 | iex",
-      loginCmd: "qodercli",
+      loginCmd: "qodercli login",
       localOnlyDescEn:
-        "Tracked purely offline from ~/.qoder-cn/projects & ~/.qoder/projects (Qoder CN + Global). Reads exact usage when exposed (BYOK / EXPOSE_TOKEN_USAGE) and estimates by content length (cache 0%) when managed models scrub token fields.",
+        "Offline token analytics is active from ~/.qoder-cn/projects & ~/.qoder/projects (Qoder CN + Global Desktop & CLI). This is not an error — run `qodercli login` or `qoderclicn login` to enable live account plan & Credits quota. Reads exact usage when exposed (BYOK / EXPOSE_TOKEN_USAGE) and estimates by content length (cache 0%) when managed models scrub token fields.",
       localOnlyDescZh:
-        "纯离线解析 ~/.qoder-cn/projects 与 ~/.qoder/projects 会话日志（兼容 Qoder CN 与国际版）。BYOK 或开启用量暴露时读取精确值，官方托管模型隐藏字段时按内容长度估算（缓存记为 0%）。",
+        "正在纯离线解析 ~/.qoder-cn/projects 与 ~/.qoder/projects 会话日志（兼容 Qoder CN 与国际版桌面端及 CLI），并非检测异常。如需查看账号套餐与实时 Credits 积分，请在终端运行 `qodercli login` 或 `qoderclicn login`。BYOK 或开启用量暴露时读取精确值，官方托管模型隐藏字段时按内容长度估算（缓存记为 0%）。",
       localOnlySubEn: "Offline logs · Qoder CN & Global",
       localOnlySubZh: "本地日志 · 兼容 Qoder CN",
       customPathKey: "custom_qoder_path",
@@ -286,6 +290,32 @@
       dotId: "cli-dot-dsh",
       statusId: "cli-status-dsh",
       installBtnId: "cli-install-dsh",
+    },
+    opencode: {
+      id: "opencode",
+      name: "OpenCode",
+      shortName: "OpenCode",
+      cliName: "opencode",
+      iconSrc: "./icons/opencode-color.svg",
+      engineBadge: "OpenCode CLI & Desktop",
+      engineBadgeZh: "OpenCode CLI / 桌面端",
+      poolsBadge: "Official CLI",
+      poolsBadgeZh: "官方 CLI",
+      logHint: "~/.local/share/opencode/opencode.db",
+      installCmd: "npm i -g @opencode/cli",
+      installCmdWin: "npm i -g @opencode/cli",
+      loginCmd: "opencode",
+      localOnlyDescEn:
+        "Tracked purely offline from the shared OpenCode CLI & Desktop SQLite store (opencode.db) — input, output, reasoning & cache breakdown on the right.",
+      localOnlyDescZh:
+        "纯离线解析 OpenCode CLI 与桌面端共享的本地 SQLite（opencode.db），按天与模型汇总输入、输出、思考及缓存用量。",
+      localOnlySubEn: "Offline SQLite · CLI & Desktop",
+      localOnlySubZh: "本地数据库 · CLI 与桌面端",
+      customPathKey: "custom_opencode_path",
+      inputId: "opt-opencode-path",
+      dotId: "cli-dot-opencode",
+      statusId: "cli-status-opencode",
+      installBtnId: "cli-install-opencode",
     },
     commandcode: {
       id: "commandcode",
@@ -424,14 +454,18 @@
         kimi: "5-Hour Limit",
         minimax: "5-Hour Pool",
         codebuddy: "Local Logs",
-        qoder: "Local Logs",
+        qoder: "Add-on Credits",
         trae: "Local Logs",
         commandcode: "Local Logs",
         workbuddy: "Local Logs",
         doubaowork: "Input only",
         dsh: "Bonus",
+        opencode: "5-Hour Limit",
       },
       kpiWeekly: "Weekly Pool",
+      kpiPlanCredits: "Plan Credits",
+      kpiAddonCredits: "Add-on Credits",
+      localLogsActive: "Local logs active (offline)",
       kpiTokens: (rangeLabel) => `Tokens (${rangeLabel})`,
       kpiLocalSessions: "Local Sessions",
       kpiTurns: (rangeLabel) => `Turns (${rangeLabel})`,
@@ -447,6 +481,8 @@
       bonusBalance: "Bonus",
       noWallets: "No wallets",
       cliNotFoundDsh: "Install DeepSeek Harness and sign in with a DeepSeek account to check your balance.",
+      cliNotFoundOpencode:
+        "OpenCode CLI and Desktop share the local SQLite store ~/.local/share/opencode/opencode.db. Start an OpenCode session to populate local token stats.",
       apiBalanceChip: "Pay-as-you-go",
       apiBalanceBadge: "PayG",
       apiBalanceDesc: "Pay-as-you-go · Offline token analytics on the right",
@@ -463,6 +499,24 @@
       gaugeWk: "Wk",
       gauge7d: "7D",
       gaugeLeft: "left",
+      historyToday: "Used today",
+      historyTitle: "Daily quota usage",
+      monthlyLabel: "Monthly Limit",
+      historyPeriod: "Last 7 days · 00:00–23:59 local time",
+      historyPoints: (n) => `${n} pp`,
+      historyColumns: ["Day", "Drop (pp)", "Remaining", "First to last", "Samples"],
+      historyNote: "Each day starts at the first reading. Drops add up in percentage points (pp), even after a refill. Gaps between checks can hide usage. Stored only on this device.",
+      historyNoSamples: "No readings",
+      historyBaseline: "One reading",
+      historyUnavailable: "Unavailable",
+      historyNotSaved: "Not saved",
+      historyWriteWarning: "The latest reading could not be saved. Showing the last saved data.",
+      historyLegacy: "Earlier records",
+      quotaPrimary: "Primary",
+      quotaSecondary: "Secondary",
+      quotaDuration: (minutes) => minutes % 60 ? `${minutes} min` : `${minutes / 60} hr`,
+      historyError: "Quota history is unavailable. Check local storage and refresh the quota.",
+      historyClose: "Close quota history",
       resetsIn: (t) => `Resets in ${t}`,
       quotaAvailable: "Quota available · healthy",
       emptyGaugeDesc: (cli) =>
@@ -562,6 +616,7 @@
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
       srcDsh: "DSH",
+      srcOpencode: "OpenCode",
       sessionsCount: (n) => (n === 1 ? "1 session" : `${n} sessions`),
       chartMetricTotal: "Local Tokens",
       planLocalTokens: "Local Tokens",
@@ -851,6 +906,8 @@
         `Native CLI timing · Duration ${lat}${ttft ? ` · TTFT ${ttft}` : ""}${dec ? ` · Decode ${dec}` : ""}${decTps ? ` (Stream ${decTps} tok/s)` : ""}`,
       reqRowTipDecodeExact: (lat, ttft, dec, e2eTps) =>
         `Native streaming decode · Decode ${dec} · TTFT ${ttft} · Total ${lat}${e2eTps ? ` (E2E ${e2eTps} tok/s)` : ""}`,
+      reqRowTipDecodeEst: (lat, ttft, dec, e2eTps) =>
+        `Log-estimated streaming decode · Decode ≈${dec} · TTFT ≈${ttft} · Total ≈${lat}${e2eTps ? ` (E2E ≈${e2eTps} tok/s)` : ""}`,
       reqRowTipDecodeSkipped: (e2eStr) =>
         `Buffered/short thinking or log-estimated timing · No pure stream decode${e2eStr ? ` (E2E ${e2eStr} tok/s)` : ""}`,
       reqRowTipEst: (lat, ttft, calls) =>
@@ -967,14 +1024,18 @@
         kimi: "5小时限额",
         minimax: "5小时额度",
         codebuddy: "本地统计",
-        qoder: "本地统计",
+        qoder: "加油包积分",
         trae: "本地统计",
         commandcode: "本地统计",
         workbuddy: "本地统计",
         doubaowork: "仅输入",
         dsh: "赠金",
+        opencode: "5小时限额",
       },
       kpiWeekly: "每周总额度",
+      kpiPlanCredits: "套餐积分",
+      kpiAddonCredits: "加油包积分",
+      localLogsActive: "已检测到本地日志（离线统计）",
       kpiTokens: (rangeLabel) => `${rangeLabel} 消耗`,
       kpiLocalSessions: "本地会话",
       kpiTurns: (rangeLabel) => `${rangeLabel} 轮次`,
@@ -990,6 +1051,8 @@
       bonusBalance: "赠金余额",
       noWallets: "暂无钱包",
       cliNotFoundDsh: "安装 DeepSeek Harness 并登录 DeepSeek 平台账号即可查询余额。",
+      cliNotFoundOpencode:
+        "OpenCode CLI 与桌面端共享本地 SQLite（~/.local/share/opencode/opencode.db）。使用 OpenCode 开始会话后即可统计本地 Token 用量。",
       apiBalanceChip: "按量计费",
       apiBalanceBadge: "按量",
       apiBalanceDesc: "按量计费 · 右侧实时统计本地 Token 消耗",
@@ -1006,6 +1069,24 @@
       gaugeWk: "周",
       gauge7d: "7天",
       gaugeLeft: "剩余",
+      historyToday: "今日消耗",
+      historyTitle: "每日额度消耗",
+      monthlyLabel: "每月总额度",
+      historyPeriod: "近 7 天 · 本地时间 00:00–23:59",
+      historyPoints: (n) => `${n} 个百分点`,
+      historyColumns: ["日期", "累计下降（百分点）", "剩余额度", "首次至末次采样", "采样次数"],
+      historyNote: "从每天首次采样起累计降幅，回升不抵扣。刷新间隔内可能漏计。数据仅保存在本机。",
+      historyNoSamples: "暂无采样",
+      historyBaseline: "仅采样 1 次",
+      historyUnavailable: "暂不可用",
+      historyNotSaved: "本次未保存",
+      historyWriteWarning: "本次采样未能写入，以下仅显示上次保存的数据。",
+      historyLegacy: "旧版记录",
+      quotaPrimary: "主窗口",
+      quotaSecondary: "次窗口",
+      quotaDuration: (minutes) => minutes % 60 ? `${minutes} 分钟` : `${minutes / 60} 小时`,
+      historyError: "额度记录暂不可用，请检查本机存储后刷新额度。",
+      historyClose: "关闭额度记录",
       resetsIn: (t) => `${t} 后重置`,
       quotaAvailable: "额度充足 · 状态健康",
       emptyGaugeDesc: (cli) =>
@@ -1104,6 +1185,7 @@
       srcTrae: "TRAE",
       srcCommandcode: "CmdCode",
       srcDsh: "DSH",
+      srcOpencode: "OpenCode",
       sessionsCount: (n) => `${n} 个会话`,
       chartMetricTotal: "本地消耗",
       planLocalTokens: "本地 Token",
@@ -1387,6 +1469,8 @@
         `CLI 原生耗时 ${lat}${ttft ? ` · 首字 ${ttft}` : ""}${dec ? ` · 解码 ${dec}` : ""}${decTps ? `（纯流式 ${decTps} tok/s）` : ""}`,
       reqRowTipDecodeExact: (lat, ttft, dec, e2eTps) =>
         `CLI 原生流式解码 · 解码 ${dec} · 首字 ${ttft} · 总耗时 ${lat}${e2eTps ? `（端到端 ${e2eTps} tok/s）` : ""}`,
+      reqRowTipDecodeEst: (lat, ttft, dec, e2eTps) =>
+        `日志估算流式解码 · 解码 ≈${dec} · 首字 ≈${ttft} · 总耗时 ≈${lat}${e2eTps ? `（端到端 ≈${e2eTps} tok/s）` : ""}`,
       reqRowTipDecodeSkipped: (e2eStr) =>
         `工具/短思考缓冲或日志估算计时 · 无纯净流式解码${e2eStr ? `（端到端 ${e2eStr} tok/s）` : ""}`,
       reqRowTipEst: (lat, ttft, calls) =>
@@ -1560,6 +1644,7 @@
     recheckNotFoundUntil: 0,
     recheckNotFoundTimer: null,
     lastCustomTrayProviders: [],
+    quotaHistory: null,
     gaugeWindow: "weekly", // "weekly" | "5h" (weekly prioritized by default)
     tokenScope: "current", // "current" | "all"
     tokenRange: "last_7d", // "today" | "last_7d" | "last_30d" | "last_180d"
@@ -1699,12 +1784,19 @@
   }
 
   function formatCompactPct(v) {
+    if (v == null || v === "" || !Number.isFinite(Number(v))) return "--";
     const n = clampPct(v);
     if (n <= 0) return "0%";
     if (n >= 100) return "100%";
     if (n > 99.9) return "99.9%";
     if (n < 0.1) return "<0.1%";
     return `${n.toFixed(1)}%`;
+  }
+
+  function getWindowRemainingPct(win) {
+    if (!win || win.remaining_percent == null || win.remaining_percent === "") return null;
+    const n = Number(win.remaining_percent);
+    return Number.isFinite(n) ? clampPct(n) : null;
   }
 
   function computeCacheHitRate(totals) {
@@ -2083,6 +2175,7 @@
     if (activePid === "trae") return dict.cliNotFoundTrae;
     if (activePid === "commandcode") return dict.cliNotFoundCommandcode;
     if (activePid === "dsh") return dict.cliNotFoundDsh;
+    if (activePid === "opencode") return dict.cliNotFoundOpencode;
     return dict.cliNotFoundInstall(meta.name, meta.loginCmd);
   }
 
@@ -2405,7 +2498,8 @@
       snap.source === "official_qoder_cli_local" ||
       snap.source === "official_trae_cli_local" ||
       snap.source === "official_commandcode_cli_local" ||
-      snap.source === "official_dsh_cli_local"
+      snap.source === "official_dsh_cli_local" ||
+      snap.source === "official_opencode_cli_local"
     );
   }
 
@@ -2441,6 +2535,7 @@
     }
     if (providerId === "codex") {
       return (
+        snapshot.groups.find((g) => g.pool_id?.toLowerCase() === "codex") ||
         snapshot.groups.find((g) =>
           (g.name || "").toLowerCase().includes("codex")
         ) || snapshot.groups[0]
@@ -2473,6 +2568,14 @@
         snapshot.groups.find((g) =>
           (g.name || "").toLowerCase().includes("general")
         ) || snapshot.groups[0]
+      );
+    }
+    if (providerId === "qoder") {
+      return (
+        snapshot.groups.find((g) => {
+          const n = (g.name || "").toLowerCase();
+          return n.includes("qoder") || n.includes("plan");
+        }) || snapshot.groups[0]
       );
     }
     return snapshot.groups[0];
@@ -2520,21 +2623,23 @@
     if (!primary) return null;
     // Weekly remaining quota is primary across the top bar and sidebar agent cards;
     // fall back to 5-hour window only when a provider has no weekly pool.
-    const win = primary.weekly || primary.five_hour;
+    const weeklyPct = getWindowRemainingPct(primary.weekly);
+    const fivePct = getWindowRemainingPct(primary.five_hour);
+    const win = weeklyPct != null ? primary.weekly : fivePct != null ? primary.five_hour : null;
     if (!win) return null;
-    const pct = clampPct(win.remaining_percent);
+    const pct = getWindowRemainingPct(win);
     return {
       text: `${Math.round(pct)}%`,
       pct,
       low: pct <= 35,
       isApi: false,
-      windowKind: primary.weekly ? "weekly" : "5h",
+      windowKind: quotaHistoryKind(pState.provider, weeklyPct != null ? "weekly" : "five_hour", win),
     };
   }
 
   function getScanPathHint() {
     if (state.tokenScope === "all") {
-      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions";
+      return "~/.gemini · ~/.codex · ~/.claude · ~/.grok · ~/.kimi-code · ~/.minimax · ~/.codebuddy · ~/.qoder / ~/.qoder-cn · ~/.trae/cli · ~/.commandcode · ~/.workbuddy · DoubaoWork · ~/.dsh/sessions · ~/.local/share/opencode/opencode.db";
     }
     return getProviderMeta(getActiveProvider()).logHint;
   }
@@ -2607,6 +2712,7 @@
     if (s === "workbuddy") return "WorkBuddy";
     if (s === "doubaowork") return t().srcDoubaowork;
     if (s === "dsh") return "DSH";
+    if (s === "opencode") return "OpenCode";
     return s || "";
   }
 
@@ -2822,6 +2928,7 @@
     });
     setPlaceholder("opt-commandcode-path", dict.cliPathPlaceholder("command-code"));
     setPlaceholder("opt-dsh-path", dict.cliPathPlaceholder("dsh"));
+    setPlaceholder("opt-opencode-path", dict.cliPathPlaceholder("opencode"));
     setText("btn-save-paths", dict.saveBtn);
     setText("btn-back", dict.backBtn);
     setText("btn-quit", dict.quitBtn);
@@ -3107,17 +3214,24 @@
           subEl.textContent = dict.kpiStale;
         } else if (pState?.snapshot?.balance) {
           subEl.textContent = getBalanceInfo(pState.snapshot)?.amount || dict.apiBalanceChip;
-        } else if (isLocalTokenOnlyMode(pState?.snapshot) && pid === "dsh") {
-          subEl.textContent = dict.obsidianLocalOnly;
+        } else if (isLocalTokenOnlyMode(pState?.snapshot) && (pid === "dsh" || pid === "opencode" || pid === "qoder")) {
+          if (
+            pid === "qoder" &&
+            planInfo &&
+            !/^local\s+tokens$/i.test(String(pState?.snapshot?.plan || "").trim())
+          ) {
+            subEl.textContent = planInfo.label;
+          } else {
+            subEl.textContent = dict.obsidianLocalOnly;
+          }
         } else if (planInfo) {
           subEl.textContent = planInfo.label;
         } else if (!detected) {
           subEl.textContent = getProviderMeta(pid).desktop ? dict.cliNotDetected : dict.sidebarNotInstalledSub;
         } else if (summary) {
-          subEl.textContent =
-            summary.windowKind === "5h"
-              ? dict.sidebarFiveHourSub
-              : dict.sidebarWeeklySub;
+          subEl.textContent = summary.windowKind === "five_hour" ? dict.sidebarFiveHourSub
+            : summary.windowKind === "weekly" || !summary.windowKind ? dict.sidebarWeeklySub
+            : quotaWindowLabel(summary.windowKind);
         } else {
           subEl.textContent = dict.sidebarUncheckedSub;
         }
@@ -3331,8 +3445,8 @@
       : meta.engineBadge;
 
     // 3 inline KPIs on the right (Weekly first, 5-Hour second, Tokens third)
-    const fivePct = primary?.five_hour?.remaining_percent;
-    const wkPct = primary?.weekly?.remaining_percent;
+    const fivePct = getWindowRemainingPct(primary?.five_hour);
+    const wkPct = getWindowRemainingPct(primary?.weekly);
     const rangeData = getActiveRangeData();
     const totals = getSourceTotals(rangeData);
     const balInfo = getBalanceInfo(effectiveSnap);
@@ -3450,14 +3564,55 @@
       slot1ValRowHtml = quotaLoading
         ? `<span class="skel kpi-val-skel"></span><span class="skel skel-pill kpi-badge-skel"></span>`
         : `<span class="kpi-val">${escapeHtml(wkVal)}</span>${wkBadge}`;
-      slot1Label = dict.kpiWeekly;
+      const longKind = quotaHistoryKind(activePid, "weekly", primary?.weekly);
+      slot1Label = longKind === "weekly" ? dict.kpiWeekly : quotaWindowLabel(longKind);
 
-      slot2ValRowHtml = quotaLoading
-        ? `<span class="skel kpi-val-skel"></span>`
-        : `<span class="kpi-val">${escapeHtml(fiveVal)}</span>${fiveBadge}`;
-      slot2Label = isMinimaxNo5h
-        ? dict.noFiveHourLimit
-        : (dict.kpiFiveHour && dict.kpiFiveHour[activePid]) || "5-Hour";
+      if (activePid === "qoder" && fivePct == null) {
+        const addonGroup = (effectiveSnap?.groups || []).find((g) =>
+          /add-?on/i.test(g.name || "")
+        );
+        const addonPct = addonGroup
+          ? getWindowRemainingPct(addonGroup.weekly || addonGroup.five_hour)
+          : null;
+        if (addonPct != null) {
+          const addonBadge =
+            wkPct == null
+              ? isStaleCached
+                ? `<span class="kpi-badge stale" title="${escapeHtml(staleTitle)}">${escapeHtml(dict.kpiStale)}</span>`
+                : addonPct <= 5
+                  ? `<span class="kpi-badge critical">${escapeHtml(dict.kpiCritical)}</span>`
+                  : `<span class="kpi-badge ${addonPct > Math.max(35, maxAlertThreshold) ? "ok" : ""}">${
+                      escapeHtml(addonPct > Math.max(35, maxAlertThreshold) ? dict.kpiHealthy : dict.kpiLow)
+                    }</span>`
+              : !isStaleCached && addonPct <= maxAlertThreshold
+                ? `<span class="kpi-badge ${addonPct <= 5 ? "critical" : ""}">${escapeHtml(
+                    addonPct <= 5 ? dict.kpiCritical : dict.kpiLow
+                  )}</span>`
+                : "";
+          slot2ValRowHtml = quotaLoading
+            ? `<span class="skel kpi-val-skel"></span>`
+            : `<span class="kpi-val">${escapeHtml(formatCompactPct(addonPct))}</span>${addonBadge}`;
+          slot2Label = dict.kpiAddonCredits;
+        } else {
+          const localSessions = state.tokenReport
+            ? getProviderSessionCount(state.tokenReport, activePid)
+            : null;
+          slot2ValRowHtml = tokenLoading
+            ? `<span class="skel kpi-val-skel"></span>`
+            : `<span class="kpi-val">${escapeHtml(
+                localSessions != null ? String(localSessions) : activeScanning ? "…" : "--"
+              )}</span>`;
+          slot2Label = dict.kpiLocalSessions;
+        }
+      } else {
+        slot2ValRowHtml = quotaLoading
+          ? `<span class="skel kpi-val-skel"></span>`
+          : `<span class="kpi-val">${escapeHtml(fiveVal)}</span>${fiveBadge}`;
+        const shortKind = quotaHistoryKind(activePid, "five_hour", primary?.five_hour);
+        slot2Label = isMinimaxNo5h
+          ? dict.noFiveHourLimit
+          : shortKind === "five_hour" ? dict.kpiFiveHour?.[activePid] || "5-Hour" : quotaWindowLabel(shortKind);
+      }
     }
 
     const tokValRowHtml = tokenLoading
@@ -3546,7 +3701,195 @@
     `;
   }
 
+  // Mirror window_key in quota_history.rs. Slots can change when a CLI omits a window.
+  function quotaHistoryKind(provider, kind, win) {
+    if (kind === "weekly" && provider === "kimi" && win?.status_text?.startsWith("Monthly")) return "monthly";
+    if (kind === "weekly" && provider === "qoder") return "credits";
+    const minutes = win?.window_minutes;
+    if (win?.window_role) return minutes ? `${win.window_role}_${minutes}` : win.window_role;
+    if (Number.isInteger(minutes) && minutes > 0) {
+      if (minutes === 300) return "five_hour";
+      if (minutes === 10080) return "weekly";
+      return `duration_${minutes}`;
+    }
+    return kind;
+  }
+
+  function quotaWindowLabel(kind, compact = false) {
+    const dict = t();
+    if (kind === "monthly") return dict.monthlyLabel;
+    if (kind === "weekly") return compact ? dict.gaugeWk : dict.weeklyLabel;
+    if (kind === "five_hour") return compact ? dict.gauge5h : dict.fiveHourLabel;
+    if (kind === "credits") return dict.kpiPlanCredits;
+    const [role, duration] = kind.split("_");
+    const label = role === "primary" ? dict.quotaPrimary : role === "secondary" ? dict.quotaSecondary : "";
+    const minutes = Number(duration);
+    if (!minutes || (label && compact)) return label;
+    if (compact) return minutes % 60 ? `${minutes}m` : `${minutes / 60}H`;
+    return label ? `${label} · ${dict.quotaDuration(minutes)}` : dict.quotaDuration(minutes);
+  }
+
+  function quotaPoolId(group) {
+    return group.pool_id || group.name.trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
+  function quotaHistoryButton(kind = "") {
+    const dict = t();
+    return `<button type="button" id="btn-quota-history" aria-haspopup="dialog" aria-controls="quota-history"
+      title="${escapeHtml(dict.historyTitle)}" data-window="${escapeHtml(kind)}">
+      ${kind ? `<span>${escapeHtml(dict.historyToday)}</span>` : ""}<strong>…</strong>
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+        <path d="m4.5 2.5 3.5 3.5-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>`;
+  }
+
+  function quotaPoints(value) {
+    // A quota can refill multiple times per day. Never cap this value at 100.
+    const rounded = Number(value.toFixed(2));
+    return value > 0 && rounded === 0 ? "<0.01" : String(rounded);
+  }
+
+  function renderQuotaHistory() {
+    const history = state.quotaHistory;
+    const button = $("btn-quota-history");
+    if (!history || !button) return;
+    const dict = t();
+    const { rows, day, error, writeFailed, provider, primary } = history;
+    const matches = (row, key) => key && row.pool_id === key.pool_id && row.window === key.window
+      && (row.schema_version === 1) === (key.schema_version === 1);
+    const today = rows?.find((row) => row.day === day && matches(row, primary));
+    const value = error ? dict.historyUnavailable
+      : !rows ? "…"
+      : !today ? dict.historyNoSamples
+      : today.samples < 2 ? dict.historyBaseline
+      : dict.historyPoints(quotaPoints(today.drop_points));
+    button.querySelector("strong").textContent = writeFailed ? dict.historyNotSaved : primary ? value : dict.historyTitle;
+    button.classList.toggle("is-stale", !!writeFailed);
+
+    if (!$("quota-history").open) return;
+    $("quota-history-title").textContent = dict.historyTitle;
+    $("quota-history-period").textContent = getProviderMeta(provider).name + " · " + dict.historyPeriod;
+    $("quota-history-note").textContent = dict.historyNote;
+    const warning = $("quota-history-warning");
+    warning.hidden = !writeFailed;
+    warning.textContent = writeFailed ? dict.historyWriteWarning : "";
+    $("quota-history-close").setAttribute("aria-label", dict.historyClose);
+    const select = $("quota-history-pool");
+    select.setAttribute("aria-label", dict.poolsCardTitle);
+    const options = [];
+    const add = (key) => {
+      if (!options.some((item) => matches(item, key))) options.push(key);
+    };
+    for (const group of getActiveProviderState().snapshot.groups) {
+      for (const kind of ["weekly", "five_hour"]) {
+        const win = group[kind];
+        if (getWindowRemainingPct(win) == null || win.status_text === "Unlimited") continue;
+        add({ pool: group.name, pool_id: quotaPoolId(group), window: quotaHistoryKind(provider, kind, win) });
+      }
+    }
+    // Keep pools visible if a later probe temporarily omits them.
+    for (const row of rows || []) add(row);
+    const selected = history.selected || primary;
+    select.replaceChildren(...options.map(({ pool, window, schema_version }) => {
+      const label = provider === "qoder" ? pool : `${pool} · ${quotaWindowLabel(window)}`;
+      return new Option(schema_version === 1 ? `${label} · ${dict.historyLegacy}` : label);
+    }));
+    select.hidden = !options.length;
+    select.selectedIndex = Math.max(0, options.findIndex((item) => matches(item, selected)));
+    select.onchange = () => {
+      history.selected = options[select.selectedIndex];
+      renderQuotaHistory();
+    };
+    const data = $("quota-history-data");
+    if (!rows) {
+      data.textContent = error ? dict.historyError : "…";
+      return;
+    }
+    const series = rows.filter((row) => matches(row, options[select.selectedIndex]));
+    const peak = Math.max(0.01, ...series.map((row) => row.drop_points));
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(day + "T12:00:00");
+      date.setDate(date.getDate() - index);
+      const key = getLocalTodayYmd(date);
+      const row = series.find((item) => item.day === key);
+      const label = index ? key.slice(5).replace("-", "/") : dict.rangeToday;
+      if (!row) {
+        return `<tr class="no-samples"><th scope="row">${label}</th><td colspan="4">${dict.historyNoSamples}</td></tr>`;
+      }
+      const single = row.samples < 2;
+      const span = single ? row.first_time : `${row.first_time} – ${row.last_time}`;
+      const remaining = single ? `${quotaPoints(row.first_remaining)}%`
+        : `${quotaPoints(row.first_remaining)}% → ${quotaPoints(row.last_remaining)}%`;
+      const drop = single ? dict.historyBaseline : quotaPoints(row.drop_points);
+      return `<tr>
+        <th scope="row">${label}</th>
+        <td><div class="quota-drop">
+          ${single ? "" : `<span aria-hidden="true"><i style="width:${100 * row.drop_points / peak}%"></i></span>`}
+          <strong>${escapeHtml(drop)}</strong>
+        </div></td>
+        <td>${escapeHtml(remaining)}</td>
+        <td>${escapeHtml(span)}</td>
+        <td>${escapeHtml(row.samples)}</td>
+      </tr>`;
+    });
+    data.innerHTML = `<table>
+      <thead><tr>${dict.historyColumns.map((label) => `<th scope="col">${escapeHtml(label)}</th>`).join("")}</tr></thead>
+      <tbody>${days.join("")}</tbody>
+    </table>`;
+  }
+
+  async function syncQuotaHistory(force = false) {
+    const button = $("btn-quota-history");
+    const dialog = $("quota-history");
+    if (!button) {
+      if (dialog.open) dialog.close();
+      state.quotaHistory = null;
+      return;
+    }
+    const provider = getActiveProvider();
+    const snap = getActiveProviderState().snapshot;
+    const plan = provider === "kimi" || provider === "minimax" ? null : snap.plan;
+    const scope = JSON.stringify([provider, snap.account, plan, snap.anonymous_since]);
+    const day = getLocalTodayYmd();
+    const prev = state.quotaHistory;
+    const primary = button.dataset.window
+      ? { pool_id: quotaPoolId(getPrimaryGroup(snap)), window: button.dataset.window }
+      : null;
+    if (scope !== prev?.scope && dialog.open) dialog.close();
+    if (!force && prev?.scope === scope && prev.day === day && prev.fetchedAt === snap.fetched_at) {
+      prev.primary = primary;
+      renderQuotaHistory();
+      return;
+    }
+    const history = {
+      scope, day, provider, primary, fetchedAt: snap.fetched_at,
+      selected: dialog.open ? prev?.selected : null,
+    };
+    state.quotaHistory = history;
+    renderQuotaHistory();
+    try {
+      const result = await invoke("get_quota_history", { provider });
+      history.rows = result.rows;
+      history.writeFailed = result.write_failed;
+    } catch {
+      history.error = true;
+    }
+    if (history === state.quotaHistory) renderQuotaHistory();
+  }
+
+  function checkQuotaHistoryDay() {
+    if (state.quotaHistory && state.quotaHistory.day !== getLocalTodayYmd()) {
+      syncQuotaHistory();
+    }
+  }
+
   function renderGaugeCard(view) {
+    renderGaugeContents(view);
+    syncQuotaHistory();
+  }
+
+  function renderGaugeContents(view) {
     if (state.gaugeAnimFrame) {
       cancelAnimationFrame(state.gaugeAnimFrame);
       state.gaugeAnimFrame = null;
@@ -3608,12 +3951,19 @@
       const isBalance = !!balInfo;
       const isTeam = isTeamNoPersonalQuota(snap);
       const isLocalOnly = isLocalTokenOnlyMode(snap);
+      const rawLocalPlan = String(snap?.plan || "").trim();
+      const hasNamedLocalPlan =
+        rawLocalPlan && !/^local\s+tokens$/i.test(rawLocalPlan);
       const planLabel = isBalance
         ? dict.apiBalanceChip
         : isLocalOnly
-          ? snap?.cli_version
-            ? `v${snap.cli_version}`
-            : dict.obsidianLocalOnly
+          ? hasNamedLocalPlan
+            ? snap?.cli_version
+              ? `${rawLocalPlan} · v${snap.cli_version}`
+              : rawLocalPlan
+            : snap?.cli_version
+              ? `v${snap.cli_version}`
+              : dict.obsidianLocalOnly
           : String(snap?.plan || (isTeam ? "Team" : "API Key")).trim() ||
             (isTeam ? "Team" : "API Key");
       const stateTitle = isBalance
@@ -3805,34 +4155,68 @@
     }
 
     // Case 4: Live/cached quota available (handles dual-window & single-window cleanly; weekly first)
-    const has5h = !!primary.five_hour;
-    const hasWk = !!primary.weekly;
-    const effectiveWindow = getEffectiveGaugeWindow(primary);
+    const has5h = getWindowRemainingPct(primary.five_hour) != null;
+    const hasWk = getWindowRemainingPct(primary.weekly) != null;
+
+    if (!has5h && !hasWk) {
+      state.lastGaugePct = null;
+      card.innerHTML = `
+        <div class="card-head">
+          <h2 class="card-title">${escapeHtml(dict.gaugeTitle)}</h2>
+          <span class="chip-muted">${escapeHtml(dict.obsidianZeroOauth)}</span>
+        </div>
+        <div class="gauge-empty">
+          ${buildSegmentedGaugeSvg(0)}
+          <p class="gauge-empty-sub">${escapeHtml(dict.emptyGaugeDesc(meta.cliName))}</p>
+          <button type="button" class="pill-btn-accent" id="btn-inline-check">
+            ${escapeHtml(dict.checkQuotaBtn)}
+          </button>
+        </div>
+        ${quotaHistoryButton()}
+      `;
+      const btn = $("btn-inline-check");
+      if (btn) btn.addEventListener("click", () => handleManualRefresh());
+      return;
+    }
+
+    const effectiveWindow =
+      state.gaugeWindow === "weekly"
+        ? hasWk
+          ? "weekly"
+          : "5h"
+        : has5h
+          ? "5h"
+          : "weekly";
 
     const win =
       effectiveWindow === "weekly"
         ? primary.weekly || primary.five_hour
         : primary.five_hour || primary.weekly;
-    const pct = win ? clampPct(win.remaining_percent) : 0;
+    const pct = getWindowRemainingPct(win) ?? 0;
     const resetText = formatWindowResetText(win);
-
+    const historyKind = win.status_text === "Unlimited" ? ""
+      : quotaHistoryKind(activePid, effectiveWindow === "weekly" ? "weekly" : "five_hour", win);
     const prevPct = state.lastGaugePct;
     const shouldAnimateGauge =
       prevPct != null && Math.abs(pct - prevPct) >= 0.05 && !prefersReducedMotion();
 
+    const longKind = quotaHistoryKind(activePid, "weekly", primary.weekly);
+    const shortKind = quotaHistoryKind(activePid, "five_hour", primary.five_hour);
     let windowControlHtml = "";
     if (has5h && hasWk) {
       windowControlHtml = `
         <div class="gauge-toggle" role="radiogroup">
           <span class="seg-thumb" aria-hidden="true"></span>
-          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "weekly" ? "active" : ""}" data-gw="weekly">${escapeHtml(dict.gaugeWk)}</button>
-          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(dict.gauge5h)}</button>
+          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "weekly" ? "active" : ""}" data-gw="weekly">${escapeHtml(quotaWindowLabel(longKind, true))}</button>
+          <button type="button" class="gauge-toggle-btn ${effectiveWindow === "5h" ? "active" : ""}" data-gw="5h">${escapeHtml(quotaWindowLabel(shortKind, true))}</button>
         </div>
       `;
     } else if (hasWk) {
-      windowControlHtml = `<span class="chip-muted">${escapeHtml(dict.gauge7d)}</span>`;
+      windowControlHtml = `<span class="chip-muted">${escapeHtml(
+        activePid === "qoder" ? primary.models?.[0] || dict.kpiPlanCredits : longKind === "weekly" ? dict.gauge7d : quotaWindowLabel(longKind, true)
+      )}</span>`;
     } else if (has5h) {
-      windowControlHtml = `<span class="chip-muted">${escapeHtml(dict.gauge5h)}</span>`;
+      windowControlHtml = `<span class="chip-muted">${escapeHtml(quotaWindowLabel(shortKind, true))}</span>`;
     }
 
     const isStaleCached = isProviderQuotaStale(pState);
@@ -3875,6 +4259,7 @@
       </div>
 
       ${footPillHtml}
+      ${quotaHistoryButton(historyKind)}
     `;
 
     // Sync spring sliding thumb on [Weekly | 5H] toggle
@@ -3965,11 +4350,14 @@
     const poolRows = groups.slice(0, 2).map((g) => {
       const shortName = shortenPoolName(g.name, activePid);
       const vals = [];
-      if (g.weekly) {
-        vals.push(`<span>W ${escapeHtml(formatCompactPct(g.weekly.remaining_percent))}</span>`);
+      if (g.weekly && getWindowRemainingPct(g.weekly) != null) {
+        const kind = quotaHistoryKind(activePid, "weekly", g.weekly);
+        const label = kind === "weekly" ? "W" : kind === "monthly" ? "M" : kind === "credits" ? "" : quotaWindowLabel(kind, true);
+        vals.push(`<span>${escapeHtml(label)} ${escapeHtml(formatCompactPct(g.weekly.remaining_percent))}</span>`);
       }
-      if (g.five_hour) {
-        vals.push(`<span>5H ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
+      if (g.five_hour && getWindowRemainingPct(g.five_hour) != null) {
+        const label = quotaWindowLabel(quotaHistoryKind(activePid, "five_hour", g.five_hour), true);
+        vals.push(`<span>${escapeHtml(label)} ${escapeHtml(formatCompactPct(g.five_hour.remaining_percent))}</span>`);
       }
       const valsHtml = vals.length
         ? vals.join(`<span class="obsidian-pool-dim">·</span>`)
@@ -4093,8 +4481,7 @@
     return niceNorm * mag * 3;
   }
 
-  function getLocalTodayYmd() {
-    const now = new Date();
+  function getLocalTodayYmd(now = new Date()) {
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     const d = String(now.getDate()).padStart(2, "0");
@@ -4524,6 +4911,7 @@
         { key: "workbuddy", label: dict.srcWorkbuddy },
         { key: "doubaowork", label: dict.srcDoubaowork },
         { key: "dsh", label: dict.srcDsh },
+        { key: "opencode", label: dict.srcOpencode },
       ];
       return `
         <div class="source-tabs" role="tablist">
@@ -5355,12 +5743,18 @@
     });
   }
 
-  function renderHatchedQuotaBar(label, win, isAccent) {
+  function renderHatchedQuotaBar(label, win, isAccent, extraSub = "") {
     const dict = t();
     if (!win) return "";
-    const pct = clampPct(win.remaining_percent);
+    const pctVal = getWindowRemainingPct(win);
+    if (pctVal == null) return "";
+    const pct = pctVal;
     const used = Math.max(0, 100 - pct).toFixed(2);
     const resetText = formatWindowResetText(win);
+    const leftText = extraSub
+      ? `${dict.usedPrefix(used)} · ${extraSub}`
+      : dict.usedPrefix(used);
+    const leftTitleAttr = extraSub ? ` title="${escapeHtml(leftText)}"` : "";
     return `
       <div class="hatched-bar-block">
         <div class="hatched-bar-top">
@@ -5371,7 +5765,7 @@
           <div class="hatched-fill ${isAccent ? "accent" : ""}" style="width:${pct.toFixed(2)}%"></div>
         </div>
         <div class="hatched-bar-sub">
-          <span>${escapeHtml(dict.usedPrefix(used))}</span>
+          <span${leftTitleAttr}>${escapeHtml(leftText)}</span>
           <span>${escapeHtml(resetText)}</span>
         </div>
       </div>
@@ -5524,12 +5918,19 @@
         const isBalance = !!balInfo;
         const isTeam = isTeamNoPersonalQuota(snap);
         const isLocalOnly = isLocalTokenOnlyMode(snap);
+        const rawLocalPlan = String(snap?.plan || "").trim();
+        const hasNamedLocalPlan =
+          rawLocalPlan && !/^local\s+tokens$/i.test(rawLocalPlan);
         const planLabel = isBalance
           ? dict.apiBalanceChip
           : isLocalOnly
-            ? snap?.cli_version
-              ? `v${snap.cli_version}`
-              : dict.obsidianLocalOnly
+            ? hasNamedLocalPlan
+              ? snap?.cli_version
+                ? `${rawLocalPlan} · v${snap.cli_version}`
+                : rawLocalPlan
+              : snap?.cli_version
+                ? `v${snap.cli_version}`
+                : dict.obsidianLocalOnly
             : String(snap?.plan || (isTeam ? "Team" : "API Key")).trim() ||
               (isTeam ? "Team" : "API Key");
         const stateTitle = isBalance
@@ -5666,8 +6067,21 @@
                   }
                 </div>
                 ${modelsLine ? `<div class="pool-models-list">${escapeHtml(modelsLine)}</div>` : ""}
-                ${renderHatchedQuotaBar(dict.weeklyLabel, g.weekly, idx === 0)}
-                ${renderHatchedQuotaBar(dict.fiveHourLabel, g.five_hour, idx === 0 && !hasWk)}
+                ${renderHatchedQuotaBar(
+                  activePid === "qoder"
+                    ? g.name === "ADD-ON CREDITS"
+                      ? dict.kpiAddonCredits
+                      : g.name === "ORG RESOURCE PACKAGE"
+                        ? g.models?.[0] || dict.kpiPlanCredits
+                        : dict.kpiPlanCredits
+                    : quotaWindowLabel(quotaHistoryKind(activePid, "weekly", g.weekly)),
+                  g.weekly,
+                  idx === 0,
+                  activePid === "qoder" && !!g.weekly?.resets_in
+                    ? String(g.weekly?.status_text || "").trim()
+                    : ""
+                )}
+                ${renderHatchedQuotaBar(quotaWindowLabel(quotaHistoryKind(activePid, "five_hour", g.five_hour)), g.five_hour, idx === 0 && !hasWk)}
               </div>
             `;
           })
@@ -6304,14 +6718,20 @@
       ) {
         input.value = customPath;
       }
+      const hasLocalLogsOnly =
+        !pState?.detected_path && isLocalTokenOnlyMode(pState?.snapshot);
       if (dot) {
         dot.className = "prov-dot";
-        dot.classList.add(pState?.detected_path ? "detected" : "missing");
+        dot.classList.add(pState?.detected_path || hasLocalLogsOnly ? "detected" : "missing");
       }
       if (statusEl) {
         if (pState?.detected_path) {
           statusEl.textContent = pState.detected_path;
           statusEl.title = pState.detected_path;
+          statusEl.classList.add("found");
+        } else if (hasLocalLogsOnly) {
+          statusEl.textContent = dict.localLogsActive;
+          statusEl.title = meta.logHint;
           statusEl.classList.add("found");
         } else {
           statusEl.textContent = dict.cliNotDetected;
@@ -7171,6 +7591,8 @@
       pState?.detected_path || "",
       pState?.last_error || "",
       pState?.snapshot?.fetched_at || "",
+      pState?.snapshot?.account || "",
+      pState?.snapshot?.anonymous_since || "",
       pState?.snapshot?.plan || "",
       pState?.snapshot?.groups || null,
     ]);
@@ -7334,7 +7756,7 @@
     const s = view?.settings || {};
     const u = state.updateStatus;
 
-    const curVer = u?.current_version || "0.1.17";
+    const curVer = u?.current_version || "0.1.20";
     const versionBadge = $("badge-update-version");
     const hasAvailableVersion = !!u?.available_version;
     const hasUpdate =
@@ -8418,6 +8840,8 @@
   function speedBadgeInfoForMode(mode, prec, dict) {
     if (mode === "decode") {
       if (prec === "exact") return { cls: "exact", text: dict.reqPrecNativeStream };
+      if (prec === "estimated") return { cls: "estimated", text: dict.reqPrecEstimated };
+      if (prec === "mixed") return { cls: "mixed", text: dict.reqPrecWithEst };
       return { cls: "none", text: dict.reqPrecNoStream };
     }
     if (prec === "exact") return { cls: "exact", text: dict.reqPrecNativeTiming };
@@ -8461,13 +8885,13 @@
     const tpsStr = s ? formatTpsNum(s.tps) : null;
     const tpsPrec = s?.tps_precision || "none";
     const tpsBadge = speedBadgeInfoForMode(mode, tpsPrec, dict);
-    const tpsApprox = !isDecodeMode && tpsStr && tpsPrec === "estimated" ? "≈" : "";
+    const tpsApprox = tpsStr && tpsPrec === "estimated" ? "≈" : "";
     const sliceTag = activeSliceTagLabel(dict);
 
     const speedTipParts = [];
     if (isDecodeMode) {
       if (tpsStr) {
-        speedTipParts.push(dict.reqSpeedTipDecode(tpsStr, s?.decode_speed_samples ?? s?.speed_samples ?? 0));
+        speedTipParts.push(dict.reqSpeedTipDecode(`${tpsApprox}${tpsStr}`, s?.decode_speed_samples ?? s?.speed_samples ?? 0));
       }
       if (s?.e2e_tps != null && (s.e2e_speed_samples || 0) > 0) {
         speedTipParts.push(dict.reqSpeedTipE2e(formatTpsNum(s.e2e_tps), s.e2e_speed_samples));
@@ -8671,7 +9095,7 @@
         const y = svgH - padBot - h;
         const isExact =
           metric === "tps"
-            ? mode === "decode" || b.tps_precision === "exact" || b.tps_precision === "mixed"
+            ? b.tps_precision === "exact" || b.tps_precision === "mixed"
             : b.ttft_precision === "exact" || b.ttft_precision === "mixed";
         const fill =
           metric === "tps"
@@ -8739,7 +9163,7 @@
         const ttftTxt = formatSecFromMs(b.ttft_p50_ms);
         const parts = [b.label];
         if (tpsTxt) {
-          parts.push(`${mode !== "decode" && b.tps_precision === "estimated" ? "≈" : ""}${tpsTxt} tok/s`);
+          parts.push(`${b.tps_precision === "estimated" ? "≈" : ""}${tpsTxt} tok/s`);
         }
         if (ttftTxt) {
           parts.push(`TTFT ${b.ttft_precision === "estimated" ? "≈" : ""}${ttftTxt}`);
@@ -8793,7 +9217,7 @@
     const decStr = formatSecFromMs(r.decode_ms);
     const isTimingEst = r.timing_precision === "estimated";
     const tpsPrec = r.tps_precision || (r.tps != null ? r.timing_precision : "none");
-    const isSpeedEst = !isDecodeMode && tpsPrec === "estimated";
+    const isSpeedEst = tpsPrec === "estimated";
     const timingApproxSpan = isTimingEst ? `<span class="req-approx">≈</span>` : "";
     const speedApproxSpan = isSpeedEst ? `<span class="req-approx">≈</span>` : "";
     const hitStr = r.cache_hit_rate != null ? `${r.cache_hit_rate.toFixed(1)}%` : "—";
@@ -8803,7 +9227,9 @@
     let rowTip = dict.reqRowTipNone;
     if (isDecodeMode) {
       if (tpsStr) {
-        rowTip = dict.reqRowTipDecodeExact(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr);
+        rowTip = isSpeedEst
+          ? dict.reqRowTipDecodeEst(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr)
+          : dict.reqRowTipDecodeExact(latStr || "—", ttftStr || "—", decStr || "—", altE2eStr);
       } else if (r.timing_precision === "exact" || r.timing_precision === "estimated") {
         rowTip = dict.reqRowTipDecodeSkipped(altE2eStr ? `${isTimingEst ? "≈" : ""}${altE2eStr}` : null);
       }
@@ -8934,7 +9360,7 @@
           const ttftP50 = formatSecFromMs(m.ttft_p50_ms);
           const ttftP95 = formatSecFromMs(m.ttft_p95_ms);
           const latP50 = formatSecFromMs(m.latency_p50_ms);
-          const isModelSpeedEst = !isDecodeMode && m.tps_precision === "estimated";
+          const isModelSpeedEst = m.tps_precision === "estimated";
           const tpsApprox = tpsStr && isModelSpeedEst ? `<span class="req-approx">≈</span>` : "";
           const ttftApprox = ttftP50 && m.ttft_precision === "estimated" ? `<span class="req-approx">≈</span>` : "";
           const latApprox = latP50 && m.latency_precision === "estimated" ? `<span class="req-approx">≈</span>` : "";
@@ -8955,7 +9381,9 @@
                   : "accent";
           const speedTipParts = [];
           if (isDecodeMode) {
-            if (tpsStr) speedTipParts.push(dict.reqSpeedTipDecode(tpsStr, decodeSamples));
+            if (tpsStr) {
+              speedTipParts.push(dict.reqSpeedTipDecode(`${isModelSpeedEst ? "≈" : ""}${tpsStr}`, decodeSamples));
+            }
             if (isLowSample) speedTipParts.push(dict.reqLowSampleTip(decodeSamples));
             if (m.e2e_tps != null && (m.e2e_samples || 0) > 0) {
               speedTipParts.push(dict.reqSpeedTipE2e(formatTpsNum(m.e2e_tps), m.e2e_samples));
@@ -9741,6 +10169,7 @@
     const traeVal = ($("opt-trae-path")?.value || "").trim();
     const commandcodeVal = ($("opt-commandcode-path")?.value || "").trim();
     const dshVal = ($("opt-dsh-path")?.value || "").trim();
+    const opencodeVal = ($("opt-opencode-path")?.value || "").trim();
     state.dirtyPathInputs.clear();
     await saveSettingsPatch({
       custom_agy_path: agyVal || null,
@@ -9754,10 +10183,20 @@
       custom_trae_path: traeVal || null,
       custom_commandcode_path: commandcodeVal || null,
       custom_dsh_path: dshVal || null,
+      custom_opencode_path: opencodeVal || null,
     });
   }
 
   function wireEvents() {
+    $("gauge-card").addEventListener("click", (event) => {
+      if (!event.target.closest("#btn-quota-history")) return;
+      const history = state.quotaHistory;
+      history.selected = history.primary;
+      $("quota-history").showModal();
+      syncQuotaHistory(!!history.error);
+    });
+    $("quota-history-close").addEventListener("click", () => $("quota-history").close());
+
     document.querySelectorAll("#pill-nav .nav-pill").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.view));
     });
@@ -9917,7 +10356,7 @@
         invoke,
         zh: state.lang === "zh",
         platform: IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "other",
-        providers: PROVIDERS.map((id) => PROVIDER_META[id]),
+        providers: PROVIDERS.map(getProviderMeta),
         visible: getVisibleProviders(),
       });
     });
@@ -10512,7 +10951,7 @@
     });
 
     window.addEventListener("keydown", (e) => {
-      if ($("replay-dialog").open) return;
+      if ($("replay-dialog").open || $("quota-history").open) return;
       if (e.isComposing) return;
       if (
         state.activeView === "share" &&
@@ -10656,6 +11095,7 @@
       if (document.hidden) {
         stopShareAnimLoop();
       } else {
+        checkQuotaHistoryDay();
         if (state.view) renderStatusbar(state.view);
         if (state.activeView === "share") {
           syncShareAnimLoop();
@@ -10782,6 +11222,7 @@
       if (!document.hidden && state.view) {
         renderStatusbar(state.view);
         refreshStaleRelativeTimes(state.view);
+        checkQuotaHistoryDay();
       }
     }, 30_000);
 

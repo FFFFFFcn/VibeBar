@@ -137,6 +137,7 @@ fn fetch_from_home(
         balance: None,
         plan: None,
         fetched_at: Utc::now().to_rfc3339(),
+        anonymous_since: None,
         cached: false,
         groups: vec![],
     };
@@ -344,6 +345,8 @@ struct LegacyHeader {
 
 pub struct Turn {
     pub id: String,
+    pub cache_writes: Option<u64>,
+    pub has_cache_read: bool,
     pub ts_ms: i64,
     pub start_ms: Option<i64>,
     pub event: UsageEvent,
@@ -368,20 +371,25 @@ impl ParsedSession {
 }
 
 pub fn parse_file(path: &Path) -> ParsedSession {
-    let Ok(file) = File::open(path) else {
-        return ParsedSession::default();
-    };
+    try_parse_file(path).unwrap_or_default()
+}
+
+pub(crate) fn try_parse_file(path: &Path) -> io::Result<ParsedSession> {
+    let file = File::open(path)?;
     if path.extension().is_some_and(|ext| ext == "zstd") {
-        let Ok(reader) = zstd::stream::read::Decoder::new(file) else {
-            return ParsedSession::default();
-        };
-        parse(BufReader::new(reader))
+        let reader = zstd::stream::read::Decoder::new(file)?;
+        parse_session(BufReader::new(reader))
     } else {
-        parse(BufReader::new(file))
+        parse_session(BufReader::new(file))
     }
 }
 
-fn parse(mut reader: impl BufRead) -> ParsedSession {
+#[cfg(test)]
+fn parse(reader: impl BufRead) -> ParsedSession {
+    parse_session(reader).unwrap()
+}
+
+fn parse_session(mut reader: impl BufRead) -> io::Result<ParsedSession> {
     const LIMIT: u64 = 16 * 1024 * 1024;
     let mut line = Vec::new();
     let mut turns = Vec::new();
@@ -393,12 +401,10 @@ fn parse(mut reader: impl BufRead) -> ParsedSession {
     let mut first_line = true;
     loop {
         line.clear();
-        match reader.by_ref().take(LIMIT).read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(n) if n as u64 == LIMIT && !line.ends_with(b"\n") => {
-                if reader.skip_until(b'\n').is_err() {
-                    break;
-                }
+        match reader.by_ref().take(LIMIT).read_until(b'\n', &mut line)? {
+            0 => break,
+            n if n as u64 == LIMIT && !line.ends_with(b"\n") => {
+                reader.skip_until(b'\n')?;
                 continue;
             }
             _ => {}
@@ -479,7 +485,10 @@ fn parse(mut reader: impl BufRead) -> ParsedSession {
                 .find(|c| c.kind == "usage")?
                 .usage
         });
-        let Some(totals) = sample.and_then(|s| s.totals()) else {
+        let Some(sample) = sample else {
+            continue;
+        };
+        let Some(totals) = sample.totals() else {
             continue;
         };
         let Some(date) = DateTime::from_timestamp_millis(time) else {
@@ -513,6 +522,12 @@ fn parse(mut reader: impl BufRead) -> ParsedSession {
         };
         let turn = Turn {
             id,
+            // A reported total is checked against the buckets again before pricing.
+            // Otherwise keep the write count only if the read split is also known.
+            cache_writes: (sample.total_tokens.is_some()
+                || (sample.cache_read_tokens.is_some() && sample.cache_write_tokens.is_some()))
+            .then_some(sample.cache_write_tokens.unwrap_or(0)),
+            has_cache_read: sample.cache_read_tokens.is_some(),
             ts_ms: time,
             start_ms: step_start
                 .filter(|(key, _)| !summary && Some(*key) == slot)
@@ -540,10 +555,10 @@ fn parse(mut reader: impl BufRead) -> ParsedSession {
             inherited_count = turns.len();
         }
     }
-    ParsedSession {
+    Ok(ParsedSession {
         turns,
         inherited_count,
-    }
+    })
 }
 
 pub fn scan_local_usage(cutoff_date: NaiveDate, cutoff: SystemTime) -> (u64, Vec<UsageEvent>) {

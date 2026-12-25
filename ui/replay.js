@@ -18,9 +18,8 @@
       high = money(estimate.highNanos);
     return low === high ? low : low + "–" + high;
   }
-  function coverage(report) {
-    const priced = BigInt(report.estimate.pricedTokens),
-      total = BigInt(report.exactTokens);
+  function coverage(report, priced = BigInt(report.estimate.pricedTokens)) {
+    const total = BigInt(report.exactTokens);
     if (!priced) return "0%";
     if (priced === total) return "100%";
     const tenths = (priced * 1000n) / total;
@@ -48,8 +47,8 @@
     toggle.className = "replay-toggle";
     toggle.prepend(precise);
     const counts = [];
-    function usage(prefix, value, suffix = "", tag = "p") {
-      const node = add(detail, tag, prefix + " · ");
+    function usage(prefix, value, suffix = "", tag = "p", parent = detail) {
+      const node = add(parent, tag, prefix + " · ");
       const span = add(node, "span", compact(value));
       span.title = number(BigInt(value));
       counts.push([span, value]);
@@ -70,16 +69,76 @@
       "strong",
       estimate.pricedTokens > 0 ? range(estimate) : tr("暂无可用单价", "No matching rates"),
     );
+    const reference = BigInt(estimate.referenceTokens || 0);
+    if (reference) {
+      const direct = coverage(report, BigInt(estimate.pricedTokens) - reference);
+      add(summary, "small", tr("含参考价，去除后覆盖 ", "Coverage without reference rates · ") + direct);
+    }
     add(summary, "small", tr("非实际账单 · 单价 ", "Not a bill · Rates ") + rateDate);
     add(summary, "small", year + "-01-01 — " + through + tr(" · 本机可读记录", " · Local records"));
-    if (report.incomplete) add(summary, "small", tr("部分来源未完整读取", "Some sources were unavailable"));
+    if (report.incomplete)
+      add(summary, "small", tr("部分用量记录未读到，详见下方明细", "Some usage records were unavailable. See details below."));
+    if (report.readIssues?.some((issue) => issue.kind.startsWith("story")))
+      add(summary, "small", tr("部分对话未读到，可能影响深夜时刻和最长对话", "Missing chat data may affect late-night and longest chat statistics."));
     if (sources.some((s) => s.id === "qoder"))
       add(summary, "small", tr("含 Qoder 估算用量", "Includes Qoder estimates"));
-    set(
-      "ranking",
-      report.models.length ? tr("▶  年度模型榜", "▶  Top models") : tr("▶  年度助手榜", "▶  Top agents"),
-    );
+    if (sources.some((s) => s.id === "doubaowork"))
+      add(summary, "small", tr("豆包工作仅统计输入 Token", "Doubao Work includes input tokens only"));
+    set("ranking", "▶  " + window.replayRankTitle(report, zh));
     usage(tr("年度总 Token", "Total tokens"), report.exactTokens, "", "b");
+    const problems = {
+      discovery: tr("未能枚举用量记录", "Usage discovery failed"),
+      usageFile: tr("未读到用量文件", "Unreadable usage files"),
+      storyFile: tr("对话文件读取失败", "Unreadable chat files"),
+      storyLine: tr("对话行过长，已跳过", "Oversized chat rows skipped"),
+    };
+    for (const { source, kind, count } of report.readIssues || [])
+      note((names[source] || source) + " · " + problems[kind] + " × " + number(count));
+    usage(tr("已计价", "Priced"), estimate.pricedTokens, "", "b");
+    if (reference) {
+      usage(tr("其中按参考价估算", "Included at reference rates"), reference);
+      note(tr(
+        "参考价采用公开渠道报价、历史单价或对应版本的单价。每个型号的金额旁标明了依据。",
+        "Reference estimates use public reseller, archived or equivalent model rates. Each subtotal identifies its basis.",
+      ));
+    }
+    if (BigInt(estimate.boundedTokens || 0)) {
+      usage(tr("其中输入和缓存写入未拆分", "Including usage with combined input and writes"), estimate.boundedTokens);
+      note(tr(
+        "这部分记录按普通输入和缓存写入中最低、最高的单价给出区间。",
+        "These ranges use the lowest and highest applicable input and cache write rates.",
+      ));
+    }
+    if (BigInt(estimate.recordedOnlyTokens || 0)) {
+      usage(tr("其中 Harness 仅按已记录分类计价", "Harness usage priced from recorded buckets only"), estimate.recordedOnlyTokens);
+      note(tr(
+        "这些 DeepSeek 记录保留了缓存命中数，但缺少独立的总量或写入明细。只折算已记录的输入、缓存命中和输出。",
+        "These DeepSeek records retain cache hits but lack separate totals or write details. Only recorded input, cache hits and output are priced.",
+      ));
+    }
+    const unpriced = BigInt(report.exactTokens) - BigInt(estimate.pricedTokens);
+    usage(tr("未计价", "Unpriced"), unpriced, "", "b");
+    if (estimate.gaps?.length) {
+      const reasons = {
+        unidentified: tr("型号未识别", "Unidentified model"),
+        noRate: tr("暂无对应单价", "No matching rate"),
+        freeRoute: tr("标为免费渠道，未折算", "Marked as a free route, excluded"),
+        context: tr("上下文档位未匹配", "Unknown context tier"),
+        missingDetails: tr("计费明细不足", "Missing usage details"),
+        inputOnly: tr("仅记录输入", "Input only"),
+        estimated: tr("用量为估算值", "Estimated usage"),
+      };
+      const totalsByReason = new Map();
+      for (const { reason, tokens } of estimate.gaps)
+        totalsByReason.set(reason, (totalsByReason.get(reason) || 0n) + BigInt(tokens));
+      for (const [reason, tokens] of totalsByReason) usage(reasons[reason], tokens);
+      const gaps = add(detail, "details", "");
+      add(gaps, "summary", tr("按模型查看未计价明细", "Unpriced usage by model"));
+      for (const { source, model, reason, tokens } of estimate.gaps) {
+        const label = [names[source] || source, model, reasons[reason]].filter(Boolean).join(" · ");
+        usage(label, tokens, "", "p", gaps);
+      }
+    }
     add(detail, "b", tr("年度模型榜 · 按 Token", "Top models by tokens"));
     let unmatchedModel = BigInt(report.exactTokens);
     for (const row of report.models) {
@@ -103,24 +162,16 @@
       ["output_tokens", tr("可见输出", "Output")],
       ["reasoning_tokens", tr("推理", "Reasoning")],
     ];
-    for (const [key, name] of components) usage(name, totals[key]);
-    usage(tr("已计价", "Priced"), estimate.pricedTokens, "", "b");
-    const unpriced = BigInt(report.exactTokens) - BigInt(estimate.pricedTokens);
-    const unsupported = sources
-      .filter((s) => !["codex", "claude"].includes(s.id))
-      .reduce((n, s) => n + BigInt(s.tokens), 0n);
-    const unmatched = BigInt(estimate.unmatchedTokens);
-    const missing = unpriced - unsupported - unmatched;
-    usage(tr("未计价", "Unpriced"), unpriced, "", "b");
-    if (unsupported > 0n) usage(tr("暂未支持的来源", "Unsupported sources"), unsupported);
-    if (unmatched > 0n)
-      usage(tr("型号或上下文档位未匹配", "Unknown model or context tier"), unmatched);
-    if (missing > 0n)
-      usage(tr("仅有汇总或计费明细不足", "Aggregate or incomplete usage"), missing);
+    let unspecified = BigInt(report.exactTokens);
+    for (const [key, name] of components) {
+      usage(name, totals[key]);
+      unspecified -= BigInt(totals[key]);
+    }
+    if (unspecified > 0n) usage(tr("未提供分类明细", "Unspecified tokens"), unspecified);
     note(
       tr(
-        "按 OpenAI 和 Anthropic 公开标准文本 API 单价折算。未知型号、缺少逐次明细等用量仅计入总量。不含订阅费、工具费、地区及服务档位差价。",
-        "Uses standard OpenAI and Anthropic text rates. Unknown models and records without request details count only toward usage. Excludes subscriptions, tools, regional and service-tier adjustments.",
+        "按模型匹配公开文本 API 单价。未计价用量仍计入年度总量。不含订阅费、工具费、地区及服务档位差价。",
+        "Uses public text API rates by model. Unpriced tokens count toward annual usage. Excludes subscriptions, tools, regional and service-tier adjustments.",
       ),
     );
     if (!(estimate.pricedTokens > 0)) return;
@@ -130,16 +181,24 @@
         "USD per million tokens. Output includes reasoning. Ranges use short and long cache write rates when duration is unknown.",
       ),
     );
+    if (Object.values(estimate.lines).some((line) => line.peakRates))
+      note(tr(
+        "DeepSeek 按空闲和高峰单价给出估算区间，缓存写入按未命中输入计价。",
+        "DeepSeek estimates span off-peak to peak rates. Cache writes count as input misses.",
+      ));
     for (const [model, line] of Object.entries(estimate.lines)) {
-      add(detail, "b", model + " · " + range(line));
+      const basis = line.reference ? tr(" · 参考价来自 ", " · Reference rate from ") + line.reference : "";
+      add(detail, "b", model + " · " + range(line) + basis);
       const fields = tr(
-        ["输入", "缓存读", "输出", "短缓存写", "长缓存写", "时长未知"],
-        ["Input", "Reads", "Output", "Short writes", "Long writes", "Unknown TTL"],
+        ["输入", "缓存读", "输出", "短缓存写", "长缓存写", "时长未知", "输入及写入"],
+        ["Input", "Reads", "Output", "Short writes", "Long writes", "Unknown TTL", "Input and writes"],
       );
-      const rates = line.rates.map((rate) => "$" + rate / 1000);
+      const rates = line.rates, peak = line.peakRates || rates;
       line.counts.forEach((count, i) => {
         if (!count) return;
-        const rate = i === 5 ? (rates[3] === rates[4] ? rates[3] : rates[3] + "–" + rates[4]) : rates[i];
+        const low = i === 6 ? Math.min(rates[0], rates[3]) : i === 5 ? rates[3] : rates[i];
+        const high = i === 6 ? Math.max(peak[0], peak[4]) : i === 5 ? peak[4] : peak[i];
+        const rate = "$" + low / 1000 + (high > low ? "–$" + high / 1000 : "");
         usage(fields[i], count, " × " + rate + tr(" / 百万 Token", " / 1M"));
       });
     }
@@ -218,6 +277,8 @@
     if (dialog.open) return;
     const namesById = Object.fromEntries(providers.map((p) => [p.id, p.name]));
     namesById.gemini = "Gemini";
+    const iconsById = Object.fromEntries(providers.map((p) => [p.id, p.iconSrc]));
+    iconsById.gemini = "./icons/gemini-color.svg";
     const year = new Date().getFullYear();
     const types = recordingTypes(),
       mime = types[0];
@@ -268,7 +329,7 @@
       for (const input of el("options").elements) input.disabled = scanning;
       const selected = Array.from(el("sources").querySelectorAll("input:checked"), (node) => node.value);
       el("build").disabled = scanning || !selected.length;
-      el("stories").disabled = scanning || !selected.some((id) => id === "codex" || id === "claude");
+      el("stories").disabled = scanning || !selected.some((id) => ["codex", "claude", "dsh"].includes(id));
       el("back").disabled = exporting;
       el("format").disabled = el("cost").disabled = exporting;
       el("ranking").disabled = el("play").disabled = el("seek").disabled = exporting || !film;
@@ -329,6 +390,7 @@
         const next = await window.createReplayFilm({
           report,
           namesById,
+          iconsById,
           zh,
           portrait,
           showCost: el("cost").checked,
@@ -474,8 +536,8 @@
     set(
       "stories-label",
       tr(
-        "加入 Codex 和 Claude Code 的深夜时刻与最长对话（按用户消息数）",
-        "Include late-night activity and longest chat by user message count for Codex and Claude Code",
+        "加入深夜时刻与最长对话（按用户消息数，支持 Codex、Claude Code 和 DeepSeek Harness）",
+        "Include late-night activity and longest chat by user message count for Codex, Claude Code and DeepSeek Harness",
       ),
     );
     set(

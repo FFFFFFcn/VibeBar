@@ -34,6 +34,7 @@ const MAX_SANITY_TOKENS: u64 = 1_000_000_000;
 
 #[derive(Debug, Clone)]
 pub struct KimiUsageRecord {
+    pub cache_writes: Option<u64>,
     pub local_date: NaiveDate,
     pub model: String,
     pub input_tokens: u64,
@@ -514,6 +515,8 @@ fn parse_window_line(line: &str) -> Option<QuotaWindow> {
     };
 
     Some(QuotaWindow {
+        window_role: None,
+        window_minutes: None,
         remaining_percent: rem_pct,
         used_percent: used_pct,
         status_text,
@@ -978,6 +981,7 @@ pub fn fetch_kimi_quota(custom_path: Option<&str>, timeout: Duration) -> Result<
             .map(|m| vec![m.clone()])
             .unwrap_or_else(|| vec!["Kimi Code".to_string()]);
         vec![QuotaGroup {
+            pool_id: None,
             name: "Kimi Code".to_string(),
             models,
             weekly: parsed.weekly,
@@ -996,6 +1000,7 @@ pub fn fetch_kimi_quota(custom_path: Option<&str>, timeout: Duration) -> Result<
         account: None,
         plan: parsed.plan,
         fetched_at: Utc::now().to_rfc3339(),
+        anonymous_since: None,
         cached: false,
         groups,
     })
@@ -1034,28 +1039,21 @@ fn parse_wire_jsonl_reader<R: BufRead>(
     mut reader: R,
     cutoff_date: NaiveDate,
     out: &mut Vec<KimiUsageRecord>,
-) -> bool {
+) -> std::io::Result<bool> {
     let mut has_usage = false;
     let mut line_buf = Vec::new();
 
     loop {
         line_buf.clear();
-        let Ok(n) = (&mut reader)
+        let n = (&mut reader)
             .take((MAX_JSONL_LINE_BYTES + 1) as u64)
-            .read_until(b'\n', &mut line_buf)
-        else {
-            break;
-        };
+            .read_until(b'\n', &mut line_buf)?;
         if n == 0 {
             break;
         }
         if line_buf.len() > MAX_JSONL_LINE_BYTES {
-            while !line_buf.ends_with(b"\n") {
-                line_buf.clear();
-                match (&mut reader).take(64 * 1024).read_until(b'\n', &mut line_buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
-                }
+            if !line_buf.ends_with(b"\n") {
+                reader.skip_until(b'\n')?;
             }
             continue;
         }
@@ -1085,7 +1083,10 @@ fn parse_wire_jsonl_reader<R: BufRead>(
         };
 
         let input_other = sane_tok(usage.get("inputOther").and_then(Value::as_u64));
-        let cache_create = sane_tok(usage.get("inputCacheCreation").and_then(Value::as_u64));
+        let cache_writes = usage
+            .get("inputCacheCreation")
+            .and_then(Value::as_u64)
+            .filter(|n| *n <= MAX_SANITY_TOKENS);
         let cache_read = sane_tok(usage.get("inputCacheRead").and_then(Value::as_u64));
         let output = sane_tok(usage.get("output").and_then(Value::as_u64));
         let reasoning = sane_tok(
@@ -1095,7 +1096,7 @@ fn parse_wire_jsonl_reader<R: BufRead>(
                 .and_then(Value::as_u64),
         );
 
-        let input_tokens = input_other.saturating_add(cache_create);
+        let input_tokens = input_other.saturating_add(cache_writes.unwrap_or(0));
         let cached_input_tokens = cache_read;
         let output_tokens = output;
         let reasoning_tokens = reasoning;
@@ -1114,6 +1115,7 @@ fn parse_wire_jsonl_reader<R: BufRead>(
             .unwrap_or_else(|| "kimi".to_string());
 
         out.push(KimiUsageRecord {
+            cache_writes,
             local_date,
             model,
             input_tokens,
@@ -1126,7 +1128,7 @@ fn parse_wire_jsonl_reader<R: BufRead>(
         has_usage = true;
     }
 
-    has_usage
+    Ok(has_usage)
 }
 
 #[derive(Debug, Clone)]
@@ -1201,13 +1203,11 @@ pub(crate) fn collect_kimi_wire_candidates(
 pub(crate) fn parse_kimi_wire_file(
     wire_path: &Path,
     cutoff_date: NaiveDate,
-) -> Vec<KimiUsageRecord> {
-    let Ok(file) = File::open(wire_path) else {
-        return Vec::new();
-    };
+) -> std::io::Result<Vec<KimiUsageRecord>> {
+    let file = File::open(wire_path)?;
     let mut records = Vec::new();
-    let _ = parse_wire_jsonl_reader(BufReader::new(file), cutoff_date, &mut records);
-    records
+    parse_wire_jsonl_reader(BufReader::new(file), cutoff_date, &mut records)?;
+    Ok(records)
 }
 
 fn scan_kimi_sessions_root(
@@ -1219,7 +1219,7 @@ fn scan_kimi_sessions_root(
     let mut counted_sessions: HashSet<String> = HashSet::new();
 
     for cand in collect_kimi_wire_candidates(sessions_dir, cutoff_sys) {
-        let file_recs = parse_kimi_wire_file(&cand.wire_path, cutoff_date);
+        let file_recs = parse_kimi_wire_file(&cand.wire_path, cutoff_date).unwrap_or_default();
         if !file_recs.is_empty() {
             counted_sessions.insert(cand.session_key);
             records.extend(file_recs);
@@ -1295,12 +1295,12 @@ mod tests {
         );
         let cutoff = Local::now().date_naive() - chrono::Duration::days(1);
         let mut records = Vec::new();
-        assert!(parse_wire_jsonl_reader(
-            Cursor::new(jsonl.as_bytes()),
-            cutoff,
-            &mut records
-        ));
+        assert!(
+            parse_wire_jsonl_reader(Cursor::new(jsonl.as_bytes()), cutoff, &mut records).unwrap()
+        );
         assert_eq!(records.len(), 2);
+        assert_eq!(records[0].cache_writes, Some(500));
+        assert_eq!(records[1].cache_writes, Some(0));
         assert_eq!(records[0].model, "k3.1-pro-highspeed");
         assert_eq!(records[0].input_tokens, 12_500);
         assert_eq!(records[0].cached_input_tokens, 10_000);
@@ -1375,7 +1375,7 @@ mod tests {
         );
         let cutoff = Local::now().date_naive() - chrono::Duration::days(1);
         let mut records = Vec::new();
-        assert!(parse_wire_jsonl_reader(Cursor::new(bytes), cutoff, &mut records));
+        assert!(parse_wire_jsonl_reader(Cursor::new(bytes), cutoff, &mut records).unwrap());
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].total_tokens, 1500);
     }

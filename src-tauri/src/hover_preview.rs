@@ -4,8 +4,7 @@
 use crate::macos_window::LogicalRect;
 use crate::pty_quota::QuotaSnapshot;
 use crate::storage::{
-    normalize_provider, PROVIDER_CODEBUDDY, PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_QODER,
-    PROVIDER_TRAE,
+    normalize_provider, PROVIDER_CODEBUDDY, PROVIDER_COMMANDCODE, PROVIDER_GROK, PROVIDER_TRAE,
 };
 use serde::Serialize;
 use std::time::Instant;
@@ -339,10 +338,11 @@ pub fn classify_empty_groups_mode(snapshot: &QuotaSnapshot) -> Option<&'static s
             | "official_commandcode_cli_local"
             | "workbuddy_desktop_local"
             | "doubaowork_desktop_local"
+            | crate::opencode_quota::LOCAL_SOURCE
             | crate::dsh_quota::LOCAL_SOURCE
     ) || matches!(
         provider,
-        PROVIDER_CODEBUDDY | PROVIDER_QODER | PROVIDER_TRAE | PROVIDER_COMMANDCODE
+        PROVIDER_CODEBUDDY | PROVIDER_TRAE | PROVIDER_COMMANDCODE
     ) {
         return Some("local_only");
     }
